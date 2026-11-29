@@ -163,7 +163,16 @@ async function statusMenuGeometry(page) {
   const trigger = page.locator('button.dropdown-select-trigger[aria-label="Workorder status"]');
   await trigger.waitFor();
   await trigger.click();
-  await page.getByRole('option', { name: 'Active', exact: true }).click();
+  const [statusResponse] = await Promise.all([
+    page.waitForResponse(response => response.request().method() === 'PATCH'
+      && new URL(response.url()).pathname === `/api/workorders/${workorders[0].id}/work-log`),
+    page.getByRole('option', { name: 'Active', exact: true }).click(),
+  ]);
+  assert.equal(statusResponse.status(), 200, 'Status must save before measuring its menu');
+  await page.waitForFunction(() => {
+    const control = document.querySelector('button.dropdown-select-trigger[aria-label="Workorder status"]');
+    return control && !control.disabled && control.textContent.trim() === 'Active';
+  });
   await page.keyboard.press('Escape');
   await page.locator('.dropdown-select-popover').waitFor({ state: 'detached' });
   for (const width of [320, 390, 768, 1440]) {
