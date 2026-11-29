@@ -431,3 +431,10 @@ test("request helpers reject missing workorder IDs and invalid injected clients"
     /request must be a function/,
   );
 });
+
+test('office autosave persists changed job tax classifications', () => {
+  const payload = buildOfficeWorkorderPatch({ activeWorkorder: { workorder: { id: 'wo', formData: { laborTaxKind: 'ordinary_repair', partsTaxKind: 'replacement_parts' } } }, form: { laborTaxKind: 'fabrication', partsTaxKind: 'needs_review', repairTaxConfirmed: true, parts: [] } });
+  assert.equal(payload.formData.laborTaxKind, 'fabrication');
+  assert.equal(payload.formData.partsTaxKind, 'needs_review');
+  assert.equal(payload.formData.repairTaxConfirmed, true);
+});

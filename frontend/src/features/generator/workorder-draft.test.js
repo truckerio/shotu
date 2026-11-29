@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   buildWorkorderDraftPayload,
+  createWorkorderUsesQuotation,
   formValuesFromWorkorderDraft,
   isMeaningfulWorkorderDraft,
 } from "./workorder-draft.js";
@@ -71,6 +72,30 @@ test("admin authorization classification and audited exception reason persist wi
   const restored = formValuesFromWorkorderDraft(payload, { parts: [] });
   assert.equal(restored.authorizationClassification, "internal_fleet");
   assert.equal(restored.authorizationExceptionReason, "Owned fleet maintenance approval");
+});
+
+test("customer drafts default to quotation and admin authorization exceptions keep inventory pricing", () => {
+  const actor = { role: "admin" };
+  const form = {
+    locationId: "shop",
+    parts: [{
+      catalogPartId: "filter", partNo: "FILTER", qty: "1", uomCode: "ea",
+      trackingMode: "quantity", sourcePositionId: "bin", priceSelection: "batch_cost",
+    }],
+  };
+  for (const authorizationClassification of ["approval_not_required", "required_external_customer"]) {
+    assert.equal(buildWorkorderDraftPayload({ actor, form: { ...form, authorizationClassification } }).pricing.mode, "quotation");
+  }
+  for (const authorizationClassification of ["internal_fleet", "exempt"]) {
+    const exception = { ...form, pricingMode: "quotation", authorizationClassification, authorizationExceptionReason: "Audited purpose" };
+    const payload = buildWorkorderDraftPayload({ actor, form: exception });
+    assert.equal(payload.authorizationClassification, authorizationClassification);
+    assert.equal(payload.authorizationExceptionReason, "Audited purpose");
+    assert.deepEqual(payload.pricing, { parts: [{ partIndex: 0, selection: "batch_cost" }] });
+    assert.equal(createWorkorderUsesQuotation(actor.role, formValuesFromWorkorderDraft(payload, { parts: [] })), false);
+    const unpricedPayload = buildWorkorderDraftPayload({ actor, form: { ...exception, parts: [] } });
+    assert.equal(createWorkorderUsesQuotation(actor.role, formValuesFromWorkorderDraft(unpricedPayload, { parts: [] })), false);
+  }
 });
 
 test("an explicitly restored legacy classification stays omitted instead of becoming approval-not-required", () => {
@@ -345,6 +370,7 @@ test("office draft pricing follows normalized serialized part indexes and preser
     actor: { role: "office", companyIds: ["company-1"], locationIds: ["location-1"] },
     form: {
       locationId: "location-1",
+      pricingMode: "inventory",
       laborPriceSelection: "internal_cost",
       laborCustomUnitPrice: "42.50",
       parts: [{
@@ -379,6 +405,31 @@ test("office draft pricing follows normalized serialized part indexes and preser
   assert.equal(restored.laborCustomUnitPrice, "42.50");
 });
 
+test("blank Create rows do not shift the saved prices of repeated catalog parts", () => {
+  const blank = { partNo: "", qty: "", repairOrder: "", uomCode: "pc" };
+  const diagnostic = {
+    catalogPartId: "11111111-1111-4111-8111-111111111111",
+    partNo: "SERVICE", qty: "1.25", uomCode: "hr", trackingMode: "no_stock",
+    quoteLineId: "first-row", priceSelection: "selling_price",
+  };
+  const repair = { ...diagnostic, qty: "2.5", quoteLineId: "second-row", priceSelection: "internal_cost" };
+  const rows = [blank, diagnostic, blank, repair, blank];
+  const draft = buildWorkorderDraftPayload({
+    actor: { role: "office", companyIds: ["company-1"], locationIds: ["location-1"] },
+    form: { locationId: "location-1", pricingMode: "inventory", parts: rows },
+  });
+  assert.deepEqual(draft.formData.parts.map(({ quoteLineId }) => quoteLineId), ["first-row", "second-row"]);
+  assert.deepEqual(draft.pricing.parts, [
+    { partIndex: 0, selection: "selling_price" },
+    { partIndex: 1, selection: "internal_cost" },
+  ]);
+  const restored = formValuesFromWorkorderDraft(draft, { parts: [] });
+  assert.deepEqual(restored.parts.map(({ quoteLineId, priceSelection }) => [quoteLineId, priceSelection]), [
+    ["first-row", "selling_price"],
+    ["second-row", "internal_cost"],
+  ]);
+});
+
 test("mechanic create payload strips financial pricing preferences", () => {
   const payload = buildWorkorderDraftPayload({
     actor: { role: "mechanic", companyIds: ["company-1"], locationIds: ["location-1"] },
@@ -397,6 +448,7 @@ test("manual, requested, and inventory parts without exact source stay unpriced"
     actor: { role: "office", companyIds: ["company-1"], locationIds: ["location-1"] },
     form: {
       locationId: "location-1",
+      pricingMode: "inventory",
       parts: [
         { partNo: "MANUAL", qty: "1", priceSelection: "selling_price" },
         { catalogPartId: "11111111-1111-4111-8111-111111111111", partNo: "REQUEST", qty: "1", trackingMode: "quantity", sourcePositionId: "position-1", purchaseRequested: true, priceSelection: "batch_cost" },
@@ -431,7 +483,7 @@ test("no-stock catalog parts carry selling-price selection without an inventory 
 test("no-stock internal cost survives draft serialization without a physical source", () => {
   const payload = buildWorkorderDraftPayload({
     actor: { role: "office", companyIds: ["company-1"], locationIds: ["location-1"] },
-    form: { locationId: "location-1", parts: [{ catalogPartId: "service-1", partNo: "SHOP-SERVICE", qty: "2", uomCode: "hr", trackingMode: "no_stock", priceSelection: "internal_cost" }] },
+    form: { locationId: "location-1", pricingMode: "inventory", parts: [{ catalogPartId: "service-1", partNo: "SHOP-SERVICE", qty: "2", uomCode: "hr", trackingMode: "no_stock", priceSelection: "internal_cost" }] },
   });
   assert.deepEqual(payload.pricing.parts, [{ partIndex: 0, selection: "internal_cost" }]);
   assert.equal(payload.formData.parts[0].trackingMode, "no_stock");
@@ -442,10 +494,51 @@ test("no-stock internal cost survives draft serialization without a physical sou
 test("saved drafts restore configured internal prices and overrides on physical rows", () => {
   const payload = buildWorkorderDraftPayload({
     actor: { role: "office", companyIds: ["company"], locationIds: ["shop"] },
-    form: { locationId: "shop", parts: [{ catalogPartId: "part", partNo: "FILTER", trackingMode: "quantity",
+    form: { locationId: "shop", pricingMode: "inventory", parts: [{ catalogPartId: "part", partNo: "FILTER", trackingMode: "quantity",
       sourcePositionId: "bin", qty: "2", uomCode: "ea", priceSelection: "internal_cost", customUnitPrice: "17.25" }] },
   });
   const restored = formValuesFromWorkorderDraft(payload, { parts: [] });
   assert.equal(restored.parts[0].priceSelection, "internal_cost");
   assert.equal(restored.parts[0].customUnitPrice, "17.25");
+});
+
+test('explicit job tax classifications survive draft save and restore', () => {
+  const payload = buildWorkorderDraftPayload({ actor: { role: 'office' }, form: { laborTaxKind: 'fabrication', partsTaxKind: 'needs_review', repairTaxConfirmed: true, parts: [] } });
+  assert.equal(payload.formData.laborTaxKind, 'fabrication');
+  assert.equal(payload.formData.partsTaxKind, 'needs_review');
+  assert.equal(payload.formData.repairTaxConfirmed, true);
+  const restored = formValuesFromWorkorderDraft(payload, { parts: [] });
+  assert.equal(restored.laborTaxKind, 'fabrication');
+  assert.equal(restored.partsTaxKind, 'needs_review');
+  assert.equal(restored.repairTaxConfirmed, true);
+});
+
+test("quotation drafts retain planned preset scope and canonical catalog pricing without stock allocations", () => {
+  const servicePresetApplication = { applicationId: "app-1", versionId: "version-1", label: "Oil service", instructions: "Drain and refill", labor: null };
+  const servicePresetSource = { applicationId: "app-1", versionId: "version-1", presetLineId: "part-line-1" };
+  const form = {
+    servicePresetApplication,
+    workPerformed: "",
+    parts: [{ catalogPartId: "catalog-1", partNo: "FILTER", qty: "2", uomCode: "pc", trackingMode: "serialized", servicePresetSource, quoteLineId: "app-1:part-line-1", priceSelection: "selling_price" }],
+  };
+  const payload = buildWorkorderDraftPayload({ actor: { role: "office" }, form });
+  assert.deepEqual(payload.formData.servicePresetApplication, servicePresetApplication);
+  assert.deepEqual(payload.formData.parts[0].servicePresetSource, servicePresetSource);
+  assert.equal(payload.formData.parts[0].quoteLineId, "app-1:part-line-1");
+  assert.deepEqual(payload.pricing, { mode: "quotation", parts: [{ partIndex: 0, selection: "selling_price" }] });
+  assert.deepEqual(payload.inventoryUnitSelections, []);
+  assert.deepEqual(payload.inventoryPositionSelections, []);
+  assert.equal(payload.formData.workPerformed, "");
+  const restored = formValuesFromWorkorderDraft(payload, { parts: [] });
+  assert.deepEqual(restored.servicePresetApplication, servicePresetApplication);
+  assert.deepEqual(restored.parts[0].servicePresetSource, servicePresetSource);
+  assert.equal(restored.pricingMode, "quotation");
+  assert.equal(formValuesFromWorkorderDraft({ pricing: { parts: [] }, formData: {} }, { parts: [] }).pricingMode, "inventory");
+  assert.equal(formValuesFromWorkorderDraft({ formData: {} }, restored).servicePresetApplication, null);
+});
+
+test("a draft with only planned instructions is meaningful", () => {
+  const payload = buildWorkorderDraftPayload({ actor: { role: "office" }, form: { parts: [],
+    servicePresetApplication: { applicationId: "app-1", versionId: "version-1", label: "Inspection", instructions: "Inspect", labor: null } } });
+  assert.equal(isMeaningfulWorkorderDraft(payload), true);
 });

@@ -72,6 +72,36 @@ test("approval requires valid positive labor with a current price even after a f
   }
 });
 
+test("approval uses current hourly catalog prices when the legacy labor field is empty", () => {
+  const parts = [
+    { noStockLineId: "diagnosis", catalogPartId: productId, qty: "1.5", uomCode: "hr" },
+    { noStockLineId: "installation", catalogPartId: productId, qty: "2", uomCode: "hr" },
+  ];
+  const noStockPartPrices = parts.map((part) => ({
+    noStockLineId: part.noStockLineId, catalogPartId: part.catalogPartId, uomCode: "hr",
+    price: partPrice({ quantity: part.qty, totalPrice: "100.0000" }),
+  }));
+  const ready = pricing({ workorder: { formData: { laborHours: "", parts } }, laborPrice: null, noStockPartPrices,
+    aggregatePartUsages: [{ status: "installed_pending_approval", effectiveQuantity: "1", price: partPrice() }] });
+  const result = assertWorkorderApprovalReadiness(ready);
+  assert.equal(result.grandTotal, "210.0000");
+  assert.equal(result.rowCount, 3);
+
+  for (const laborHours of ["0", "-1", "bad", "1.234"]) {
+    rejectsCode(() => assertWorkorderApprovalReadiness({ ...ready, workorder: { formData: { parts, laborHours } } }),
+      "WORKORDER_APPROVAL_LABOR_INVALID");
+  }
+  for (const price of [null, partPrice({ quantity: "2.001" })]) {
+    const stale = { ...ready, noStockPartPrices: [noStockPartPrices[0], { ...noStockPartPrices[1], price }] };
+    rejectsCode(() => assertWorkorderApprovalReadiness(stale), "WORKORDER_APPROVAL_PART_PRICE_REQUIRED");
+  }
+  const spoofed = { ...ready, noStockPartPrices: noStockPartPrices.map((row) => ({ ...row, uomCode: "ea" })) };
+  rejectsCode(() => assertWorkorderApprovalReadiness(spoofed), "WORKORDER_APPROVAL_LABOR_INVALID");
+  const mixedCurrency = { ...ready, aggregatePartUsages: [{ status: "installed_pending_approval", effectiveQuantity: "1",
+    price: partPrice({ currency: "CAD" }) }] };
+  rejectsCode(() => assertWorkorderApprovalReadiness(mixedCurrency), "WORKORDER_APPROVAL_PRICING_MIXED");
+});
+
 test("approval rejects missing, stale and manual actual-part prices", () => {
   const missing = pricing({
     installedSerializedParts: [{ quantity: 1, price: null }],

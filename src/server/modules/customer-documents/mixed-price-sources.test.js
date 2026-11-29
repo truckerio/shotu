@@ -16,7 +16,7 @@ const profile = { id: id("7"), defaultCurrency: "USD", taxProfileVersionId: id("
   discountPolicy: { maxOfficePercentage: "5" } };
 
 function actualsClient({ partSelection = "batch_cost", laborSelection = "selling_price", quantity = "1", priceQuantity = quantity,
-  unitPrice = "98.0000", totalPrice = "98.0000", currency = "USD", noStock = false, manualOverride = false } = {}) {
+  unitPrice = "98.0000", totalPrice = "98.0000", currency = "USD", noStock = false, noStockUnit = "ea", manualOverride = false } = {}) {
   const rows = [
     [{ id: workorderId, company_id: companyId, location_id: locationId, status: "mechanic_done", progress_version: 1,
       form_data: { unitNo: "G2026", parts: [], laborHours: "1", laborProduct: { productId, uomCode: "hr" } } }],
@@ -29,9 +29,9 @@ function actualsClient({ partSelection = "batch_cost", laborSelection = "selling
       hours: "1", uom_code: "hr", unit_price: "100.0000", total_price: "100.0000", currency: "USD", product_name: "Labor" }],
   ];
   if (noStock) {
-    rows[0][0].form_data.parts = [{ noStockLineId: id("9"), catalogPartId: partId, qty: "1", uomCode: "ea" }];
+    rows[0][0].form_data.parts = [{ noStockLineId: id("9"), catalogPartId: partId, qty: "1", uomCode: noStockUnit }];
     rows[2] = [];
-    rows[3] = [{ id: id("a"), no_stock_line_id: id("9"), catalog_part_id: partId, uom_code: "ea", quantity: "1",
+    rows[3] = [{ id: id("a"), no_stock_line_id: id("9"), catalog_part_id: partId, uom_code: noStockUnit, quantity: "1",
       selection: partSelection, unit_price: "98.0000", total_price: "98.0000", currency }];
   }
   return { query: async () => ({ rows: rows.shift() || [] }) };
@@ -75,6 +75,17 @@ test("mixed-price support retains stale quantity, unknown selection, invalid lab
 test("no-stock lines accept configured prices but cannot select physical batch cost", async () => {
   await assert.rejects(workorderProjection({ noStock: true }), (error) => error.code === "CUSTOMER_DOCUMENT_SELLING_PRICE_REQUIRED");
   assert.equal((await workorderProjection({ noStock: true, partSelection: "internal_cost" })).totals.subtotal, "198.00");
+});
+
+test("Workorder invoice applies labor treatment only to hourly no-stock price snapshots", async () => {
+  const hourly = await workorderProjection({ noStock: true, noStockUnit: "hr", partSelection: "selling_price" }, "invoice");
+  assert.deepEqual(hourly.lines.map((line) => [line.type, line.taxTreatment]), [["labor", "exempt"], ["labor", "exempt"]]);
+  assert.equal(hourly.lines[1].source.kind, "workorder_no_stock_line");
+  assert.equal(hourly.lines[1].source.priceVersionId, id("a"));
+  assert.equal(hourly.totals.total, "198.00");
+  const flat = await workorderProjection({ noStock: true, partSelection: "selling_price" }, "invoice");
+  assert.equal(flat.lines[1].type, "part");
+  assert.equal(flat.totals.total, "207.80");
 });
 
 test("choosing a cost source does not bypass manual override reason and Admin policy", async () => {

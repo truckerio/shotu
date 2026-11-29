@@ -2,6 +2,7 @@ import { ZodError } from "zod";
 import {
   addLaborProduct,
   changeLaborProductPin,
+  changeLaborProductTaxCategory,
   readLaborProducts,
   readLaborProductRates,
   reviseLaborProductRate,
@@ -57,19 +58,20 @@ export async function handleLaborProductsApi(req, res, url, helpers, dependencie
     const match = /^\/api\/labor-products\/([^/]+)$/.exec(url.pathname);
     if (req.method === "PATCH" && match) {
       const body = await helpers.readBody(req);
-      const item = await changeLaborProductPin(
+      const changesTaxCategory = Object.hasOwn(body || {}, "taxCategoryCode");
+      const item = await (changesTaxCategory ? changeLaborProductTaxCategory : changeLaborProductPin)(
         decodeURIComponent(match[1]),
         body,
         helpers.requestContext,
         dependencies,
       );
       await emitLaborAudit(helpers, {
-        type: "labor_product_pin_changed",
+        type: changesTaxCategory ? "labor_product_tax_category_changed" : "labor_product_pin_changed",
         requestId: req.requestId || null,
         actorId: helpers.requestContext.actor.id,
         laborProductId: item.id,
         locationId: body.locationId,
-        pinned: item.pinned,
+        ...(changesTaxCategory ? { taxCategoryCode: item.taxCategoryCode } : { pinned: item.pinned }),
       });
       helpers.sendJson(res, 200, { item });
       return true;

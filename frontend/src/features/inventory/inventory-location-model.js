@@ -101,7 +101,7 @@ export function compactPlacementPath(placement = {}, omitSelectedRoot = false) {
   // Imported shop coordinates are cumulative (A1, A1-B1, A1-B1-S3).
   // Showing every ancestor repeats the same information and makes scanning
   // harder, so prefer the final complete coordinate when it contains its
-  // preceding coordinate. Non-cumulative custom codes keep their breadcrumb.
+  // preceding coordinate. Non-cumulative custom codes keep their full storage path.
   const cumulative = visibleCodes.length > 1 && visibleCodes.every((code, index) => (
     index === 0 || String(code).toUpperCase().startsWith(`${String(visibleCodes[index - 1]).toUpperCase()}-`)
   ));

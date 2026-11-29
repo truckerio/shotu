@@ -1,3 +1,8 @@
+import { listOdooPartCompatibilityHistory } from "../../db/repositories/odoo-part-compatibility.repo.js";
+import { listPartVehicleConfigurations } from "../../db/repositories/part-compatibility.repo.js";
+import { listPartWorkorderHistory } from "../../db/repositories/workorder-part-fitment.repo.js";
+import { authorizeWorkorderModule } from "../workorders/workorder-module-access.service.js";
+import { inventoryCompanyReadScope } from "./inventory-effective-scope.js";
 import { handleInventoryPositionsApi } from "./inventory-positions.routes.js";
 import { handleInventoryPricingApi } from "./inventory-pricing.routes.js";
 import { readInventoryPartCommercial, updateInventoryPartPrice } from "./inventory-part-prices.service.js";
@@ -97,6 +102,31 @@ function sendError(helpers, res, error) {
     return;
   }
   throw error;
+}
+
+async function readAuthorizedPartWorkorderHistory(scope, requestContext, dependencies) {
+  const limit = 20;
+  const load = dependencies.listPartWorkorderHistory || listPartWorkorderHistory;
+  const authorize = dependencies.authorizeWorkorderModule || authorizeWorkorderModule;
+  const workorders = [];
+  let cursor;
+  // Inaccessible workorders must not consume the visible history limit.
+  while (workorders.length < limit) {
+    const candidates = await load({ ...scope, cursor, limit });
+    const visible = await Promise.all(candidates.map(async ({ cursorDate, ...order }) => {
+      try {
+        await authorize(requestContext, order.orderId, { moduleKey: "parts" });
+        return order;
+      } catch (error) {
+        if (error.statusCode === 403 || error.statusCode === 404) return null;
+        throw error;
+      }
+    }));
+    workorders.push(...visible.filter(Boolean));
+    if (candidates.length < limit) break;
+    cursor = candidates.at(-1);
+  }
+  return workorders.slice(0, limit);
 }
 
 export async function handleInventoryApi(req, res, url, helpers, dependencies = {}) {
@@ -400,8 +430,43 @@ export async function handleInventoryApi(req, res, url, helpers, dependencies = 
       helpers.sendJson(res, 200, await readLocalInvoiceHistory(url.searchParams, helpers.requestContext, dependencies));
       return true;
     }
+    if (req.method === "GET" && url.pathname === "/api/office/inventory/compatibility-configurations") {
+      const scope = inventoryCompanyReadScope(helpers.requestContext);
+      const companyId = url.searchParams.get("companyId");
+      const companyIds = companyId ? scope.companyIds.filter((id) => id === companyId) : scope.companyIds;
+      const configurations = await (dependencies.listPartVehicleConfigurations || listPartVehicleConfigurations)({ ...scope, companyIds });
+      helpers.sendJson(res, 200, { configurations });
+      return true;
+    }
     if (req.method === "GET" && url.pathname === "/api/office/inventory/stock") {
       helpers.sendJson(res, 200, await readLocalInventoryStock(url.searchParams, helpers.requestContext, dependencies));
+      return true;
+    }
+    const compatibilityHistoryPartId = pathId(url.pathname, /^\/api\/office\/inventory\/parts\/([^/]+)\/compatibility-history$/);
+    if (req.method === "GET" && compatibilityHistoryPartId) {
+      const { requestContext } = helpers;
+      const { companyIds } = inventoryCompanyReadScope(requestContext);
+      if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(compatibilityHistoryPartId)) {
+        helpers.sendJson(res, 404, { error: "Part not found." });
+        return true;
+      }
+      const configurationKey = url.searchParams.get("configurationKey");
+      if (configurationKey !== null && configurationKey !== "unmatched" && !/^[a-f0-9]{32}$/.test(configurationKey)) {
+        helpers.sendJson(res, 400, { error: "Invalid vehicle configuration." });
+        return true;
+      }
+      const historyScope = { companyIds, catalogPartId: compatibilityHistoryPartId, configurationKey };
+      const history = await (dependencies.listOdooPartCompatibilityHistory || listOdooPartCompatibilityHistory)(historyScope);
+      if (!history) {
+        helpers.sendJson(res, 404, { error: "Part not found." });
+        return true;
+      }
+      if (!configurationKey || configurationKey === "unmatched") {
+        helpers.sendJson(res, 200, { history });
+        return true;
+      }
+      const workorders = await readAuthorizedPartWorkorderHistory(historyScope, requestContext, dependencies);
+      helpers.sendJson(res, 200, { history, workorders });
       return true;
     }
     const editablePartId = pathId(url.pathname, /^\/api\/office\/inventory\/parts\/([^/]+)$/);

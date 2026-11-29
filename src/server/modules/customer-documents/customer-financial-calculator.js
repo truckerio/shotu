@@ -50,6 +50,44 @@ function proportionalAllocations(lines, totalMinor) {
   return new Map(allocations.map((allocation) => [allocation.id, allocation.value]));
 }
 
+// Allocate an already rounded tax total without changing its amount. The
+// stable id tie-breaker makes row ordering immaterial to residual cents.
+function allocateTaxShares(entries,total) {
+  if (!total) return new Map(entries.map(x=>[x.id,0n]));
+  const denominator=entries.reduce((n,x)=>n+x.weight,0n);
+  if(denominator<=0n || total<0n) throw new Error("Invalid aggregate tax allocation.");
+  const shares=entries.map(x=>({id:x.id,value:total*x.weight/denominator,remainder:total*x.weight%denominator}));
+  let left=total-shares.reduce((n,x)=>n+x.value,0n);
+  const order=[...shares].sort((a,b)=>a.remainder===b.remainder?a.id.localeCompare(b.id):a.remainder>b.remainder?-1:1);
+  for(let i=0;left>0n;i++,left--)order[i%order.length].value++;
+  return new Map(shares.map(x=>[x.id,x.value]));
+}
+function groupedTaxAllocations(prepared,discounts) {
+  const groups=new Map(),result=new Map();
+  for(const line of prepared) {
+    if(["exempt","zero_rated","out_of_scope"].includes(line.taxTreatment))continue;
+    if(line.taxTreatment!=="exclusive" || line.sign<0n || line.taxComponents.some(c=>c.compound))throw new Error("Aggregate automatic tax requires ordinary exclusive charges.");
+    const key=canonicalJson(line.taxComponents);
+    if(!groups.has(key))groups.set(key,[]);
+    groups.get(key).push({line,base:line.grossMinor-line.lineDiscountMinor-(discounts.get(line.id)||0n)});
+  }
+  for(const group of groups.values()) {
+    const components=group[0].line.taxComponents;
+    if(!components.length)throw new Error("Taxed lines require tax components.");
+    const base=group.reduce((n,x)=>n+x.base,0n);
+    const rate=components.reduce((n,c)=>addFraction(n,percentageFraction(c.rate)),fraction(0n));
+    const total=roundHalfUp(multiplyFraction(fraction(base),rate),0);
+    const allocations=allocateTaxShares(group.map(x=>({id:x.line.id,weight:x.base})),total);
+    const weights=components.map((c,index)=>{const f=parseFinancialDecimal(c.rate,{maximumScale:4,maximumIntegerDigits:3});return {id:String(index),weight:f.numerator*(10000n/f.denominator)};});
+    for(const entry of group) {
+      const taxMinor=allocations.get(entry.line.id)||0n;
+      const parts=allocateTaxShares(weights,taxMinor);
+      result.set(entry.line.id,{netMinor:entry.base,taxMinor,totalMinor:entry.base+taxMinor,components:weights.map(x=>parts.get(x.id)||0n)});
+    }
+  }
+  return result;
+}
+
 function inclusiveTax(baseMinor, components) {
   let totalMultiplier = fraction(1n);
   const weights = components.map((component) => {
@@ -136,11 +174,12 @@ export function calculateCustomerFinancials(rawInput) {
   const eligibleTotal = eligible.reduce((sum, line) => sum + line.discountBaseMinor, 0n);
   const documentDiscountMinor = discountMinor(eligibleTotal, input.documentDiscount, minorDigits);
   const allocations = proportionalAllocations(eligible, documentDiscountMinor);
+  const grouped = input.taxRounding === "per_rate" ? groupedTaxAllocations(prepared,allocations) : null;
   const lines = prepared.map((line) => {
     const documentDiscountAllocationMinor = allocations.get(line.id) || 0n;
     const taxableMinor = line.grossMinor - line.lineDiscountMinor - documentDiscountAllocationMinor;
     const sign = taxableMinor < 0n ? -1n : 1n;
-    const tax = lineTax(sign * taxableMinor, line.taxTreatment, line.taxComponents);
+    const tax = grouped?.get(line.id) || lineTax(sign * taxableMinor, line.taxTreatment, line.taxComponents);
     const componentTaxes = line.taxComponents.map((component, index) => ({
       name: component.name,
       rate: normalizeFinancialDecimal(component.rate),

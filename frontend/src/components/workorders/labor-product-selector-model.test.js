@@ -19,7 +19,8 @@ test("normalizes only usable local labor products and capability flags", () => {
   }), {
     canCreate: true,
     canPin: true,
-    items: [{ id: "labor-1", name: "Shop labor", code: "LAB", uomCode: "ea", pinned: true }],
+    canEditTax: false,
+    items: [{ id: "labor-1", name: "Shop labor", code: "LAB", uomCode: "ea", taxCategoryCode: "", version: 0, pinned: true }],
   });
 });
 
@@ -92,4 +93,15 @@ test("switching hourly labor to a flat service clears quantity and price choices
     laborProduct: flatProduct, laborHours: "", laborPriceSelection: "", laborCustomUnitPrice: "",
   });
   assert.equal(flatProduct.uomCode, "ea");
+});
+
+
+test("labor creation omits unauthorized classification and preserves an explicit reviewed category", () => {
+  const input={locationId:"loc-1",name:"Diagnostics"};
+  assert.equal(Object.hasOwn(createLaborProductPayload(input),"taxCategoryCode"),false);
+  assert.equal(Object.hasOwn(createLaborProductPayload({...input,taxCategoryCode:undefined}),"taxCategoryCode"),false);
+  assert.equal(createLaborProductPayload({...input,taxCategoryCode:null}).taxCategoryCode,null);
+  assert.equal(createLaborProductPayload({...input,taxCategoryCode:"ordinary_repair_labor"}).taxCategoryCode,"ordinary_repair_labor");
+  const result=normalizeLaborProductsResponse({canEditTax:true,items:[{id:"labor-1",name:"Repair",taxCategoryCode:"ordinary_repair_labor",version:4}]});
+  assert.equal(result.canEditTax,true);assert.equal(result.items[0].taxCategoryCode,"ordinary_repair_labor");assert.equal(result.items[0].version,4);
 });

@@ -89,8 +89,8 @@ export async function postAggregateStockIntake(input) {
       (company_id,location_id,catalog_part_id,normalized_part_number,part_number,description,quantity_on_hand,quantity_reserved,
        uom_code,source_provider,external_id,last_seen_at,updated_at)
       values ($1,$2,$3,$4,$5,$6,$7,0,$8,'local',$9,now(),now())
-      on conflict (company_id,(coalesce(location_id,'00000000-0000-0000-0000-000000000000'::uuid)),normalized_part_number,uom_code)
-      do update set catalog_part_id=excluded.catalog_part_id,part_number=excluded.part_number,description=excluded.description,
+      on conflict (company_id,(coalesce(location_id,'00000000-0000-0000-0000-000000000000'::uuid)),catalog_part_id,uom_code) where catalog_part_id is not null and source_provider = 'local'
+      do update set normalized_part_number=excluded.normalized_part_number,part_number=excluded.part_number,description=excluded.description,
        quantity_on_hand=inventory_items.quantity_on_hand+excluded.quantity_on_hand,source_provider='local',updated_at=now()
       where inventory_items.source_provider='local' returning id`,
     [part.company_id, input.locationId, part.id, part.normalized_part_number, part.part_number, part.description || "",

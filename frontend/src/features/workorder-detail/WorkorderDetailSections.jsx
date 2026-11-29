@@ -1,4 +1,3 @@
-import { laborProductSelectionPatch } from "../../components/workorders/labor-product-selector-model.js";
 import { getVehicleLocation } from "../../components/workorders/AssetLocationCard.jsx";
 import { interfaceText } from "../../i18n/index.js";
 import { WorkorderDetailModuleHost } from "../workorder-modules/WorkorderDetailModuleHost.jsx";
@@ -7,7 +6,7 @@ export function WorkorderDetailSections({
   activeWorkorder,
   actorId, actorRole,
   assignedMechanicIds,
-  conversationMessages,
+  conversationMessages, customerAuthorization,
   detailMechanicNames,
   detailSection,
   detailSections = [],
@@ -97,7 +96,7 @@ export function WorkorderDetailSections({
       activeSection: detailSection,
       allowedActions: activeWorkorder.allowedActions,
       busy: Boolean(mechanicAction?.busy || officeDetailState.busy),
-      customerSignature: form.customerSignature,
+      customerSignature: form.customerSignature, customerAuthorization,
       message: officeDetailState.error ? "" : officeDetailState.message,
       locale: isMechanicDetail ? locale : "en",
       isMechanicDetail,
@@ -179,7 +178,8 @@ export function WorkorderDetailSections({
       onRegisterSerializedRepairFlush,
       onPartsChange: updateActiveUsedParts,
       onLaborHoursChange: updateActiveLaborHours,
-      onLaborProductChange: (value) => Object.entries(laborProductSelectionPatch(form, value)).forEach(([field, next]) => updateField(field, next)), locationId: activeWorkorder.workorder.locationId || activeWorkorder.workorder.location?.id || "",
+      onTaxFieldChange: updateField,
+      locationId: activeWorkorder.workorder.locationId || activeWorkorder.workorder.location?.id || "",
       onLaborRepairOrderChange: (value) => updateField("workPerformed", value),
       onSaveParts: saveActiveUsedParts,
       onSelect: setDetailSection,

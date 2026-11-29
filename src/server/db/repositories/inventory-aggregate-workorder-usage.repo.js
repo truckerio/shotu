@@ -436,8 +436,8 @@ export async function markAggregateUsagesPending(client, {
       workorderId: row.workorder_id, reason: "Workorder usage moved off shelf pending approval" });
     await pickAggregateCostLayers(client, { companyId, usageId: row.id });
     await client.query(`insert into workorder_aggregate_part_usage_events
-      (company_id,usage_id,event_type,quantity_delta,actor_id) values ($1,$2,'installed_pending_approval',0,$3)`,
-    [companyId, row.id, actorId]);
+      (company_id,usage_id,event_type,quantity_delta,actor_id,details) values ($1,$2,'installed_pending_approval',0,$3,$4::jsonb)`,
+    [companyId, row.id, actorId, JSON.stringify({ installationConfirmed: includeQuantity })]);
   }
 }
 

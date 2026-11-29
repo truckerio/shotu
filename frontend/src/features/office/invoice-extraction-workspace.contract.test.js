@@ -52,10 +52,10 @@ test("desktop review rail keeps natural row height so long invoices have a real 
 test("invoice review exposes compact parent context and protects unsaved corrections", async () => {
   const workspace = await readFile(new URL("./InvoiceExtractionWorkspace.jsx", import.meta.url), "utf8");
   assert.match(workspace, /onContextChange\?\.\(draft \? \{/);
-  assert.match(workspace, /label: reviewBreadcrumbLabel/);
+  assert.match(workspace, /label: reviewContextLabel/);
   assert.match(workspace, /onBack: clearBatch/);
   assert.match(workspace, /shouldConfirmInvoiceReviewLeave/);
-  assert.match(workspace, /\[Boolean\(draft\), busy, onContextChange, reviewBreadcrumbLabel, reviewDirty, run\?\.status\]/);
+  assert.match(workspace, /\[Boolean\(draft\), busy, onContextChange, reviewContextLabel, reviewDirty, run\?\.status\]/);
   assert.match(workspace, /Discard invoice changes\?/);
   assert.match(workspace, /setReviewDirty\(true\)/);
   assert.match(workspace, /Keep editing/);

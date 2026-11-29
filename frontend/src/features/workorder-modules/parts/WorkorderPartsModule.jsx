@@ -1,3 +1,5 @@
+import { WorkorderFitmentReview } from "./WorkorderFitmentReview.jsx";
+import { laborProductSelectionPatch } from "../../../components/workorders/labor-product-selector-model.js";
 import { PartRequestsPanel } from "../../../components/workorders/PartRequestsPanel.jsx";
 import { SerializedPartsScanner } from "../../../components/workorders/part-requests/SerializedPartsScanner.jsx";
 import { ProgressiveWorkorderSection } from "../../../components/workorders/WorkorderObjectPage.jsx";
@@ -24,7 +26,7 @@ export function WorkorderPartsModule({
   onChanged,
   onRegisterSerializedRepairFlush,
   onLaborHoursChange,
-  onLaborProductChange,
+  onTaxFieldChange,
   onLaborRepairOrderChange,
   onPartsChange,
   onSaveParts,
@@ -52,7 +54,7 @@ export function WorkorderPartsModule({
         laborRepairOrderDisabled={!activeWorkorder.allowedActions?.saveNotes}
         laborLogContent={laborLogContent}
         onLaborHoursChange={onLaborHoursChange}
-        onLaborProductChange={onLaborProductChange}
+        onLaborProductChange={value => Object.entries(laborProductSelectionPatch(form, value)).forEach(([field, next]) => onTaxFieldChange(field, next))}
         onLaborRepairOrderChange={onLaborRepairOrderChange}
         onPartsChange={onPartsChange}
         onSaveParts={onSaveParts}
@@ -79,6 +81,11 @@ export function WorkorderPartsModule({
       displayMode="panel"
     >
       <div id={isMechanicDetail ? "mechanic-parts-section" : undefined}>
+        {partsVisible && !isMechanicDetail && (isOfficeDetail || ["office", "admin"].includes(actorRole))
+          && ["closed", "odoo_entered"].includes(activeWorkorder.workorder.status) ? (
+          <WorkorderFitmentReview key={activeWorkorder.workorder.id} workorderId={activeWorkorder.workorder.id} />
+        ) : null}
+        {activeWorkorder.workorder.formData?.servicePresetApplication ? <details><summary>Planned service: {activeWorkorder.workorder.formData.servicePresetApplication.label}</summary><p>{activeWorkorder.workorder.formData.servicePresetApplication.instructions}</p></details> : null}
         {canScanSerializedParts ? (
           <SerializedPartsScanner
             key={`scanner:${activeWorkorder.workorder.id}`}

@@ -113,7 +113,7 @@ test("fast catalog creation is transactional and never creates stock or Odoo rec
   const create = source.slice(source.indexOf("export async function createCompanyCatalogPart"), source.indexOf("export async function updateCompanyCatalogPart"));
   assert.match(create, /lockCompanyPartIdentity/);
   assert.match(create, /insert into parts_catalog/);
-  assert.match(create, /source_provider,created_by,updated_at\)[\s\S]*'local',\$10,now\(\)/);
+  assert.match(create, /source_provider,created_by,updated_at\)[\s\S]*'local',\$11,now\(\)/);
   assert.match(activityMigration, /parts_catalog[\s\S]*created_by uuid references user_profiles\(id\)/i);
   assert.match(create, /part_reference_numbers/);
   assert.doesNotMatch(create, /insert into inventory_items|insert into odoo_product_mappings/);

@@ -20,7 +20,7 @@ const usedPartsEditor = readFileSync(new URL("../../components/workorders/UsedPa
 test("create and mechanic save paths serialize uomCode", () => {
   assert.match(createForm, /WorkorderCreateModuleHost/);
   assert.match(createPartsModule, /<QuantityUnitInput/);
-  assert.match(createPartsModule, /onChange\(index, \{ uomCode: value,[^}]*serializedUnitIds: \[\]/);
+  assert.doesNotMatch(createPartsModule, /onUomCodeChange/);
   assert.match(formController, /qty:\s*part\.qty,\s*\n\s*uomCode:\s*part\.uomCode,/);
 });
 
@@ -67,11 +67,11 @@ test("create workorder uses the location-scoped catalog selector and retains sel
   assert.match(createPartsModule, /<PartCatalogCombobox/);
   assert.match(createPartsModule, /locationId=\{locationId\}/);
   assert.match(createPartsModule, /catalogPartId:\s*catalogPart\.id/);
-  assert.match(createPartsModule, /qty:\s*serializationRequired \? "" : defaultUsedPartQuantity\(part\.qty\)/);
+  assert.match(createPartsModule, /qty:\s*serializationRequired && !quotation \? "" : quantityAfterCatalogSelection\(part\.qty, part\.uomCode, catalogPart\.uomCode\)/);
   assert.match(createPartsModule, /repairOrder:\s*repairOrderAfterCatalogSelection\(part\.repairOrder, catalogPart, part\.catalogPartId\)/);
   assert.match(createPartsModule, /setSerialPickerIndex\(index\)/);
   assert.match(createPartsModule, /<CreateStockDropdown/);
-  assert.match(createPartsModule, /quantityReadOnly=\{createPartRequiresSerializedUnits\(part\)\}/);
+  assert.match(createPartsModule, /quantityReadOnly=\{!quotation && createPartRequiresSerializedUnits\(part\)\}/);
   assert.match(formController, /typeof field === "object"[\s\S]*\.\.\.patch/);
 });
 

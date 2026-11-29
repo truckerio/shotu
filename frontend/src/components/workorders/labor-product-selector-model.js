@@ -9,6 +9,8 @@ export function normalizeLaborProductItem(item = {}) {
     ...(String(item.description || "").trim() ? { description: String(item.description).trim() } : {}),
     code: String(item.code || "").trim(),
     uomCode: item.uomCode === "ea" ? "ea" : "hr",
+    taxCategoryCode: String(item.taxCategoryCode || ""),
+    version: Number(item.version || 0),
     pinned: Boolean(item.pinned),
     ...(item.source?.provider ? { source: { provider: String(item.source.provider), externalId: String(item.source.externalId || "") } } : {}),
     ...(item.odooPricing ? { odooPricing: {
@@ -41,6 +43,7 @@ export function normalizeLaborProductsResponse(payload = {}) {
       : [],
     canCreate: Boolean(payload.canCreate),
     canPin: Boolean(payload.canPin),
+    canEditTax: Boolean(payload.canEditTax),
   };
 }
 
@@ -67,6 +70,7 @@ export function localLaborProductValue(item = {}) {
     name: normalized.name,
     ...(normalized.description ? { description: normalized.description } : {}),
     uomCode: normalized.uomCode,
+    ...(normalized.taxCategoryCode ? { taxCategoryCode: normalized.taxCategoryCode } : {}),
   } : null;
 }
 
@@ -74,7 +78,7 @@ export function productMatchesValue(item, value) {
   return Boolean(item?.id) && String(value?.productId || "").trim() === item.id;
 }
 
-export function createLaborProductPayload({ locationId, name, code, description, uomCode = "hr" } = {}) {
+export function createLaborProductPayload({ locationId, name, code, description, uomCode = "hr", taxCategoryCode } = {}) {
   const cleanedName = String(name || "").trim();
   const cleanedCode = String(code || "").trim();
   if (!String(locationId || "").trim() || !cleanedName) return null;
@@ -82,6 +86,7 @@ export function createLaborProductPayload({ locationId, name, code, description,
     locationId: String(locationId).trim(),
     name: cleanedName,
     uomCode: uomCode === "ea" ? "ea" : "hr",
+    ...(taxCategoryCode === undefined ? {} : { taxCategoryCode: String(taxCategoryCode || "") || null }),
     ...(cleanedCode ? { code: cleanedCode } : {}),
     ...(String(description || "").trim() ? { description: String(description).trim() } : {}),
   };

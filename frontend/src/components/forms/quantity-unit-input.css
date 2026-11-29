@@ -161,7 +161,7 @@
 }
 
 .quantity-unit-input.is-compact .quantity-unit-number > span,
-.quantity-unit-input.is-compact .quantity-unit-picker > span {
+.quantity-unit-input.is-compact .quantity-unit-picker > span:not(.quantity-unit-trigger) {
   display: none;
 }
 

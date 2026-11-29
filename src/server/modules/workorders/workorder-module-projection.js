@@ -1,16 +1,20 @@
 import { canViewWorkorderPrices } from "../../../../shared/workorder-pricing-access.js";
 import { WORKORDER_ACCESS_MODES } from "../../../../shared/workorder-modules.js";
+import { canReadQuotedWorkorderPrices, quotedWorkorderPrices } from "./quoted-workorder-prices.js";
 
 const FORM_KEYS = Object.freeze({
-  unit: Object.freeze(["customerCompanyName", "companyName", "unitNo", "unitType", "licenseNo", "mileage", "model", "vinNo"]),
+  unit: Object.freeze(["customerAccountId", "customerContactId", "customerCompanyName", "companyName", "unitNo", "unitType", "licenseNo", "mileage", "model", "vinNo"]),
   schedule: Object.freeze(["workStartDate", "workEndDate", "startTime", "endTime"]),
   assignment: Object.freeze(["mechanicName", "customerSignature", "authorizedBy"]),
   concern: Object.freeze(["mechanicConcern"]),
   diagnosisRepair: Object.freeze(["laborHours", "laborProduct"]),
-  parts: Object.freeze(["parts"]),
+  parts: Object.freeze(["parts", "servicePresetApplication"]),
 });
 
+const TAX_CLASSIFICATION_FORM_KEYS = Object.freeze(["laborTaxKind", "partsTaxKind", "repairTaxConfirmed"]);
+
 const CUSTOMER_DOCUMENT_FORM_KEYS = Object.freeze([
+  ...TAX_CLASSIFICATION_FORM_KEYS,
   "customerDocumentAdjustments",
   "customerDocumentAdjustmentBaseRevisionId",
 ]);
@@ -143,7 +147,11 @@ function moduleData(detail, moduleKey, { viewerRole = null, canReadCustomerFinan
         return safe;
       };
       return {
-        formData: formSlice(workorder, moduleKey),
+        formData: {
+          ...formSlice(workorder, moduleKey),
+          ...(["office", "admin"].includes(viewerRole) && canReadCustomerFinancials
+            ? pick(workorder.formData, TAX_CLASSIFICATION_FORM_KEYS) : {}),
+        },
         installedSerializedParts: (detail.installedSerializedParts || []).map(withoutPrice),
         aggregatePartUsages: (detail.aggregatePartUsages || []).map(withoutPrice),
         noStockPartPrices: canReadFinancials ? (detail.noStockPartPrices || []) : [],
@@ -219,6 +227,12 @@ export function projectProtectedWorkorderDetail(detail, moduleDecisions, options
     output.moduleAccess[moduleKey] = { access, source: decision?.source || "default" };
     if (access === WORKORDER_ACCESS_MODES.HIDDEN) continue;
     const data = moduleData(detail, moduleKey, { viewerRole, canReadCustomerFinancials });
+    if (moduleKey === "parts" && detail.workorder?.formData?.quotationVersion === 1
+      && canReadQuotedWorkorderPrices(viewerRole, canReadCustomerFinancials, access)) {
+      const quotedPrices = quotedWorkorderPrices(options.quotation) ?? { status: "unavailable" };
+      data.quotedPrices = quotedPrices;
+      output.quotedPrices = quotedPrices;
+    }
     if (moduleKey === "activity" && !canRead(moduleDecisions, "concern")) data.timeline = timelineWithoutConcern(data.timeline);
     output.modules[moduleKey] = { access, data };
     mergeCompatibility(output, moduleKey, data);

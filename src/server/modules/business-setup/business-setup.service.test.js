@@ -10,6 +10,7 @@ test("reads existing profile identity and computes billing readiness without mut
   const result = await readBusinessSetup(context, { companyId, locationId }, deps);
   assert.deepEqual(result.defaults, { legalName: "Published", address: "Address", phone: "", email: "" });
   assert.deepEqual(result.billing, { ready: true, profileVersionId: "profile", scope: "company" });
+  assert.equal(billingForProfile({ ...profile, customerBillingDisabled:true }).ready, true);
   for (const patch of [{ informationalOnly: true }, { taxState: "archived" }, { taxCurrency: "CAD" }, { lineTaxPolicy: {} }]) assert.equal(billingForProfile({ ...profile, ...patch }).ready, false);
 });
 test("enforces effective role, tenant, and location ownership", async () => {

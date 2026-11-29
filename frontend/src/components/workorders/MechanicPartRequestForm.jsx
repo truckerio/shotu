@@ -5,7 +5,7 @@ import { NarrativeField } from "../forms/NarrativeField.jsx";
 import { QuantityUnitInput } from "../forms/QuantityUnitInput.jsx";
 import { Button } from "../ui/Button.jsx";
 import { PartCatalogCombobox } from "./part-requests/PartCatalogCombobox.jsx";
-import { catalogInventoryText } from "./part-requests/catalog-parts-model.js";
+import { catalogInventoryText, quantityAfterCatalogSelection } from "./part-requests/catalog-parts-model.js";
 import { isFreightlinerAsset } from "./part-requests/freightliner-catalog-model.js";
 import { formatLocaleNumber, interfaceText } from "../../i18n/index.js";
 import {
@@ -97,6 +97,7 @@ export function MechanicPartRequestForm({ workorderId, asset, onChanged, locale 
             catalogPartId: part.id,
             partNumber: part.partNumber,
             query: part.description || part.partNumber,
+            quantity: quantityAfterCatalogSelection(current.quantity, current.uomCode, part.uomCode),
             uomCode: part.uomCode || current.uomCode,
           }));
           setErrors({});
@@ -159,10 +160,7 @@ export function MechanicPartRequestForm({ workorderId, asset, onChanged, locale 
           quantity={draft.quantity}
           uomCode={draft.uomCode}
           onQuantityChange={(value) => update("quantity", value)}
-          onUomCodeChange={(value) => {
-            update("uomCode", value);
-            setDraft(clearCompanyCatalogSelection);
-          }}
+          unitReadOnly
           quantityLabel={t("parts.quantity")}
           unitLabel={t("parts.unit")}
           disabled={busy}

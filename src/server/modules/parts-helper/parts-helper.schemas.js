@@ -8,6 +8,7 @@ import {
 const optionalText = z.string().trim().max(500).optional().default("");
 
 export const catalogSearchInputSchema = z.object({
+  assetId: z.string().uuid().optional(),
   workorderId: z.string().uuid().optional(),
   locationId: z.string().uuid().optional(),
   purpose: z.enum(["issue", "request", "master_match", "workorder_assignment"]).optional().default("request"),

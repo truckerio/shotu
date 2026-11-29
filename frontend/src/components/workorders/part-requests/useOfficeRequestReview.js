@@ -1,8 +1,8 @@
 import { useRef, useState } from "react";
 import { api } from "../../../lib/api.js";
 import { formatQuantityUnit } from "../../forms/quantity-unit-model.js";
-import { normalizeUomCode } from "../../../../../shared/units-of-measure.js";
-import { catalogInventoryText } from "./catalog-parts-model.js";
+import { DEFAULT_UOM_CODE, normalizeUomCode } from "../../../../../shared/units-of-measure.js";
+import { catalogInventoryText, quantityAfterCatalogSelection } from "./catalog-parts-model.js";
 import {
   ALLOCATION_STATUS_LABELS,
   createOfficeReviewState,
@@ -28,25 +28,22 @@ export function useOfficeRequestReview({ request, detail, onChanged, locale = "e
     setForm((current) => ({ ...current, [field]: value }));
   }
 
-  function updateRequestUnit(value) {
-    update("uomCode", value);
-    setAllocations((current) => current.map((allocation) => ({ ...allocation, uomCode: value })));
-  }
-
   function updatePartNumber(value) {
-    setForm((current) => ({ ...current, catalogPartId: null, partNumber: value }));
+    const uomCode = form.catalogPartId ? DEFAULT_UOM_CODE : form.uomCode;
+    const quantity = quantityAfterCatalogSelection(form.quantity, form.uomCode, uomCode);
+    setForm((current) => ({ ...current, catalogPartId: null, partNumber: value, quantity, uomCode }));
     setAllocations([{
       sourceType: "unknown",
       status: "proposed",
-      quantity: form.quantity,
-      uomCode: form.uomCode,
+      quantity,
+      uomCode,
       vendor: "",
     }]);
   }
 
   function selectCatalogPart(part) {
     const uomCode = normalizeUomCode(part.uomCode || form.uomCode);
-    const quantity = Number(form.quantity) || 1;
+    const quantity = quantityAfterCatalogSelection(form.quantity, form.uomCode, uomCode);
     setForm((current) => ({
       ...current,
       catalogPartId: part.id,
@@ -54,13 +51,13 @@ export function useOfficeRequestReview({ request, detail, onChanged, locale = "e
       manufacturer: part.manufacturer || current.manufacturer,
       description: part.description || current.description,
       category: part.category || current.category,
-      quantity: current.quantity || 1,
+      quantity,
       uomCode,
     }));
     setAllocations([part.inventory?.available > 0 && part.inventory?.itemId ? {
       sourceType: "inventory",
       status: "reserved",
-      quantity: Math.min(quantity, part.inventory.available),
+      quantity: quantity === "" ? "" : Math.min(Number(quantity), part.inventory.available),
       uomCode,
       inventoryItemId: part.inventory.itemId,
       locationId: part.inventory.locationId || detail.workorder.locationId,
@@ -140,7 +137,8 @@ export function useOfficeRequestReview({ request, detail, onChanged, locale = "e
           location: purchasingLocation(detail),
         }),
       });
-      const suggestedUomCode = normalizeUomCode(result.part.uomCode || form.uomCode);
+      const suggestedUomCode = result.resolutionSource === "company_catalog" ? normalizeUomCode(result.part.uomCode) : DEFAULT_UOM_CODE;
+      const quantity = quantityAfterCatalogSelection(result.part.suggestedQuantity || form.quantity, form.uomCode, suggestedUomCode);
       setForm((current) => ({
         ...current,
         catalogPartId: null,
@@ -148,20 +146,20 @@ export function useOfficeRequestReview({ request, detail, onChanged, locale = "e
         manufacturer: result.part.manufacturer || current.manufacturer,
         description: result.part.description || current.description,
         category: result.part.category || current.category,
-        quantity: result.part.suggestedQuantity || current.quantity,
+        quantity,
         uomCode: suggestedUomCode,
         fitmentStatus: result.part.fitmentStatus || "unknown",
         fitmentNotes: result.part.evidenceSummary || current.fitmentNotes,
       }));
-      setAllocations((current) => current.map((allocation) => ({
-        ...allocation,
+      setAllocations([{
         inventoryItemId: null,
         locationId: null,
         sourceType: "unknown",
         status: "proposed",
-        quantity: result.part.suggestedQuantity || form.quantity,
+        quantity,
         uomCode: suggestedUomCode,
-      })));
+        vendor: "",
+      }]);
       setMessageTone("success");
       setMessage(result.resolutionSource === "company_catalog"
         ? t("parts.matchedCompanyData")
@@ -229,7 +227,6 @@ export function useOfficeRequestReview({ request, detail, onChanged, locale = "e
     selectCatalogPart,
     update,
     updateAllocation,
-    updateRequestUnit,
     updatePartNumber,
   };
 }

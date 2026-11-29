@@ -224,3 +224,21 @@ test("Used Parts stays dirty until the editor acknowledges the latest saved revi
     workorder: canonicalWorkorder,
   });
 });
+
+test('changing a draft part clears the job-wide parts tax confirmation', () => {
+  let state = { partsTaxKind: 'replacement_parts', repairTaxConfirmed: true, parts: [{ partNo: 'FILTER', qty: '1' }] };
+  const controller = createRoleRouterFormController({ form: state, setForm: (update) => { state = update(state); }, setCreateErrors: () => {}, setUsedPartsDirty: () => {}, setActiveWorkorder: () => {}, officeActionsRef: { current: null } });
+  controller.updatePart(0, 'partNo', 'SUPPLY');
+  assert.equal(state.partsTaxKind, '');
+  assert.equal(state.repairTaxConfirmed, false);
+  assert.equal(state.parts[0].partNo, 'SUPPLY');
+});
+
+
+test('changing labor clears its tax classification and repair confirmation', () => {
+  let state = { laborTaxKind: 'ordinary_repair', repairTaxConfirmed: true, parts: [] };
+  const controller = createRoleRouterFormController({ form: state, setForm: (update) => { state = update(state); }, setCreateErrors: () => {}, setUsedPartsDirty: () => {}, setActiveWorkorder: () => {}, officeActionsRef: { current: null } });
+  controller.updateField('laborHours', '2');
+  assert.equal(state.laborTaxKind, '');
+  assert.equal(state.repairTaxConfirmed, false);
+});

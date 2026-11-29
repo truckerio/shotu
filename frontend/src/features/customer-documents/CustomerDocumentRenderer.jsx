@@ -1,10 +1,28 @@
+import { useLayoutEffect, useRef, useState } from "react";
 import { customerDocumentMoney, customerDocumentProjection, customerDocumentUnitPrice } from "./customer-document-model.js";
 import "./customer-document.css";
 
-export function CustomerDocumentRenderer({ projection: source, compact = false }) {
+export function CustomerDocumentRenderer({ projection: source }) {
+  const viewportRef = useRef(null);
+  const paperRef = useRef(null);
+  const [layout, setLayout] = useState({ scale: 1, height: 0 });
+  useLayoutEffect(() => {
+    const fit = () => {
+      const scale = Math.min(1, viewportRef.current.clientWidth / 794);
+      const height = paperRef.current.offsetHeight * scale;
+      setLayout((current) => current.scale === scale && current.height === height ? current : { scale, height });
+    };
+    const observer = new ResizeObserver(fit);
+    observer.observe(viewportRef.current);
+    observer.observe(paperRef.current);
+    fit();
+    return () => observer.disconnect();
+  }, []);
   const projection = customerDocumentProjection(source);
   const label = projection.type === "invoice" ? "Invoice" : "Estimate";
-  return <article className={`customer-document${compact ? " is-compact" : ""}`} aria-label={`${label} ${projection.number}`}>
+  return <div className="customer-document-viewport" ref={viewportRef}>
+    <div className="customer-document-page-frame" style={{ width: 794 * layout.scale, height: layout.height }}>
+    <article ref={paperRef} style={{ transform: `scale(${layout.scale})` }} className="customer-document" aria-label={`${label} ${projection.number}`}>
     <header className="customer-document-header">
       <div><p className="customer-document-kicker">{label}</p><h1>{projection.number}{projection.revision ? ` · ${projection.revision}` : ""}</h1><p>{projection.status.replaceAll("_", " ")}</p></div>
       <address><strong>{projection.shop.name || "Shop"}</strong>{projection.shop.address ? <span>{projection.shop.address}</span> : null}{projection.shop.phone ? <span>{projection.shop.phone}</span> : null}</address>
@@ -17,5 +35,7 @@ export function CustomerDocumentRenderer({ projection: source, compact = false }
       <dl>{[["Terms", projection.terms], ["Authorization", projection.authorizationText], ["Warranty", projection.warrantyText]].filter(([, text]) => text).map(([title, text]) => <div key={title}><dt>{title}</dt><dd>{text}</dd></div>)}</dl>
       {projection.footer ? <p className="customer-document-thanks">{projection.footer}</p> : null}
     </footer> : null}
-  </article>;
+  </article>
+    </div>
+  </div>;
 }

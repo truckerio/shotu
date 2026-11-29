@@ -23,7 +23,11 @@ function DocumentsBody({ companyId, locationId, workorderId, actorRole, canWrite
   const [menuContainer, setMenuContainer] = useState(null);
   useEffect(() => { setEditing(false); }, [workorderId]);
   useEffect(() => { if (!previewType) setEditing(false); }, [previewType]);
-  const needsUpdate = !invoice && (controller.discountRevisionRequired || controller.summary?.estimateChanges?.requiresUpdate === true);
+  const estimateVoided = estimate?.response?.status === "voided";
+  const showEstimateNotice = !invoice && (estimateVoided || controller.discountRevisionRequired || controller.summary?.estimateChanges?.requiresUpdate === true);
+  const estimateNotice = estimateVoided ? "Estimate voided" : canPreviewInvoice
+    ? "Workorder details differ from the issued Estimate."
+    : "Estimate needs updating";
   const sourceDirty = controller.sourceDirty === true;
   const [exportBusy, setExportBusy] = useState(false);
   async function download() {
@@ -53,13 +57,13 @@ function DocumentsBody({ companyId, locationId, workorderId, actorRole, canWrite
         <Popover UNSTABLE_portalContainer={menuContainer || undefined} className="workorder-document-menu-popover" placement="bottom end">
           <Menu aria-label="Document options" className="workorder-document-menu">
             <MenuItem id="refresh" onAction={refresh}>Refresh</MenuItem>
-            {canWrite && canPreviewRevision && !needsUpdate ? <MenuItem id="update" onAction={beginUpdate}>Update estimate</MenuItem> : null}
+            {canWrite && canPreviewRevision && !showEstimateNotice ? <MenuItem id="update" onAction={beginUpdate}>Update estimate</MenuItem> : null}
           </Menu>
         </Popover>
       </MenuTrigger>
     </header>
     {sourceDirty ? <p role="status">Save changes to update estimate</p> : null}
-    {needsUpdate && !sourceDirty ? <div className="workorder-document-notice" role="status"><span>Estimate needs updating</span>{canWrite && canPreviewRevision && !editing && !previewType ? <button type="button" disabled={busy} onClick={beginUpdate}>Update estimate</button> : null}</div> : null}
+    {showEstimateNotice && !sourceDirty ? <div className="workorder-document-notice" role="status"><span>{estimateNotice}</span>{canWrite && canPreviewRevision && !editing && !previewType ? <button type="button" disabled={busy} onClick={beginUpdate}>{estimateVoided ? "Replace Estimate" : "Update estimate"}</button> : null}</div> : null}
     {error ? <p role="alert" className="workorder-customer-document-error">{error}</p> : null}
     {error && controller.errorCode === "CUSTOMER_DOCUMENT_PROFILE_UNAVAILABLE" ? actorRole === "admin"
       ? <p><a href={commercialProfileSetupUrl(companyId, locationId)} target="_blank" rel="noopener noreferrer" aria-label="Create profile (opens in new tab)">Create profile</a></p>
@@ -68,16 +72,16 @@ function DocumentsBody({ companyId, locationId, workorderId, actorRole, canWrite
       {!projection ? <p className="workorder-document-empty" role="status">{busy ? "Loading document…" : "No Estimate issued."}</p> : null}
       {editing && canWrite && canPreviewRevision ? <section className="workorder-customer-document-revision" aria-label="Update estimate">
         <CustomerDocumentDiscountEditor adjustments={adjustments} onChange={updateAdjustments} disabled={busy || !controller.canAdjustDiscount} maximumOfficePercentage={controller.maximumOfficePercentage} />
-        <Button variant="secondary" type="button" onClick={() => preview("estimate")} disabled={busy}>Review revised Estimate</Button>
+        <Button variant="secondary" type="button" onClick={() => preview("estimate")} disabled={busy}>{estimateVoided ? "Review replacement Estimate" : "Review revised Estimate"}</Button>
       </section> : null}
       {projection && !previewType && projection.lines?.length === 0 ? <p className="workorder-document-empty">This issued estimate has no line items. Review an updated estimate from the saved Workorder.</p> : null}
       {projection ? <CustomerDocumentReview minimal projection={projection} previousRevision={previewType === "estimate" ? revisionProjection(estimate) : null} /> : null}
     </div>
     {(previewType || canWrite) ? <footer className="workorder-document-footer">
       {canWrite && !estimate && !invoice && !previewType ? <Button variant="primary" type="button" disabled={busy || sourceDirty} onClick={() => preview("estimate")}>Review Estimate</Button> : null}
-      {canWrite && !previewType && estimate ? <WorkorderCustomerLink key={`${companyId}:${locationId}:${workorderId}`} companyId={companyId} locationId={locationId} workorderId={workorderId} recipientEmail={projection?.customer?.email || ""} disabled={busy || sourceDirty} /> : null}
+      {canWrite && !previewType && estimate && !estimateVoided ? <WorkorderCustomerLink key={`${companyId}:${locationId}:${workorderId}`} companyId={companyId} locationId={locationId} workorderId={workorderId} recipientEmail={projection?.customer?.email || ""} disabled={busy || sourceDirty} /> : null}
       {previewType && estimate ? <Button variant="secondary" type="button" disabled={busy} onClick={() => { selectIssuedDocument("estimate"); setEditing(false); }}>Back to Estimate</Button> : null}
-      {canWrite && previewType ? <Button variant="primary" type="button" onClick={issue} disabled={busy || !issueAvailable}>{busy ? "Issuing…" : previewType === "invoice" ? "Issue final Invoice" : estimate ? "Issue revised Estimate" : "Issue Estimate"}</Button> : null}
+      {canWrite && previewType ? <Button variant="primary" type="button" onClick={issue} disabled={busy || !issueAvailable}>{busy ? "Issuing…" : previewType === "invoice" ? "Issue final Invoice" : estimateVoided ? "Issue replacement Estimate" : estimate ? "Issue revised Estimate" : "Issue Estimate"}</Button> : null}
       {canWrite && canPreviewInvoice && previewType !== "invoice" ? <Button variant="primary" type="button" onClick={() => preview("invoice")} disabled={busy}>Review Invoice</Button> : null}
     </footer> : null}
   </section>;

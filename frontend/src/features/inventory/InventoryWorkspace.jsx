@@ -1,5 +1,7 @@
+import { useVehicleConfigurations } from "./useVehicleConfigurations.js";
 import { InventoryLocationStockWorkspace } from "./InventoryLocationStockWorkspace.jsx";
 import { PartPositionsPanel } from "./PartPositionsPanel.jsx";
+import { PartReceivingStatus } from "./PartReceivingStatus.jsx";
 import { PartCommercialDetails } from "./PartCommercialDetails.jsx";
 import './inventory-tables.css';
 import { InventoryPurchases } from './InventoryPurchases.jsx';
@@ -12,8 +14,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react
 import { ArrowLeft, ChevronRight, MarkerPin01, Package, Plus, SearchMd, SwitchVertical01, UploadCloud02 } from "@untitledui/icons";
 import { Button } from "../../components/ui/Button.jsx";
 import { IconButton } from "../../components/ui/IconButton.jsx";
-import { ContextBreadcrumbs } from "../../components/ui/ContextBreadcrumbs.jsx";
-import { isPlainPrimaryActivation } from "../../components/ui/context-navigation.js";
+import { BackNavigation } from "../../components/ui/BackNavigation.jsx";
 import { SeverityPill } from "../../components/ui/SeverityPill.jsx";
 import { CheckpointCollection } from "../../components/ui/CheckpointCollection.jsx";
 import { useCheckpointPages } from "../../components/operations/useCheckpointPages.js";
@@ -47,7 +48,7 @@ import {
   stockIssuePill,
 } from "./inventory-workspace-model.js";
 import { useStockAutoRefresh } from "./useStockAutoRefresh.js";
-import { hasRefreshedPartIdentityVersion } from "./part-identity-editor-model.js";
+import { hasRefreshedPartIdentityVersion, partCompatibilityStamp } from "./part-identity-editor-model.js";
 import { configuredPriceView, sellingPolicyLabel } from "./part-commercial-model.js";
 import { rateSourceLabel } from "../../components/pricing/set-rates-model.js";
 import "./inventory-workspace.css";
@@ -108,6 +109,7 @@ export function InventoryWorkspace({ actorId = "", canApplyInventoryCount = fals
   const [query, setQuery] = useState("");
   const [locationId, setLocationId] = useState("all");
   const [purchaseLocationId, setPurchaseLocationId] = useState(() => initialParams.get("taskLocation") || "");
+  const [configurationKey, setConfigurationKey] = useState("");
   const [stockFilter, setStockFilter] = useState("all");
   const [stockSort, setStockSort] = useState(DEFAULT_STOCK_SORT);
   const [stockMode, setStockMode] = useState(() => initialParams.get("stockMode") === "location" ? "location" : "part");
@@ -190,7 +192,8 @@ export function InventoryWorkspace({ actorId = "", canApplyInventoryCount = fals
     const timer = window.setTimeout(() => setStockQuery(query), 200);
     return () => window.clearTimeout(timer);
   }, [query]);
-  const stockQueryKey = JSON.stringify(["price-attention-v1", actorId, locationId, stockQuery.trim(), stockFilter, stockSort]);
+  const { configurations, error: configurationError } = useVehicleConfigurations(inventorySection === "stock" && stockMode === "part");
+  const stockQueryKey = JSON.stringify(["price-attention-v1", actorId, locationId, stockQuery.trim(), stockFilter, stockSort, configurationKey]);
   const initialStockPage = useMemo(() => readCheckpointPosition(`inventory-stock:${stockQueryKey}`)?.page || 1, [stockQueryKey]);
   const stockQueue = useCheckpointPages({
     queryKey: stockQueryKey, refreshKey, getItemKey: stockItemKey, initialPage: initialStockPage,
@@ -199,6 +202,7 @@ export function InventoryWorkspace({ actorId = "", canApplyInventoryCount = fals
       const params = new URLSearchParams({ limit: "20", page: String(page), sort: stockSort });
       if (stockQuery.trim()) params.set("q", stockQuery.trim());
       if (stockFilter !== "all") params.set("availability", stockFilter);
+      if (configurationKey) params.set("configurationKey", configurationKey);
       if (locationId === "master") params.set("scope", "master");
       else if (locationId !== "all") params.set("locationId", locationId);
       const result = await api(`/api/office/inventory/stock?${params}`, { signal });
@@ -373,7 +377,8 @@ export function InventoryWorkspace({ actorId = "", canApplyInventoryCount = fals
   }, []);
 
   function handlePartIdentitySaved(part) {
-    setPartIdentityOverride((current) => ({ ...(selectedItem || current || {}), ...(part || {}) }));
+    // Identity saves must never retain a stock snapshot over refreshed balances.
+    setPartIdentityOverride(part || null);
     setRefreshKey((value) => value + 1);
     window.requestAnimationFrame(() => document.getElementById("inventory-part-name")?.focus({ preventScroll: true }));
   }
@@ -381,7 +386,7 @@ export function InventoryWorkspace({ actorId = "", canApplyInventoryCount = fals
   function reloadPartIdentity() {
     if (!selectedItem) return;
     setPartIdentityOverride(null);
-    setPartIdentityRefreshPending({ catalogPartId: selectedItem.catalogPartId, version: selectedItem.version });
+    setPartIdentityRefreshPending({ catalogPartId: selectedItem.catalogPartId, version: selectedItem.version, compatibilityStamp: partCompatibilityStamp(selectedItem) });
     setRefreshKey((value) => value + 1);
   }
 
@@ -428,21 +433,9 @@ export function InventoryWorkspace({ actorId = "", canApplyInventoryCount = fals
     }
   }
 
-  function followInventoryBreadcrumb(event) {
-    if (!isPlainPrimaryActivation(event)) return;
-    event.preventDefault();
-    closeInvoiceWorkflow();
-  }
-
   const updateWorkflowDetail = useCallback((detailState) => {
     setWorkflowDetail(detailState || null);
   }, []);
-
-  function followWorkflowBreadcrumb(event) {
-    if (!isPlainPrimaryActivation(event)) return;
-    event.preventDefault();
-    workflowDetail?.onBack?.();
-  }
 
   function backFromInvoiceWorkflow() {
     if (workflowDetail?.onBack) workflowDetail.onBack();
@@ -453,13 +446,14 @@ export function InventoryWorkspace({ actorId = "", canApplyInventoryCount = fals
     setQuery("");
     setLocationId("all");
     setStockFilter("all");
+    setConfigurationKey("");
     setStockSort(DEFAULT_STOCK_SORT);
   }
 
   const inventoryTitle = invoiceWorkflowOpen
     ? "Invoice intake"
     : countWorkflowOpen
-      ? "Starting inventory"
+      ? workflowDetail?.label || "Starting inventory"
       : !showSectionNavigation && presentation === "page"
         ? INVENTORY_SECTIONS.find((section) => section.id === inventorySection)?.label || "Stock"
         : "";
@@ -470,21 +464,11 @@ export function InventoryWorkspace({ actorId = "", canApplyInventoryCount = fals
       : "";
   const inventoryLeading = invoiceWorkflowOpen ? (
     <Button type="button" className="inventory-invoice-back-button" icon={ArrowLeft} onClick={backFromInvoiceWorkflow}>Back</Button>
-  ) : countWorkflowOpen ? <ContextBreadcrumbs
-    items={[
-      {
-        label: "Inventory",
-        href: inventoryUrl().toString(),
-        onClick: followInventoryBreadcrumb,
-      },
-      ...(workflowDetail ? [{
-        label: invoiceWorkflowOpen ? "Invoice intake" : "Starting inventory",
-        href: inventoryUrl(invoiceWorkflowOpen ? { upload: true } : { count: true }).toString(),
-        onClick: followWorkflowBreadcrumb,
-      }] : []),
-    ]}
-    current={workflowDetail?.label || inventoryTitle}
-  /> : null;
+  ) : countWorkflowOpen ? (
+    <BackNavigation onClick={backFromInvoiceWorkflow}>
+      {workflowDetail ? "Back to count sheets" : "Back to Inventory"}
+    </BackNavigation>
+  ) : null;
   const stockActions = <>
     <Button type="button" variant="primary" onClick={() => setReceivingPart({})} disabled={!locations.length}>Add stock</Button>
     <Button type="button" icon={Plus} onClick={() => setCreatePartOpen(true)} disabled={!locations.length}>New part</Button>
@@ -508,10 +492,10 @@ export function InventoryWorkspace({ actorId = "", canApplyInventoryCount = fals
       invoiceWorkflowOpen
         ? "Invoice intake"
         : countWorkflowOpen
-          ? "Starting inventory"
+          ? workflowDetail?.label || "Starting inventory"
           : INVENTORY_SECTIONS.find((section) => section.id === inventorySection)?.label || "Stock",
     );
-  }, [countWorkflowOpen, inventorySection, invoiceWorkflowOpen, onSectionTitleChange]);
+  }, [countWorkflowOpen, inventorySection, invoiceWorkflowOpen, onSectionTitleChange, workflowDetail?.label]);
 
   function changeInventorySection(nextSection) {
     nextSection = normalizeInventorySection(nextSection);
@@ -607,6 +591,7 @@ export function InventoryWorkspace({ actorId = "", canApplyInventoryCount = fals
       {createPartOpen ? <CreateInventoryPartDialog
         locationId={locations.some((location) => location.id === locationId) ? locationId : ""}
         locations={locations}
+        canEditTaxCategoryForLocation={(candidateId) => browseLocations.some((location) => location.id === candidateId && location.canManageCompany === true)}
         onClose={() => setCreatePartOpen(false)}
         onCreated={(part) => { setQuery(part.partNumber); setRefreshKey((value) => value + 1); }}
       /> : null}
@@ -643,6 +628,12 @@ export function InventoryWorkspace({ actorId = "", canApplyInventoryCount = fals
       <OperationalCollectionToolbar className="inventory-toolbar inventory-stock-toolbar">
         <label className="inventory-toolbar-field inventory-queue-field"><span>Queue</span><Dropdown value={stockFilter} onChange={(event) => setStockFilter(event.target.value)} aria-label="Filter stock by availability">{STOCK_FILTER_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}{stockLoaded ? ` (${stockCounts[option.value]})` : ""}</option>)}</Dropdown></label>
         <label className="inventory-toolbar-field inventory-search-field"><span>Search</span><span className="inventory-search-control"><SearchMd /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Part number, description, manufacturer, or barcode" aria-label="Search inventory" /></span></label>
+        <label className="inventory-toolbar-field inventory-configuration-field"><span>Vehicle configuration</span>
+          <Dropdown value={configurationKey} onChange={(event) => setConfigurationKey(event.target.value)} aria-label="Vehicle configuration">
+            <option value="">All configurations</option>
+            {configurations.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+          </Dropdown>
+        </label>
         <div className="inventory-stock-icon-controls">
         <Dropdown icon={MarkerPin01} className={locationId !== "all" ? "is-active" : ""} popoverClassName="inventory-stock-control-popover" value={locationId} onChange={(event) => setLocationId(event.target.value)} aria-label="Inventory view" title={`Location: ${locationId === "all" ? "All locations" : locationId === "master" ? "Odoo master catalog" : browseLocations.find((location) => location.id === locationId)?.name || "Selected location"}`}><option value="all">All locations</option><option value="master">Odoo master catalog</option>{browseLocations.map((location) => <option key={location.id} value={location.id}>{location.name}{location.canManage === false ? " · View only" : ""}</option>)}</Dropdown>
         <Dropdown icon={SwitchVertical01} className={stockSort !== DEFAULT_STOCK_SORT ? "is-active" : ""} popoverClassName="inventory-stock-control-popover" value={stockSort} onChange={(event) => setStockSort(event.target.value)} aria-label="Sort inventory stock" title="Sort inventory stock">
@@ -655,11 +646,12 @@ export function InventoryWorkspace({ actorId = "", canApplyInventoryCount = fals
         </div>
       </OperationalCollectionToolbar>
 
+      {configurationError ? <p className="ops-error" role="alert">{configurationError}</p> : null}
       {error ? <p className="ops-error" role="alert">{error}</p> : null}
       {initialLoading ? <div className="inventory-stock-skeleton" role="status" aria-label="Loading inventory" aria-busy="true"><OperationalCollectionTable className="inventory-stock-table" ariaLabel="Inventory loading" columns={[{ id: "part", label: "Part" }, { id: "on-hand", label: "Our on hand" }, { id: "reserved", label: "Reserved" }, { id: "available", label: "Our available" }]}>{Array.from({ length: 10 }, (_, index) => <OperationalCollectionRow className="inventory-stock-row" key={index}><OperationalCollectionCell><span className="inventory-skeleton-bar is-part" /><span className="inventory-skeleton-bar is-description" /></OperationalCollectionCell>{[0, 1, 2].map((cell) => <OperationalCollectionCell key={cell}><span className="inventory-skeleton-bar" /></OperationalCollectionCell>)}</OperationalCollectionRow>)}</OperationalCollectionTable></div> : null}
 
       {stockLoaded ? <>
-        {(query || locationId !== "all" || stockFilter !== "all" || stockSort !== DEFAULT_STOCK_SORT) ? <OperationalCollectionResultHeader className="inventory-results-line">
+        {(configurationKey || query || locationId !== "all" || stockFilter !== "all" || stockSort !== DEFAULT_STOCK_SORT) ? <OperationalCollectionResultHeader className="inventory-results-line">
           <Button type="button" onClick={clearStockView}>Reset view</Button>
         </OperationalCollectionResultHeader> : null}
         <CheckpointCollection queue={stockQueue} label="parts" pageSize={20} getItemKey={stockItemKey}
@@ -694,13 +686,14 @@ export function InventoryWorkspace({ actorId = "", canApplyInventoryCount = fals
             </OperationalCollectionCell>
           </OperationalCollectionRow>}}
         >
-          {query || locationId !== "all" || stockFilter !== "all" ? <div className="inventory-empty"><Package /><strong>No matching stock</strong><p>Change the filters or use Reset view above.</p></div> : <div className="inventory-empty"><Package /><strong>No local inventory yet</strong><p>Review an invoice and choose “Add to inventory.”</p></div>}
+          {configurationKey || query || locationId !== "all" || stockFilter !== "all" ? <div className="inventory-empty"><Package /><strong>No matching stock</strong><p>Change the filters or use Reset view above.</p></div> : <div className="inventory-empty"><Package /><strong>No local inventory yet</strong><p>Review an invoice and choose “Add to inventory.”</p></div>}
         </CheckpointCollection>
       </> : null}
       </> : <InventoryLocationStockWorkspace locations={browseLocations} initialShopId={stockLocationInitialShop} initialPositionId={stockLocationInitialPosition} refreshKey={refreshKey} autoRefreshEnabled={stockAutoRefreshEnabled} autoRefreshPaused={stockAutoRefreshPaused} canApplyInventoryCount={canApplyInventoryCount} onShopChange={setStockLocationInitialShop} onOpenPart={openLocationPart} onAddStock={({ part, locationParts, shopId, positionId, positionPath }) => setReceivingPart({ ...(part || {}), locationParts, receiptLocationId: shopId, receiptPositionId: positionId, receiptPositionPath: positionPath, lockReceiptLocation: true })} />}
       </> : null}
       </section>
       {inventorySection === "stock" ? <SecondaryDetailPanel
+        placement="bottom"
         open={Boolean(selectedItem)}
         onOpenChange={(nextOpen) => {
           if (!nextOpen && !partIdentityBusy && !partIdentityDirty) closeSelectedPart();
@@ -743,6 +736,7 @@ export function InventoryWorkspace({ actorId = "", canApplyInventoryCount = fals
                   <div><span>Reserved</span><strong>{quantity(selectedLocation.quantityReserved)} {selectedItem.uomCode}</strong></div>
                 </div>
               </section>
+              <PartReceivingStatus catalogPartId={selectedItem.catalogPartId} locationId={selectedLocation.locationId} uomCode={selectedItem.uomCode} refreshKey={refreshKey} readOnly={selectedLocationReadOnly} onPutAway={() => setShelvingOpen(true)} />
               <PartCommercialDetails key={`${selectedItem.catalogPartId}:${selectedLocation.locationId}`} part={selectedItem} location={selectedLocation} readOnly={selectedLocationReadOnly} manageableLocationIds={manageableLocationIds} onChanged={() => setRefreshKey((value) => value + 1)} />
             </div> : <>
               <PartSerializationPanel
@@ -788,7 +782,7 @@ export function InventoryWorkspace({ actorId = "", canApplyInventoryCount = fals
           {partDetailPage === "details" ? <section className="inventory-part-identity" aria-label="Part details">
             {partIdentityRefreshPending ? <p role="status">Refreshing…</p> : null}
             <PartIdentityEditor
-              key={`${selectedItem.catalogPartId}:${selectedItem.version}`}
+              key={`${selectedItem.catalogPartId}:${selectedItem.version}:${partCompatibilityStamp(selectedItem)}`}
               part={selectedItem}
               onEditStateChange={onPartIdentityEditStateChange}
               onReload={reloadPartIdentity}

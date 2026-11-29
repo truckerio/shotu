@@ -82,7 +82,13 @@ export async function saveOdooWorkorderPartMapping(companyId, workorderId, {
                 when coalesce(part.value->>'catalogPartId', '') ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
                 then (part.value->>'catalogPartId')::uuid else null end)
             or (coalesce(part.value->>'catalogPartId', '') !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
-              and catalog.normalized_part_number = upper(regexp_replace(coalesce(part.value->>'partNo', ''), '[^A-Za-z0-9]', '', 'g')))
+              and catalog.normalized_part_number = upper(regexp_replace(coalesce(part.value->>'partNo', ''), '[^A-Za-z0-9]', '', 'g'))
+              and not exists (
+                select 1 from parts_catalog other
+                where other.company_id = catalog.company_id
+                  and other.normalized_part_number = catalog.normalized_part_number
+                  and other.id <> catalog.id
+              ))
           )
          where wo.company_id = $1 and wo.id = $2 and wo.status = 'closed'
            and part.ordinality = $3 + 1
@@ -290,6 +296,12 @@ export async function readOdooOutboundReadiness(companyId, workorderId) {
           or (
             coalesce(part.value->>'catalogPartId', '') !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
             and catalog.normalized_part_number = upper(regexp_replace(coalesce(part.value->>'partNo', ''), '[^A-Za-z0-9]', '', 'g'))
+              and not exists (
+                select 1 from parts_catalog other
+                where other.company_id = catalog.company_id
+                  and other.normalized_part_number = catalog.normalized_part_number
+                  and other.id <> catalog.id
+              )
           )
         )
        left join odoo_workorder_part_mappings selection

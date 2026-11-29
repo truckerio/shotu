@@ -11,6 +11,16 @@ test('update needed is a subtle conditional status with one direct update action
 test('issued invoice is selectable alongside the Estimate',()=>{const html=render({invoice:{id:'inv',documentNumber:'INV-001',revisionNumber:1}});assert.match(html,/>Invoice<\/button>/);assert.match(html,/>Estimate<\/button>/);});
 test('read-only documents retain previews without mutation controls',()=>{const html=render({summary:{estimateChanges:{state:'changed',requiresUpdate:true}},previewType:'estimate',projection:{type:'estimate',financialFingerprint:'hash',lines:[]}}, {canWrite:false});assert.doesNotMatch(html,/>Update estimate<\/button>|Issue revised Estimate|Create customer link/);assert.match(html,/Estimate needs updating/);});
 test('Invoice creation remains gated by server eligibility',()=>{assert.doesNotMatch(render({canPreviewInvoice:false}),/>Review Invoice<\/span><\/button>/);assert.match(render({canPreviewInvoice:true}),/>Review Invoice<\/span><\/button>/);});
+test('Estimate differences do not imply a required revision when Invoice review is available', () => {
+  const changes = { summary: { estimateChanges: { state: 'changed', requiresUpdate: true, changedFields: ['scope'] } } };
+  const ready = render({ ...changes, canPreviewInvoice: true, canPreviewRevision: false });
+  assert.match(ready, /Workorder details differ from the issued Estimate/);
+  assert.match(ready, />Review Invoice<\/span><\/button>/);
+  assert.doesNotMatch(ready, /Estimate needs updating|>Update estimate<\/button>/);
+  const blocked = render(changes);
+  assert.match(blocked, /Estimate needs updating/);
+  assert.match(blocked, />Update estimate<\/button>/);
+});
 test('a pending Estimate with no customer facing changes needs approval rather than another revision',()=>{assert.doesNotMatch(render({summary:{estimateChanges:{state:'current',requiresUpdate:false}},reconciliation:{requiresRevisedEstimate:true}}),/Estimate needs updating/);assert.match(render({summary:{estimateChanges:{state:'changed',requiresUpdate:true}}}),/Estimate needs updating/);});
 
 test('only backend-confirmed customer facing changes show update notice',()=>{assert.doesNotMatch(render({summary:{estimateChanges:{state:'current',requiresUpdate:false}},reconciliation:{requiresRevisedEstimate:true}}),/Estimate needs updating/);assert.match(render({summary:{estimateChanges:{state:'changed',requiresUpdate:true}}}),/Estimate needs updating/);assert.match(render(),/>Print<\/button>/);assert.match(render(),/>Download PDF<\/button>/);});

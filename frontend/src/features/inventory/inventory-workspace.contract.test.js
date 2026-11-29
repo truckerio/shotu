@@ -47,7 +47,7 @@ test("inventory workspace is the single stock owner and delegates history to inv
   assert.match(workspace, /setInvoiceRunId\(invoiceRun\)/);
   assert.match(workspace, /<InvoiceExtractionWorkspace embedded availableLocations=\{locations\} initialLocationId=\{locations\.some\(\(location\) => location\.id === invoiceLocationId\) \? invoiceLocationId : ""\} initialRunId=\{invoiceRunId\} uploadOpen=\{invoiceUploadOpen\} onUploadOpenChange=\{setInvoiceUploadOpen\} onContextChange=\{updateWorkflowDetail\} \/>/);
   assert.match(workspace, /inventoryAction", "upload-invoice"/);
-  assert.match(workspace, /<ContextBreadcrumbs/);
+  assert.match(workspace, /<BackNavigation onClick=\{backFromInvoiceWorkflow\}/);
   assert.match(workspace, /invoiceWorkflowOpen \? \(\s*<Button type="button" className="inventory-invoice-back-button" icon=\{ArrowLeft\} onClick=\{backFromInvoiceWorkflow\}>Back<\/Button>/);
   assert.match(workspace, /if \(workflowDetail\?\.onBack\) workflowDetail\.onBack\(\);\s*else closeInvoiceWorkflow\(\);/);
   assert.match(workspace, /const inventorySubtitle = invoiceWorkflowOpen\s*\? ""/);
@@ -59,11 +59,8 @@ test("inventory workspace is the single stock owner and delegates history to inv
   assert.doesNotMatch(workspace, /inventory-embedded-section-actions/);
   assert.match(workspace, /onSectionActionsChange\?\.\(invoiceWorkflowOpen \|\| countWorkflowOpen \? null : sectionActions\)/);
   assert.match(workspace, /workflowDetail\?\.label/);
-  assert.match(workspace, /onClick: followWorkflowBreadcrumb/);
+  assert.match(workspace, /Back to count sheets/);
   assert.match(workspace, /onContextChange=\{updateWorkflowDetail\}/);
-  assert.match(workspace, /href: inventoryUrl\(\)\.toString\(\)/);
-  assert.match(workspace, /isPlainPrimaryActivation\(event\)/);
-  assert.match(workspace, /event\.preventDefault\(\)/);
   assert.match(workspace, /document\.getElementById\(returnFocusId\)\?\.focus/);
   assert.doesNotMatch(workspace, /Upload, review, and add parts without leaving inventory\./);
   assert.match(office, /<InventoryWorkspace key=\{inventoryWorkspaceResetKey\} actorId=\{actor\?\.id\} canApplyInventoryCount=\{false\} presentation="embedded" activeSection=\{inventorySection\} onSectionChange=\{syncInventorySection\} onSectionTitleChange=\{setInventoryPageTitle\} onSectionActionsChange=\{setInventoryHeaderActions\} showSectionNavigation=\{false\} showSectionNavigationOnPhone \/>/);
@@ -79,7 +76,7 @@ test("embedded workflow headers keep context and actions without a duplicate eff
     readFile(new URL("../../components/layout/PageHeader.jsx", import.meta.url), "utf8"),
   ]);
   assert.match(workspace, /const inventoryTitle = invoiceWorkflowOpen[\s\S]*?"Invoice intake"[\s\S]*?countWorkflowOpen[\s\S]*?"Starting inventory"[\s\S]*?!showSectionNavigation && presentation === "page"/);
-  assert.match(workspace, /onSectionTitleChange\?\.\(\s*invoiceWorkflowOpen\s*\? "Invoice intake"\s*: countWorkflowOpen\s*\? "Starting inventory"/);
+  assert.match(workspace, /onSectionTitleChange\?\.\(\s*invoiceWorkflowOpen\s*\? "Invoice intake"\s*: countWorkflowOpen\s*\? workflowDetail\?\.label \|\| "Starting inventory"/);
   assert.match(workspace, /const inventoryLeading = invoiceWorkflowOpen \?/);
   assert.match(workspace, /const inventoryActions = countWorkflowOpen \?/);
   assert.match(workspace, /showTitle=\{presentation !== "embedded"\}/);
@@ -234,8 +231,8 @@ test("inventory sections own their page titles and actions instead of a persiste
   assert.match(workspace, /actions=\{sectionActions\}/);
   assert.match(workspace, /headingLevel=\{presentation === "embedded" \? 2 : 1\}/);
   assert.match(workspace, /showHeading=\{presentation !== "embedded"\}/);
-  assert.match(workspace, /onSectionTitleChange\?\.\(\s*invoiceWorkflowOpen\s*\? "Invoice intake"\s*: countWorkflowOpen\s*\? "Starting inventory"\s*: INVENTORY_SECTIONS\.find\(\(section\) => section\.id === inventorySection\)\?\.label \|\| "Stock"/);
-  assert.match(workspace, /\}, \[countWorkflowOpen, inventorySection, invoiceWorkflowOpen, onSectionTitleChange\]\);/);
+  assert.match(workspace, /onSectionTitleChange\?\.\(\s*invoiceWorkflowOpen\s*\? "Invoice intake"\s*: countWorkflowOpen\s*\? workflowDetail\?\.label \|\| "Starting inventory"\s*: INVENTORY_SECTIONS\.find\(\(section\) => section\.id === inventorySection\)\?\.label \|\| "Stock"/);
+  assert.match(workspace, /\}, \[countWorkflowOpen, inventorySection, invoiceWorkflowOpen, onSectionTitleChange, workflowDetail\?\.label\]\);/);
   assert.match(workspace, /inventorySection === "stock" \? stockActions : inventorySection === "tasks" \? taskActions : null/);
   assert.doesNotMatch(workspace, /InventoryLocationsWorkspace|Storage layout/);
   assert.match(workspace, /function openStockByLocation\(shopId = ""\)/);
@@ -244,7 +241,7 @@ test("inventory sections own their page titles and actions instead of a persiste
   assert.doesNotMatch(workspace, /className="inventory-shop-select"/);
   assert.match(locationsWorkspace, /!activeLocationId \? <div className="inventory-shop-list" aria-label="Locations">/);
   assert.match(locationsWorkspace, /onClick=\{\(\) => openShop\(entryId\)\}/);
-  assert.match(locationsWorkspace, /<IconButton icon=\{ArrowLeft\} label="Back to all locations" onClick=\{closeShop\} \/>/);
+  assert.match(locationsWorkspace, /<BackNavigation onClick=\{closeShop\}>Back to all locations<\/BackNavigation>/);
   assert.match(locationsWorkspace, />\s*Add location\s*<\/Button>/);
   assert.doesNotMatch(locationsWorkspace, /Add top-level/);
   assert.match(locationsWorkspace, />\s*Add sublocation\s*<\/Button>/);
@@ -256,12 +253,12 @@ test("inventory sections own their page titles and actions instead of a persiste
   assert.match(locationsWorkspace, /aria-selected=\{locationId\(location\) === locationId\(selected\)\}/);
   assert.match(locationsWorkspace, /aria-expanded=\{hasChildren \? isExpanded : undefined\}/);
   assert.match(locationsWorkspace, /togglePosition\(locationId\(location\)\)/);
-  assert.match(locationsWorkspace, /className="inventory-location-breadcrumb" aria-label="Location path"/);
+  assert.match(locationsWorkspace, /className="inventory-location-context"/);
   assert.match(locationsWorkspace, /\.\.\.positionStorageDefaults\(event\.target\.value\)/);
   assert.match(locationsWorkspace, /aria-label=\{editor\.parentId \? "Sublocation type" : "Location type"\}/);
   assert.match(locationsWorkspace, /\{editor \|\| selected \? <section className="inventory-location-detail"/);
   assert.match(locationsWorkspace, /inventory-location-layout\$\{editor \|\| selected \? " has-detail" : ""\}/);
-  assert.match(locationsWorkspace, /label="Back to location hierarchy" onClick=\{closePositionDetail\}/);
+  assert.match(locationsWorkspace, /onClick=\{closePositionDetail\}>Back to location hierarchy/);
   assert.match(locationStyles, /\.inventory-location-layout \{[\s\S]*?grid-template-columns: minmax\(0, 1fr\);/);
   assert.match(locationStyles, /\.inventory-location-layout\.has-detail \{[\s\S]*?grid-template-columns: minmax\(280px, \.78fr\) minmax\(0, 1\.22fr\);/);
   assert.match(locationStyles, /\.inventory-location-tree-row \{[\s\S]*?--location-depth/);
@@ -269,7 +266,7 @@ test("inventory sections own their page titles and actions instead of a persiste
   assert.match(locationStock, /depth > 0 \? " is-child"/);
   assert.match(locationStyles, /\.inventory-location-tree-row\.is-child[\s\S]*?background: #f8faff/);
   assert.match(locationStyles, /\.inventory-location-tree-row\.is-deep-child[\s\S]*?background: #f4f7fc/);
-  assert.match(locationStyles, /\.inventory-location-breadcrumb ol \{/);
+  assert.match(locationStyles, /\.inventory-location-context \{/);
   assert.match(locationStyles, /@media \(max-width: 700px\)[\s\S]*?\.inventory-location-layout\.has-detail \.inventory-location-tree \{ display: none; \}/);
   assert.match(locationsWorkspace, /const activeLocationId = shopId;/);
   assert.doesNotMatch(locationsWorkspace, /aria-label="Shop location"/);
@@ -395,7 +392,7 @@ test("stock starts unified add stock and keeps location count handoffs", async (
   assert.match(workspace, /const taskActions = !taskWorkflow \? <Button[^>]*onClick=\{openPhysicalCountTasks\}>Physical counts<\/Button>/);
   assert.match(workspace, /function openPhysicalCountTasks\(\)[\s\S]*setTaskSection\("count"\)[\s\S]*taskOwner: "count"/);
   assert.match(workspace, /owner === "count" && !initialParams\.get\("taskId"\)/);
-  assert.match(workspace, /countWorkflowOpen[\s\S]*?\? "Starting inventory"/);
+  assert.match(workspace, /countWorkflowOpen[\s\S]*?\? workflowDetail\?\.label \|\| "Starting inventory"/);
   assert.match(workspace, /onAddStock=\{\(\{ part, locationParts, shopId, positionId, positionPath \}\) => setReceivingPart/);
   assert.match(workspace, /receiptPositionPath: positionPath, lockReceiptLocation: true/);
   assert.doesNotMatch(workspace, /onOpenStartingInventory=/);
@@ -721,7 +718,7 @@ test("part details are a direct compact form with protected provider ownership",
   assert.match(editor, /allowedUomCodes/);
   assert.match(editor, /label="Part name" error=\{errors\.description\}/);
   assert.match(editor, /label="Tracking" error=\{errors\.trackingMode\}/);
-  assert.match(editor, /const dirty = JSON\.stringify\(draftPayload\) !== JSON\.stringify\(savedPayload\)/);
+  assert.match(editor, /const dirty = compatibilityChanged \|\| JSON\.stringify\(draftPayload\) !== JSON\.stringify\(savedPayload\)/);
   assert.match(editor, /disabled=\{busy \|\| !dirty\}>Reset<\/Button>/);
   assert.match(editor, /disabled=\{busy \|\| !dirty\}>\{busy \? "Saving" : "Save"\}<\/Button>/);
   assert.doesNotMatch(editor, /inventory-part-editor-summary/);

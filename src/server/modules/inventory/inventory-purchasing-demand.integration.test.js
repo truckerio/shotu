@@ -4,10 +4,41 @@ import { after,test } from 'node:test';
 import { closePool,query } from '../../db/pool.js';
 import { createOperationalWorkorder } from '../../db/repositories/operational-workorders.repo.js';
 import { listWorkorderPartRequests } from '../../db/repositories/part-requests.repo.js';
+import { createCompanyCatalogPart } from '../../db/repositories/parts-catalog-edit.repo.js';
 import { getPurchasing,receivePurchaseOrder,savePurchase } from './inventory-purchasing.service.js';
 
 const enabled=process.env.RUN_POSTGRES_INTEGRATION==='1';
 after(async()=>{if(enabled)await closePool();});
+
+test('Stock master units persist in Workorder requests and reject conflicting units without partial writes', {skip:!enabled}, async()=>{
+  // Authorization evidence is immutable; the runner removes the whole disposable DB.
+  assert.match(new URL(process.env.DATABASE_URL).pathname,/^\/receipt_test_[a-f0-9]{32}$/);
+  const companyId=randomUUID(),locationId=randomUUID(),actorId=randomUUID();
+    await query("insert into user_profiles(id,display_name) values($1,'Stock unit regression')",[actorId]);
+    await query("insert into companies(id,slug,name) values($1,$2,'Stock unit regression')",[companyId,`stock-unit-${companyId}`]);
+    await query("insert into locations(id,company_id,name) values($1,$2,'Stock unit shop')",[locationId,companyId]);
+    for(const [uomCode,quantity,trackingMode] of [['gal','2.5','measured_bulk'],['l','4.25','measured_bulk'],['pc','2','quantity']]) {
+      const master=await createCompanyCatalogPart({companyId,actorId,partNumber:`UNIT-${uomCode}`,description:`Unit ${uomCode}`,
+        manufacturer:'',category:'',barcode:'',uomCode,trackingMode,referenceNumbers:[]});
+      assert.equal(master.kind,'created');
+      const input={companyId,locationId,createdByUserId:actorId,createdByRole:'office',concern:'Unit inheritance',mechanicUserIds:[],
+        formData:{parts:[{catalogPartId:master.part.id,partNo:master.part.partNumber,qty:quantity,uomCode:master.part.uomCode,repairOrder:'Replace',purchaseRequested:true}]}};
+      const workorder=await createOperationalWorkorder(input);
+      const requests=await listWorkorderPartRequests(workorder.id);
+      assert.equal(requests.length,1);
+      assert.equal(requests[0].catalogPartId,master.part.id);
+      assert.equal(requests[0].uomCode,uomCode);
+      assert.equal(Number(requests[0].quantity),Number(quantity));
+      assert.deepEqual(workorder.formData.parts,[],'A request is not recorded as actual stock usage');
+      await assert.rejects(createOperationalWorkorder({...input,formData:{parts:[{...input.formData.parts[0],uomCode:uomCode==='gal'?'l':'gal'}]}}),
+        error=>error.constraint==='catalog_uom_activity_uom_mismatch');
+      await assert.rejects(query('update parts_catalog set uom_code=$2 where id=$1',[master.part.id,uomCode==='gal'?'l':'gal']),
+        error=>error.constraint==='parts_catalog_uom_locked');
+    }
+    assert.equal(Number((await query('select count(*) from operational_workorders where company_id=$1',[companyId])).rows[0].count),3);
+    assert.equal(Number((await query('select count(*) from workorder_part_requests where workorder_id in (select id from operational_workorders where company_id=$1)',[companyId])).rows[0].count),3);
+
+});
 
 test('Create Workorder demand becomes one canonical Needs ordering row and a linked PO suppresses duplicates',{skip:!enabled},async()=>{
   const suffix=randomUUID().replaceAll('-','');

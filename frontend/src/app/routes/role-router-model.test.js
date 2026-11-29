@@ -38,6 +38,7 @@ test("create reset preserves location and template while clearing workorder cont
     mechanicConcern: "Inspect brakes",
     mechanicName: "Old Mechanic",
     laborHours: "2.5",
+    laborTaxKind: "ordinary_repair", partsTaxKind: "replacement_parts", repairTaxConfirmed: true,
     parts: [{ partNo: "FILTER", qty: "1", uomCode: "pc", repairOrder: "Replace" }],
   };
 
@@ -50,6 +51,9 @@ test("create reset preserves location and template while clearing workorder cont
   assert.equal(reset.mechanicConcern, "");
   assert.equal(reset.mechanicName, "");
   assert.equal(reset.laborHours, "");
+  assert.equal(reset.laborTaxKind, "");
+  assert.equal(reset.partsTaxKind, "");
+  assert.equal(reset.repairTaxConfirmed, false);
   assert.equal(reset.parts.length, 3);
   assert.ok(reset.parts.every((part) => (
     part.partNo === "" && part.qty === "" && part.uomCode === "pc" && part.repairOrder === ""
@@ -90,4 +94,16 @@ test("Concern hydration prefers canonical saved text over an older form snapshot
   const values = (concern) => workorderFormValues({ detail: { workorder: { serial: "WO-1", concern, formData: { mechanicConcern: "Older office request" } } }, current: {}, officeLocations: [] });
   assert.equal(values("Office request; mechanic inspection").mechanicConcern, "Office request; mechanic inspection");
   assert.equal(values("").mechanicConcern, "");
+});
+
+test('workorder hydration restores saved tax classifications and clears previous job confirmation', () => {
+  const values = (formData, current = {}) => workorderFormValues({ detail: { workorder: { serial: 'WO-1', formData } }, current, officeLocations: [] });
+  const saved = { laborTaxKind: 'ordinary_repair', partsTaxKind: 'replacement_parts', repairTaxConfirmed: true };
+  assert.equal(values(saved).laborTaxKind, 'ordinary_repair');
+  assert.equal(values(saved).partsTaxKind, 'replacement_parts');
+  assert.equal(values(saved).repairTaxConfirmed, true);
+  const next = values({}, saved);
+  assert.equal(next.laborTaxKind, '');
+  assert.equal(next.partsTaxKind, '');
+  assert.equal(next.repairTaxConfirmed, false);
 });

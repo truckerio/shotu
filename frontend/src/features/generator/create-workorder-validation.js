@@ -3,6 +3,7 @@ import {
   invalidCreatePartIndex,
   serializedSelectionMatchesQuantity,
 } from "../workorder-modules/parts/create-parts-model.js";
+import { createWorkorderUsesQuotation } from "./workorder-draft.js";
 
 export const CREATE_WORKORDER_FIELD_IDS = Object.freeze({
   locationId: "workorder-location",
@@ -14,8 +15,9 @@ export const CREATE_WORKORDER_FIELD_IDS = Object.freeze({
 
 export function validateCreateWorkorder(form = {}, { actorRole = "" } = {}) {
   const parts = Array.isArray(form.parts) ? form.parts : [];
-  const invalidPartIndex = invalidCreatePartIndex(parts);
-  const serializedSelectionMissing = parts.some((part) => (
+  const requiresExactStock = !createWorkorderUsesQuotation(actorRole, form);
+  const invalidPartIndex = invalidCreatePartIndex(parts, { requiresExactStock });
+  const serializedSelectionMissing = requiresExactStock && parts.some((part) => (
     createPartRequiresSerializedUnits(part) && !serializedSelectionMatchesQuantity(part)
   ));
   return {

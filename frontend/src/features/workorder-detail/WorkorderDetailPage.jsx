@@ -399,6 +399,7 @@ export function WorkorderDetailPage({
 
   const detailModules = (<WorkorderDetailSections
             financialFooter={financialFooter}
+            customerAuthorization={documentController.summary}
             activeWorkorder={activeWorkorder}
             actorId={actor.id}
             actorRole={actor.role}

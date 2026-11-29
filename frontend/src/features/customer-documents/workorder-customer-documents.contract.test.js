@@ -27,8 +27,8 @@ test("revised Estimates preserve original document, draft, and predecessor linea
   assert.match(panel, /original Estimate lineage is unavailable/);
 });
 
-test("Invoice UI is gated by mechanic done plus server reconciliation and grants view plus customer chat", () => {
-  assert.match(panel, /effectiveStatus === "mechanic_done" && reconciliation\?\.invoiceEligible === true/);
+test("Invoice UI is gated by completed status plus server reconciliation and grants view plus customer chat", () => {
+  assert.match(panel, /shouldReviewInvoice\(\{ status: effectiveStatus, reconciliation, documents: \{ invoice \} \}\)/);
   assert.match(panel, /\["view_revision", "customer_chat", \.\.\.\(documentType === "estimate" && summary\?\.approvalRequired === true \? \["respond_revision"\] : \[\]\)\]/);
   assert.match(panel, /Review Invoice/);
   assert.match(panel, /Issue final Invoice/);

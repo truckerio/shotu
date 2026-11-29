@@ -38,8 +38,16 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: npm run build
       - run: npm run test:customer-repair:db
+      - run: npm run test:repair-tax-confirmation:db
+      - run: npm run test:service-presets:browser
+      - run: npm run test:workflow-recovery:browser
       - run: node scripts/qa/inventory-price-presentation.browser.js
+      - run: npm run test:opentaxrate:db
+      - run: npm run test:location-tax:db
+      - run: npm run test:location-tax:browser
+      - run: QA_LOCATION_TAX_PROVIDER=local_fixture npm run test:location-tax:browser
       - run: npm run test:business-setup:db
+      - run: npm run test:navigation:browser
       - run: npm run test:role-filters:browser
       - run: node scripts/qa/run-inspection-maintenance-integration.js --browser-script scripts/qa/batch-navigation.browser.js
       - run: node scripts/qa/run-inspection-maintenance-integration.js --browser-script scripts/qa/stock-page-efficiency.integration.test.js

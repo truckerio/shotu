@@ -2,6 +2,14 @@
 
 Load and apply `/Users/karanpreetsingh/.codex/skills/engineering-orchestrator/SKILL.md` at the start of every turn. Preserve the user's requested mode and authority boundaries.
 
+## Product evidence before planning
+
+- Read `docs/PRODUCT_WORKFLOW_JOURNAL.md` before product workflow planning or changes. Treat recorded results as dated evidence, not proof of the current runtime.
+- Before proposing a product workflow plan, test the affected existing flow on the requested localhost environment and inspect its canonical code owners. Use labeled QA fixtures and preserve existing business data and concurrent changes.
+- Check the actual controls, save/reload behavior, and downstream effects relevant to the proposal. Do not infer product behavior from screenshots, labels, or code alone. If live testing is blocked, state the exact blocker and label untested assumptions.
+- Update the journal after meaningful product checks or confirmed decisions: record environment/date, observed behavior, evidence, unresolved gaps, and requested behavior separately. Never label a requested design as implemented until verified.
+- The agreed line-entry design uses one **Add part** action and one row picker for physical parts and labor/services, including multiple labor rows. Do not introduce a separate **Add labor** action. This is a requirement, not evidence that current persistence/pricing already supports it.
+
 ## Regression tests for every issue fixed
 
 - Every bug fix must add or extend an automated regression test that reproduces the reported failure and checks the intended behavior.

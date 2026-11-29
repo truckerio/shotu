@@ -36,6 +36,7 @@ export async function handlePartsHelperApi(req, res, url, helpers) {
     if (req.method === "GET" && url.pathname === "/api/parts-helper/catalog") {
       const input = {
         workorderId: url.searchParams.get("workorderId") || undefined,
+        assetId: url.searchParams.get("assetId") || undefined,
         locationId: url.searchParams.get("locationId") || undefined,
         purpose: url.searchParams.get("purpose") || undefined,
         q: url.searchParams.get("q"),

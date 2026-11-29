@@ -73,6 +73,9 @@ test("pricing controls pin displayed labor rates and respect read-only Workorder
   assert.match(laborPrice, /<LaborRatesDialog/);
   assert.match(source("../LaborRatesDialog.jsx"), /<SetRatesDialog/);
   assert.match(editor, /usageKind="serialized"[^\n]*disabled=\{!partsEditable\}/);
-  assert.match(editor, /<LaborPriceCell[^\n]*disabled=\{!laborEditable\}/);
+  assert.match(editor, /function renderLaborPrice\(\{ compact = false, disabled = !laborEditable \} = \{\}\)/);
+  assert.match(editor, /<LaborPriceCell\b[^>]*disabled=\{disabled\}/);
+  assert.match(editor, /laborPrice=\{renderLaborPrice\(\{ compact: true \}\)\}/);
+  assert.match(editor, /function renderReadonlyLaborRow\(\)[\s\S]*?renderLaborPrice\(\{ disabled: true \}\)/);
   assert.match(measuredUsage, /usageKind="aggregate"[^\n]*disabled=\{!editable\}/);
 });

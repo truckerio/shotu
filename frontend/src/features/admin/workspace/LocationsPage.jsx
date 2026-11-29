@@ -13,10 +13,11 @@ import { OperationalCollectionPage } from "../../../components/operations/Operat
 import { OperationsWorkspace } from "../../../components/operations/OperationsWorkspace.jsx";
 import { Button } from "../../../components/ui/Button.jsx";
 import { CheckpointCollection } from "../../../components/ui/CheckpointCollection.jsx";
-import { ContextBreadcrumbs } from "../../../components/ui/ContextBreadcrumbs.jsx";
+import { BackNavigation } from "../../../components/ui/BackNavigation.jsx";
 import { isPlainPrimaryActivation } from "../../../components/ui/context-navigation.js";
 import { useClientCheckpointPages } from "../../../components/ui/useClientCheckpointPages.js";
 import { KioskSettingsPanel } from "../KioskSettingsPanel.jsx";
+import { locationTaxesUrl } from "../taxes/location-tax-model.js";
 import { locationHasTemplate } from "../adminLocationStatus.js";
 import { TemplatePage, WorkorderRulesPage } from "./TemplatePage.jsx";
 import { UsersPage } from "./UsersPage.jsx";
@@ -74,7 +75,7 @@ export function LocationDetailPage({
   saving,
   onOpenWorkorder,
 }) {
-  function followLocationsBreadcrumb(event) {
+  function handleBackToLocations(event) {
     if (!isPlainPrimaryActivation(event)) return;
     event.preventDefault();
     onBack();
@@ -90,14 +91,8 @@ export function LocationDetailPage({
       <PageHeader
         title={detail.location.name}
         subtitle={detail.location.address || detail.location.type}
-        leading={<ContextBreadcrumbs
-          items={[{
-            label: "Locations",
-            href: "/?adminView=locations",
-            onClick: followLocationsBreadcrumb,
-          }]}
-          current={detail.location.name}
-        />}
+        actions={actor?.role === "admin" ? <Button onClick={() => window.location.assign(locationTaxesUrl(detail.location.id))}>Tax settings</Button> : null}
+        leading={<BackNavigation href="/?adminView=locations" onClick={handleBackToLocations}>Back to Locations</BackNavigation>}
       />
       <nav className="admin-tabs" aria-label="Location settings">
         <button className={tab === "work" ? "active" : ""} type="button" onClick={() => setTab("work")}><Tool02 /> Work</button>

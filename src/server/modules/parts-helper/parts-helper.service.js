@@ -74,14 +74,14 @@ export async function searchPartCatalog(input, requestContext, dependencies = {}
   let scope;
   if (parsed.workorderId) {
     const workorder = await requireAccess(requestContext, parsed.workorderId);
-    scope = { companyId: workorder.companyId, locationId: workorder.locationId || null };
+    scope = { companyId: workorder.companyId, locationId: workorder.locationId || null, assetId: workorder.assetId || workorder.asset?.id };
   } else {
     requireActor(requestContext);
     const location = await getLocation(parsed.locationId, [...(requestContext.companyIds || [])]);
     if (!location) throw resourceNotFound("Location");
     requireCompanyAccess(requestContext, location.company_id);
     requireLocationAccess(requestContext, location.id, location.company_id);
-    scope = { companyId: location.company_id, locationId: location.id };
+    scope = { companyId: location.company_id, locationId: location.id, assetId: parsed.assetId };
   }
   if (parsed.purpose === "master_match") {
     (dependencies.requirePermission || requirePermission)(
@@ -94,6 +94,7 @@ export async function searchPartCatalog(input, requestContext, dependencies = {}
     locationId: scope.locationId,
     limit: parsed.limit,
     purpose: parsed.purpose,
+    ...(scope.assetId ? { compatibilityAssetId: scope.assetId } : {}),
   });
 
   const items = Array.isArray(result?.items) ? result.items : [];

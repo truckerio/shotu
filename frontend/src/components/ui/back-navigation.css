@@ -1,0 +1,23 @@
+.back-navigation {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  max-width: 100%;
+  padding: 8px 4px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #475467;
+  font: inherit;
+  font-size: var(--text-secondary, 14px);
+  font-weight: var(--weight-semibold, 600);
+  text-align: start;
+  text-decoration: none;
+  cursor: pointer;
+}
+.back-navigation span { min-width: 0; overflow-wrap: anywhere; }
+.back-navigation svg { width: 20px; height: 20px; flex: 0 0 auto; }
+.back-navigation:hover { color: #175cd3; background: #f9fafb; }
+.back-navigation:focus-visible { outline: 3px solid #84caff; outline-offset: 2px; }
+.back-navigation:disabled { cursor: default; opacity: .5; }

@@ -196,7 +196,14 @@ export const invoiceHistoryQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).optional().default(50),
 }).strict();
 
+const configurationKey = z.string().regex(/^[a-f0-9]{32}$/);
+export const productTaxCategoryCodeSchema = z.enum([
+  "replacement_part", "ordinary_repair_labor", "fabrication_labor",
+  "core_charge", "shop_supply", "fee", "other_review",
+]).nullable();
+
 export const inventoryStockQuerySchema = z.object({
+  configurationKey: configurationKey.optional(),
   catalogPartId: z.string().uuid().optional(),
   q: z.string().trim().max(200).optional().default(""),
   locationId: z.string().uuid().optional(),
@@ -208,6 +215,8 @@ export const inventoryStockQuerySchema = z.object({
 }).strict();
 
 export const updateInventoryPartSchema = z.object({
+  compatibilityBaseKeys: z.array(configurationKey).max(100).optional(),
+  compatibilityKeys: z.array(configurationKey).max(100).transform((keys) => [...new Set(keys)]).optional(),
   expectedVersion: z.number().int().min(1),
   description: z.string().trim().min(1).max(1000),
   partNumber: z.string().trim().min(1).max(200).regex(/[A-Za-z0-9]/, "Part number must contain a letter or number."),
@@ -216,11 +225,15 @@ export const updateInventoryPartSchema = z.object({
   barcode: z.string().trim().max(200),
   uomCode: uomCodeSchema.removeDefault(),
   trackingMode: inventoryTrackingModeSchema.optional(),
+  taxCategoryCode: productTaxCategoryCodeSchema.optional(),
   referenceNumbers: z.array(z.string().trim().min(1).max(200).regex(/[A-Za-z0-9]/, "Reference number must contain a letter or number.")).max(20),
 }).strict().superRefine((value, context) => {
   const normalized = value.referenceNumbers.map((item) => item.toUpperCase().replace(/[^A-Z0-9]/g, ""));
   if (new Set(normalized).size !== normalized.length) context.addIssue({ code: "custom", path: ["referenceNumbers"], message: "Reference numbers must be unique." });
   validateTrackingUnit(value, context);
+  if (["ordinary_repair_labor", "fabrication_labor"].includes(value.taxCategoryCode) && value.trackingMode !== "no_stock") {
+    context.addIssue({ code: "custom", path: ["taxCategoryCode"], message: "Labor tax categories require No stock tracking." });
+  }
 });
 
 export const createInventoryPartSchema = z.object({
@@ -232,11 +245,15 @@ export const createInventoryPartSchema = z.object({
   barcode: z.string().trim().max(200).optional().default(""),
   uomCode: uomCodeSchema.removeDefault(),
   trackingMode: inventoryTrackingModeSchema.optional().default("quantity"),
+  taxCategoryCode: productTaxCategoryCodeSchema.optional().default(null),
   referenceNumbers: z.array(z.string().trim().min(1).max(200).regex(/[A-Za-z0-9]/, "Reference number must contain a letter or number.")).max(20).optional().default([]),
 }).strict().superRefine((value, context) => {
   const identities = [value.partNumber, ...value.referenceNumbers].map((item) => item.toUpperCase().replace(/[^A-Z0-9]/g, ""));
   if (new Set(identities).size !== identities.length) context.addIssue({ code: "custom", path: ["referenceNumbers"], message: "Part and reference numbers must be unique." });
   validateTrackingUnit(value, context);
+  if (["ordinary_repair_labor", "fabrication_labor"].includes(value.taxCategoryCode) && value.trackingMode !== "no_stock") {
+    context.addIssue({ code: "custom", path: ["taxCategoryCode"], message: "Labor tax categories require No stock tracking." });
+  }
 });
 
 export const inventoryLabelItemsQuerySchema = z.object({

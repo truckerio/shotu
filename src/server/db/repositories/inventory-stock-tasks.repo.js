@@ -265,10 +265,10 @@ export async function saveStockTask(input){
     if(c.disposition==='damaged'){
      await receiveDamagedTransfer(client,input,task,part,loc,c,receivedUnits);
     }else {
-    const dest=await client.query('select * from inventory_items where company_id=$1 and location_id=$2 and normalized_part_number=$3 and uom_code=$4 for update',[loc.company_id,loc.id,part.normalized_part_number,part.uom_code]);
+    const dest=await client.query(`select * from inventory_items where company_id=$1 and location_id=$2 and catalog_part_id=$3 and uom_code=$4 and source_provider<>'odoo_legacy_reference' and external_id<>('legacy:'||id::text) for update`,[loc.company_id,loc.id,part.id,part.uom_code]);
     if(dest.rows[0]&&dest.rows[0].source_provider!=='local')fail('Reconcile destination stock authority before receiving a transfer.');
     if(!dest.rows.length){
-     const provider=await client.query('select id from odoo_inventory_balances where company_id=$1 and location_id=$2 and (catalog_part_id=$3 or normalized_part_number=$4) limit 1',[loc.company_id,loc.id,part.id,part.normalized_part_number]);
+     const provider=await client.query('select id from odoo_inventory_balances where company_id=$1 and location_id=$2 and (catalog_part_id=$3 or (catalog_part_id is null and normalized_part_number=$4)) limit 1',[loc.company_id,loc.id,part.id,part.normalized_part_number]);
      if(provider.rows.length)fail('Reconcile destination provider stock before receiving a transfer.');
      await client.query(`insert into inventory_items(company_id,location_id,catalog_part_id,normalized_part_number,part_number,description,quantity_on_hand,quantity_reserved,uom_code,source_provider,external_id) values($1,$2,$3,$4,$5,$6,0,0,$7,'local',$8)`,[loc.company_id,loc.id,part.id,part.normalized_part_number,part.part_number,part.description,part.uom_code,`local:${loc.id}:${part.id}`]);
     }
@@ -328,10 +328,10 @@ async function snapshotTransferProvenance(client,task,part,units){
 }
 async function receiveDamagedTransfer(client,input,task,part,loc,c,units){
  const hold=await requireTransferHold(client,loc.company_id,loc.id,c.targetPositionId);
- const balance=(await client.query('select * from inventory_items where company_id=$1 and location_id=$2 and normalized_part_number=$3 for update',[loc.company_id,loc.id,part.normalized_part_number])).rows[0];
+ const balance=(await client.query(`select * from inventory_items where company_id=$1 and location_id=$2 and catalog_part_id=$3 and uom_code=$4 and source_provider<>'odoo_legacy_reference' and external_id<>('legacy:'||id::text) for update`,[loc.company_id,loc.id,part.id,task.uom_code])).rows[0];
  if(balance&&(balance.source_provider!=='local'||balance.uom_code!==task.uom_code))fail('Reconcile destination stock authority before accepting held goods.');
  if(!balance){
-  const provider=await client.query('select 1 from odoo_inventory_balances where company_id=$1 and location_id=$2 and (catalog_part_id=$3 or normalized_part_number=$4) limit 1',[loc.company_id,loc.id,part.id,part.normalized_part_number]);
+  const provider=await client.query('select 1 from odoo_inventory_balances where company_id=$1 and location_id=$2 and (catalog_part_id=$3 or (catalog_part_id is null and normalized_part_number=$4)) limit 1',[loc.company_id,loc.id,part.id,part.normalized_part_number]);
   if(provider.rows.length)fail('Reconcile destination provider stock before accepting held goods.');
   await client.query(`insert into inventory_items(company_id,location_id,catalog_part_id,normalized_part_number,part_number,description,quantity_on_hand,quantity_reserved,uom_code,source_provider,external_id) values($1,$2,$3,$4,$5,$6,0,0,$7,'local',$8)`,[loc.company_id,loc.id,part.id,part.normalized_part_number,part.part_number,part.description,task.uom_code,`local:${loc.id}:${part.id}`]);
  }

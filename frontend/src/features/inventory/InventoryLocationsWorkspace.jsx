@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  ArrowLeft,
   ChevronDown,
   ChevronRight,
   FolderPlus,
@@ -8,9 +7,9 @@ import {
   Pencil01,
   RefreshCw01,
 } from "@untitledui/icons";
+import { BackNavigation } from "../../components/ui/BackNavigation.jsx";
 import { Button } from "../../components/ui/Button.jsx";
 import { Checkbox } from "../../components/ui/Checkbox.jsx";
-import { IconButton } from "../../components/ui/IconButton.jsx";
 import { Dropdown } from "../../components/forms/Dropdown.jsx";
 import { api } from "../../lib/api.js";
 import {
@@ -150,7 +149,8 @@ export function InventoryLocationsWorkspace({
     const returnPositionId = selectedPositionId;
     setEditor(null);
     setSelectedPositionId("");
-    window.requestAnimationFrame(() => document.getElementById(`inventory-position-${returnPositionId}`)?.focus({ preventScroll: true }));
+    window.requestAnimationFrame(() => document.getElementById(`inventory-position-${returnPositionId}`)
+      ?.querySelector(".inventory-location-tree-select")?.focus({ preventScroll: true }));
   }
   function beginCreate(parent = selected) {
     const kind = defaultSublocationType(parent?.kind);
@@ -271,7 +271,7 @@ export function InventoryLocationsWorkspace({
       </div> : <>
       <div className="inventory-location-shop-context">
         <div className="inventory-location-shop-heading">
-          <IconButton icon={ArrowLeft} label="Back to all locations" onClick={closeShop} />
+          <BackNavigation onClick={closeShop}>Back to all locations</BackNavigation>
           <strong>{locationName(shopLocations.find((entry) => locationId(entry) === activeLocationId))}</strong>
         </div>
         <Button type="button" icon={FolderPlus} variant="primary" onClick={() => beginCreate(null)} disabled={busy}>
@@ -345,7 +345,7 @@ export function InventoryLocationsWorkspace({
           )}
         </section>
         {editor || selected ? <section className="inventory-location-detail" aria-live="polite">
-          <IconButton className="inventory-location-detail-back" icon={ArrowLeft} label="Back to location hierarchy" onClick={closePositionDetail} />
+          <BackNavigation onClick={closePositionDetail}>Back to location hierarchy</BackNavigation>
           {editor ? (
             <form onSubmit={submit}>
               <h3>
@@ -484,16 +484,7 @@ export function InventoryLocationsWorkspace({
           ) : selected ? (
             <>
               <h3>{locationName(selected)}</h3>
-              <nav className="inventory-location-breadcrumb" aria-label="Location path">
-                <ol>
-                  {locationPath(selected, loadedLocations).map((entry) => <li key={locationId(entry)}>
-                    <button type="button" onClick={() => setSelectedPositionId(locationId(entry))} aria-current={locationId(entry) === locationId(selected) ? "location" : undefined}>
-                      {locationName(entry)}
-                    </button>
-                    {locationId(entry) === locationId(selected) ? null : <ChevronRight aria-hidden="true" />}
-                  </li>)}
-                </ol>
-              </nav>
+              <p className="inventory-location-context">{locationPathLabel(selected, loadedLocations)}</p>
               <dl>
                 <div>
                   <dt>Code</dt>

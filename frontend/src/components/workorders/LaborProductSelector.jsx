@@ -14,7 +14,7 @@ import {
 } from "./labor-product-selector-model.js";
 import "./labor-product-selector.css";
 
-function CreateLaborProductDialog({ locationId, onClose, onCreated }) {
+function CreateLaborProductDialog({ locationId, canEditTax = false, onClose, onCreated }) {
   const titleId = useId();
   const nameId = useId();
   const codeId = useId();
@@ -23,6 +23,7 @@ function CreateLaborProductDialog({ locationId, onClose, onCreated }) {
   const [code, setCode] = useState("");
   const [description, setDescription] = useState("");
   const [uomCode, setUomCode] = useState("hr");
+  const [taxCategoryCode, setTaxCategoryCode] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
@@ -31,7 +32,7 @@ function CreateLaborProductDialog({ locationId, onClose, onCreated }) {
     event.preventDefault();
     event.stopPropagation();
     if (busyRef.current) return;
-    const body = createLaborProductPayload({ locationId, name, code, description, uomCode });
+    const body = createLaborProductPayload({ locationId, name, code, description, uomCode, taxCategoryCode: canEditTax ? taxCategoryCode : undefined });
     if (!body) {
       setError("Enter a labor product name.");
       return;
@@ -64,10 +65,46 @@ function CreateLaborProductDialog({ locationId, onClose, onCreated }) {
           <label htmlFor={codeId}>Code <span>(optional)</span><input id={codeId} autoComplete="off" maxLength={100} value={code} disabled={busy} onChange={(event) => { setCode(event.target.value); setError(""); }} /></label>
           <label htmlFor={descriptionId}>Description <span>(optional)</span><textarea id={descriptionId} maxLength={2000} rows={3} value={description} disabled={busy} onChange={(event) => setDescription(event.target.value)} /></label>
           <div className="labor-product-billing-unit"><span>Billing unit</span><Dropdown aria-label="Billing unit" value={uomCode} disabled={busy} onChange={(event) => setUomCode(event.target.value)}><option value="hr">Hourly</option><option value="ea">Flat service</option></Dropdown></div>
+          {canEditTax ? <label>Tax category<Dropdown aria-label="Labor tax category" value={taxCategoryCode} disabled={busy} onChange={(event) => setTaxCategoryCode(event.target.value)}><option value="">Review before billing</option><option value="ordinary_repair_labor">Standard repair labor</option><option value="fabrication_labor">Fabrication labor</option><option value="other_review">Other — review</option></Dropdown><small>Used with this location’s saved tax setup.</small></label> : null}
           <footer><button type="button" disabled={busy} onClick={onClose}>Cancel</button><button type="submit" disabled={busy}>{busy ? "Creating…" : "Create product"}</button></footer>
         </form>
       </Dialog>
     </Modal>
+  </ModalOverlay>;
+}
+
+function EditLaborTaxCategoryDialog({ item, locationId, onClose, onSaved }) {
+  const titleId = useId();
+  const [taxCategoryCode, setTaxCategoryCode] = useState(item.taxCategoryCode || "");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function submit(event) {
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true); setError("");
+    try {
+      const result = await api(`/api/labor-products/${encodeURIComponent(item.id)}`, {
+        method: "PATCH",
+        body: JSON.stringify({ locationId, expectedVersion: item.version, taxCategoryCode: taxCategoryCode || null }),
+      });
+      await onSaved(normalizeLaborProductItem(result.item || result.product || result));
+      onClose();
+    } catch (nextError) {
+      setError(nextError.message || "Labor tax category could not be saved.");
+    } finally { setBusy(false); }
+  }
+
+  return <ModalOverlay className="labor-product-create-overlay" isOpen isDismissable={!busy} onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
+    <Modal className="labor-product-create-modal"><Dialog className="labor-product-create-dialog" aria-labelledby={titleId}>
+      <form noValidate onSubmit={submit}>
+        <Heading slot="title" id={titleId}>Set labor tax category</Heading>
+        <p>{laborProductLabel(item)}</p>
+        {error ? <p role="alert" className="labor-product-error">{error}</p> : null}
+        <label>Tax category<Dropdown aria-label="Labor tax category" value={taxCategoryCode} disabled={busy} onChange={(event) => setTaxCategoryCode(event.target.value)}><option value="">Review before billing</option><option value="ordinary_repair_labor">Standard repair labor</option><option value="fabrication_labor">Fabrication labor</option><option value="other_review">Other — review</option></Dropdown><small>Used with this location’s saved tax setup.</small></label>
+        <footer><button type="button" disabled={busy} onClick={onClose}>Cancel</button><button type="submit" disabled={busy}>{busy ? "Saving…" : "Save category"}</button></footer>
+      </form>
+    </Dialog></Modal>
   </ModalOverlay>;
 }
 
@@ -80,11 +117,12 @@ export function LaborProductSelector({ locationId = "", value = null, onChange, 
   const listboxId = useId();
   const [query, setQuery] = useState("");
   const [items, setItems] = useState([]);
-  const [permissions, setPermissions] = useState({ canCreate: false, canPin: false });
+  const [permissions, setPermissions] = useState({ canCreate: false, canPin: false, canEditTax: false });
   const [state, setState] = useState("idle");
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
   const [createOpen, setCreateOpen] = useState(false);
+  const [editingTax, setEditingTax] = useState(null);
   const [pinError, setPinError] = useState("");
   const selectedLabel = laborProductLabel(value);
   const orderedItems = orderedLaborProducts(items);
@@ -118,7 +156,7 @@ export function LaborProductSelector({ locationId = "", value = null, onChange, 
         if (controller.signal.aborted || sequence !== requestRef.current) return;
         const result = normalizeLaborProductsResponse(payload);
         setItems(result.items);
-        setPermissions({ canCreate: result.canCreate, canPin: result.canPin });
+        setPermissions({ canCreate: result.canCreate, canPin: result.canPin, canEditTax: result.canEditTax });
         setState(result.items.length ? "results" : "empty");
       } catch (error) {
         if (controller.signal.aborted || sequence !== requestRef.current) return;
@@ -187,6 +225,11 @@ export function LaborProductSelector({ locationId = "", value = null, onChange, 
     window.requestAnimationFrame(focusTrigger);
   }
 
+  async function saveTaxCategory(product) {
+    setItems((current) => current.map((item) => item.id === product.id ? { ...item, ...product } : item));
+    if (productMatchesValue(product, value)) onChange?.(localLaborProductValue(product));
+  }
+
   return <div className="labor-product-selector" ref={rootRef} data-locale={locale} onBlur={(event) => {
     if (!event.currentTarget.contains(event.relatedTarget)) closeList();
   }} onKeyDown={(event) => {
@@ -204,9 +247,10 @@ export function LaborProductSelector({ locationId = "", value = null, onChange, 
       {state === "error" ? <p role="alert">Labor products could not be loaded. Try again.</p> : null}
       {state === "empty" ? <p role="status">No local labor products match.</p> : null}
       {pinError ? <p role="alert">{pinError}</p> : null}
-      {state === "results" ? <ul>{orderedItems.map((item, index) => { const providerPrice = canViewPrices ? laborProviderPriceLabel(item) : ""; return <li key={item.id} id={`${listboxId}-option-${index}`} ref={(element) => { optionRefs.current[index] = element; }} className={activeIndex === index ? "is-active" : ""} onMouseEnter={() => setActiveIndex(index)}><button type="button" className="labor-product-select-option" aria-pressed={productMatchesValue(item, value)} onClick={() => select(item)}><span><strong>{laborProductLabel(item)}</strong>{providerPrice ? <small>{providerPrice}</small> : null}{item.pinned ? <small>Pinned</small> : null}</span></button>{permissions.canPin ? <button type="button" aria-label={`${item.pinned ? "Unpin" : "Pin"} ${laborProductLabel(item)}`} onClick={(event) => togglePin(event, item)}>{item.pinned ? "Unpin" : "Pin"}</button> : null}</li>; })}</ul> : null}
+      {state === "results" ? <ul>{orderedItems.map((item, index) => { const providerPrice = canViewPrices ? laborProviderPriceLabel(item) : ""; return <li key={item.id} id={`${listboxId}-option-${index}`} ref={(element) => { optionRefs.current[index] = element; }} className={activeIndex === index ? "is-active" : ""} onMouseEnter={() => setActiveIndex(index)}><button type="button" className="labor-product-select-option" aria-pressed={productMatchesValue(item, value)} onClick={() => select(item)}><span><strong>{laborProductLabel(item)}</strong>{providerPrice ? <small>{providerPrice}</small> : null}{item.pinned ? <small>Pinned</small> : null}</span></button>{permissions.canEditTax ? <button type="button" aria-label={`Set tax category for ${laborProductLabel(item)}`} onClick={(event) => { event.stopPropagation(); closeList(); setEditingTax(item); }}>Tax category</button> : null}{permissions.canPin ? <button type="button" aria-label={`${item.pinned ? "Unpin" : "Pin"} ${laborProductLabel(item)}`} onClick={(event) => togglePin(event, item)}>{item.pinned ? "Unpin" : "Pin"}</button> : null}</li>; })}</ul> : null}
       {permissions.canCreate ? <button type="button" className="labor-product-create-action" onClick={() => { closeList(); setCreateOpen(true); }}>Create labor product</button> : null}
     </div> : null}
-    {createOpen ? <CreateLaborProductDialog locationId={locationId} onClose={closeCreateDialog} onCreated={handleCreated} /> : null}
+    {createOpen ? <CreateLaborProductDialog locationId={locationId} canEditTax={permissions.canEditTax} onClose={closeCreateDialog} onCreated={handleCreated} /> : null}
+    {editingTax ? <EditLaborTaxCategoryDialog item={editingTax} locationId={locationId} onClose={() => { setEditingTax(null); window.requestAnimationFrame(focusTrigger); }} onSaved={saveTaxCategory} /> : null}
   </div>;
 }

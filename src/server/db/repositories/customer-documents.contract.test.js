@@ -331,7 +331,10 @@ test("Invoice reservation uses the published Invoice policy and never receives E
     if (/from customer_document_revisions revision[\s\S]*idempotency_key=\$3/.test(text)) return { rows: [] };
     if (/select version\.id,profile\.location_id/.test(text)) return { rows: [{ id: UUID.profile, location_id: null, default_currency: "USD", tax_currency: "USD", tax_state: "active", estimate_number_prefix: "Q-", estimate_number_digits: 5, invoice_number_prefix: "BILL-", invoice_number_digits: 7, estimate_validity_days: 14 }] };
     if (/from customer_documents[\s\S]*document_type='invoice'/.test(text)) return { rows: [] };
+    if (/select classification from workorder_authorization_events/.test(text)) return {rows:[{classification:"approval_not_required"}]};
     if (/from operational_workorders/.test(text)) return { rows: [{ id: UUID.document, status: "mechanic_done", progress_version: 7 }] };
+    if (/select id from customer_documents[\s\S]*document_type='estimate' for share/.test(text)) return { rows: [] };
+    if (/select event.event_type from customer_documents estimate/.test(text)) return { rows: [] };
     if (/insert into customer_document_number_series/.test(text)) return { rows: [] };
     if (/from customer_document_number_series/.test(text)) return { rows: [{ id: UUID.series, company_id: UUID.company, prefix: "BILL-", digits: 7, next_number: "12" }] };
     if (/update customer_document_number_series/.test(text)) return { rows: [] };
@@ -347,7 +350,7 @@ test("Invoice reservation uses the published Invoice policy and never receives E
     companyId: UUID.company, locationId: UUID.location, workorderId: UUID.draft, documentType: "invoice", profileVersionId: UUID.profile,
     snapshot: { document: { type: "invoice", state: "draft_projection", expiresAt: "client-controlled" }, totals: { currency: "USD", subtotal: "100.00", discountTotal: "0.00", tax: "0.00", total: "100.00" }, financialFingerprint: fingerprint },
     financialFingerprint: fingerprint, recipientSnapshot: { name: "Customer", channel: "link" }, currency: "USD", subtotal: "100.00", discountTotal: "0.00", taxTotal: "0.00", totalAmount: "100.00",
-    invoiceReadiness: { workorderVersion: 7, reconciliationHash: hash("reconciliation"), actualPricingFingerprint: hash("pricing"), authorizationBasis: "manual" }, actorId: UUID.actor, idempotencyKey: "issue-invoice-12", requestHash: hash("issue-invoice-12"),
+    invoiceReadiness: { workorderVersion: 7, reconciliationHash: hash("reconciliation"), actualPricingFingerprint: hash("pricing"), authorizationBasis: "approval_not_required" }, actorId: UUID.actor, idempotencyKey: "issue-invoice-12", requestHash: hash("issue-invoice-12"),
   }, { pool });
   const storedSnapshot = JSON.parse(revisionInsert[7]);
   assert.equal(storedSnapshot.document.number, "BILL-0000012");
@@ -439,10 +442,7 @@ test("grant capabilities are derived from canonical approval and Workorder state
     return insertedActions;
   }
 
-  await assert.rejects(
-    derivedActions({ classification: "approval_not_required", workorderId: null }),
-    (error) => error.code === "CUSTOMER_DOCUMENT_GRANT_NOT_READY",
-  );
+  assert.deepEqual(await derivedActions({ classification: "approval_not_required", workorderId: null }), ["view_revision"]);
   assert.deepEqual(await derivedActions({ classification: "approval_not_required", workorderId: UUID.draft }), ["view_revision", "customer_chat"]);
   assert.deepEqual(await derivedActions({ classification: "exempt", workorderId: UUID.draft }), ["view_revision", "customer_chat"]);
   assert.deepEqual(await derivedActions({ classification: "required_external_customer", workorderId: null }), ["view_revision", "respond_revision"]);

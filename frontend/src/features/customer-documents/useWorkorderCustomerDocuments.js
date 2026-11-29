@@ -251,7 +251,8 @@ export function useWorkorderCustomerDocuments({ companyId, locationId, workorder
   const invoice = summary?.documents?.invoice || null;
   const reconciliation = summary?.reconciliation || null;
   const discountRevisionRequired = detailDiscountRevisionRequired(adjustments, summary);
-  const canPreviewInvoice = effectiveStatus === "mechanic_done" && reconciliation?.invoiceEligible === true && !invoice && !discountRevisionRequired;
+  const canPreviewInvoice = shouldReviewInvoice({ status: effectiveStatus, reconciliation, documents: { invoice } })
+    && !discountRevisionRequired;
   const canPreviewRevision = Boolean(estimate) && !invoice && !canPreviewInvoice;
 
   function updateAdjustments(next) {

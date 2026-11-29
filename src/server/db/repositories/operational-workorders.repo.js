@@ -1,3 +1,6 @@
+import { captureWorkorderPartFitment } from "./workorder-part-fitment.repo.js";
+import { quotationUnitIds } from './quotation-workorders.repo.js';
+import { readLockedWorkorderFinancialSource } from './customer-document-workorder-source.repo.js';
 import { createHash, randomUUID } from "node:crypto";
 import { assertWorkorderLaborQuantity } from "./workorder-labor-quantity.js";
 import { createPricingFingerprint } from "./workorder-create-pricing.repo.js";
@@ -9,7 +12,7 @@ import { reserveWorkorderSerials } from "./serial-counters.repo.js";
 import { WORKORDER_STATUS } from "../../modules/workorders/workorder.constants.js";
 import { OPERATIONS_ACTIVE_LIFECYCLES } from "../../modules/workorders/workorder-lifecycle-policy.js";
 import { normalizeWorkorderFormData } from "../../../../shared/workorder-template.js";
-import { DEFAULT_UOM_CODE } from "../../../../shared/units-of-measure.js";
+import { DEFAULT_UOM_CODE, normalizeQuantity } from "../../../../shared/units-of-measure.js";
 import { resolveWorkPerformed } from "../../../../shared/workorder-completion.js";
 import { validLaborQuantity } from "../../../../shared/labor-product.js";
 import { publicOdooRecordUrl } from "../../integrations/odoo/odoo.navigation.js";
@@ -189,6 +192,7 @@ function emptyObjectToNull(value) {
 export function publicWorkorderRow(row) {
   if (!row) return null;
   const asset = emptyObjectToNull(row.asset);
+  const {customerQuote: _privateQuote,...publicFormData}=row.form_data || {};
   return {
     id: row.id,
     companyId: row.company_id,
@@ -205,7 +209,7 @@ export function publicWorkorderRow(row) {
     workPerformed: row.work_performed,
     progressVersion: row.progress_version || 1,
     officeNotes: row.office_notes,
-    formData: normalizeWorkorderFormData(row.form_data, {
+    formData: normalizeWorkorderFormData({...publicFormData,...(row.form_data?.customerQuote?.version===1?{quotationVersion:1}:{})}, {
       assetOwnerName: asset?.ownerName,
     }),
     acceptedAt: row.accepted_at,
@@ -274,6 +278,27 @@ function currentApprovalLaborPrice(labor, formData) {
 }
 
 async function readLockedApprovalPricing(client, workorder) {
+  if (workorder.form_data?.customerQuote?.version === 1) {
+    const actual = await readLockedWorkorderFinancialSource({
+      companyId: workorder.company_id, locationId: workorder.location_id, workorderId: workorder.id,
+    }, client);
+    return {
+      workorder: { formData: { ...workorder.form_data, parts: [] } },
+      installedSerializedParts: [],
+      noStockPartPrices: [],
+      aggregatePartUsages: actual.parts.map((row) => ({
+        status: "consumed",
+        effectiveQuantity: row.quantity,
+        price: { ...row, quantity: row.quantity, selection: "selling_price" },
+      })),
+      laborPrice: actual.labor,
+      hasQuotedHourlyLabor: actual.parts.some((row) => (
+        (row.lineType === "labor" || row.sourceKind === "no_stock_line")
+        && row.unit === "hr" && validHourlyCatalogQuantity(row.quantity)
+      )),
+    };
+  }
+
   const serializedResult = await client.query(
       `select usage.id,usage.catalog_part_id,usage.uom_code,usage.status,
               price.id price_snapshot_id,price.serialized_usage_id price_source_id,
@@ -379,9 +404,15 @@ async function readLockedApprovalPricing(client, workorder) {
   };
 }
 
+function validHourlyCatalogQuantity(value) {
+  const normalized = normalizeQuantity(value, "hr");
+  return Boolean(normalized) && Number(normalized) === Number(value);
+}
+
 export function assertWorkorderApprovalReadiness(pricing) {
   const formData = pricing.workorder?.formData || {};
-  const invalidActualPart = (Array.isArray(formData.parts) ? formData.parts : []).find((part) => {
+  const parts = Array.isArray(formData.parts) ? formData.parts : [];
+  const invalidActualPart = parts.find((part) => {
     const hasIdentity = Boolean(part?.noStockLineId || part?.evidenceId || part?.catalogPartId
       || String(part?.partNo || "").trim());
     const quantity = String(part?.qty ?? "").trim();
@@ -394,18 +425,19 @@ export function assertWorkorderApprovalReadiness(pricing) {
     );
   }
   const rawLaborQuantity = String(formData.laborHours ?? "").trim();
-  const numericLaborQuantity = Number(rawLaborQuantity);
-  const hasLabor = rawLaborQuantity !== ""
-    && Number.isFinite(numericLaborQuantity)
-    && numericLaborQuantity > 0
-    && validLaborQuantity(rawLaborQuantity, formData.laborProduct?.uomCode || "hr");
-  if (!hasLabor) {
+  const usesLegacyLabor = rawLaborQuantity !== "";
+  const hasHourlyNoStockLabor = () => pricing.hasQuotedHourlyLabor || parts.some((part) =>
+    part?.noStockLineId && part.uomCode === "hr" && validHourlyCatalogQuantity(part.qty)
+    && pricing.noStockPartPrices?.some((snapshot) => snapshot.noStockLineId === part.noStockLineId
+      && snapshot.catalogPartId === part.catalogPartId && snapshot.uomCode === "hr"),
+  );
+  if (usesLegacyLabor ? !validLaborQuantity(rawLaborQuantity, formData.laborProduct?.uomCode || "hr") : !hasHourlyNoStockLabor()) {
     throw lifecycleConflict(
       "WORKORDER_APPROVAL_LABOR_INVALID",
       "Enter a valid positive labor quantity before approving this workorder. Apply any customer discount separately.",
     );
   }
-  if (!pricing.laborPrice) {
+  if (usesLegacyLabor && !pricing.laborPrice) {
     throw lifecycleConflict(
       "WORKORDER_APPROVAL_LABOR_PRICE_REQUIRED",
       "Select a current labor price for the recorded labor quantity before approving this workorder.",
@@ -662,7 +694,7 @@ function canonicalJson(value) {
 
 function preserveMechanicOwnedFormData(beforeFormData, proposedFormData, { preserveLaborHours = false } = {}) {
   const preserved = { ...(proposedFormData || {}) };
-  for (const key of MECHANIC_OWNED_FORM_KEYS) {
+  for (const key of [...MECHANIC_OWNED_FORM_KEYS, "customerQuote"]) {
     if (Object.prototype.hasOwnProperty.call(beforeFormData || {}, key)) preserved[key] = beforeFormData[key];
     else delete preserved[key];
   }
@@ -853,6 +885,19 @@ export async function assertWorkorderAuthorizationPolicy(input, client) {
 }
 
 export async function createOperationalWorkorderInTransaction(input, client) {
+  const quotation = input.pricing?.mode === "quotation";
+  if (quotation) {
+    if (!input.customerQuote?.revisionId) throw new Error("Trusted quotation evidence is required.");
+    const quotedSelections=new Map((input.inventoryUnitSelections||[]).map(selection=>[selection.partIndex,selection]));
+    const catalogIds=(input.formData?.parts || []).map(p=>p.catalogPartId).filter(Boolean);
+    const catalog=(await client.query('select id,tracking_mode,uom_code from parts_catalog where company_id=$1 and id=any($2::uuid[])',[input.companyId,catalogIds])).rows;
+    const byId=new Map(catalog.map(p=>[p.id,p]));
+    input={...input,inventoryUnitSelections:[],inventoryPositionSelections:[],formData:{...input.formData,quotationVersion:1,customerQuote:input.customerQuote,parts:(input.formData?.parts || []).map((part,index)=>{
+      const canonical=byId.get(part.catalogPartId);
+      if(!canonical || canonical.uom_code!==part.uomCode || !canonical.tracking_mode) throw new Error("Review the catalog part tracking and unit before creating this Workorder.");
+      return {...part,quoteLineId:part.quoteLineId||`part:${index}`,serializedUnitIds:canonical.tracking_mode==="serialized"?quotationUnitIds(part,quotedSelections.get(index)):[],trackingMode:canonical.tracking_mode,purchaseRequested:canonical.tracking_mode!=="no_stock"};
+    })}};
+  }
   assertWorkorderLaborQuantity(input.formData);
   const authorizationEvidence = await assertWorkorderAuthorizationPolicy(input, client);
   const pricingUsages = new Map();
@@ -871,7 +916,8 @@ export async function createOperationalWorkorderInTransaction(input, client) {
     : { rows: [] };
   const sourceFormData = input.formData || {};
   const sourceParts = Array.isArray(sourceFormData.parts) ? sourceFormData.parts : [];
-  const pendingPurchaseRequests = sourceParts.filter((part) => part?.purchaseRequested === true);
+  if (quotation) sourceFormData.customerQuote = {...sourceFormData.customerQuote,plannedParts:sourceParts};
+  const pendingPurchaseRequests = quotation ? [] : sourceParts.filter((part) => part?.purchaseRequested === true);
   const selections = input.inventoryUnitSelections || [];
   const selectionsByPartIndex = new Map(selections.map((selection) => [selection.partIndex, selection]));
   const positionSelections = input.inventoryPositionSelections || [];
@@ -949,7 +995,7 @@ export async function createOperationalWorkorderInTransaction(input, client) {
       );
     }
   }
-  if (["office", "admin"].includes(input.createdByRole)) {
+  if (!quotation && ["office", "admin"].includes(input.createdByRole)) {
     const requiredPartIndexes = new Set([
       ...selections.map(({ partIndex }) => partIndex),
       ...positionSelections.map(({ partIndex }) => partIndex),
@@ -1156,7 +1202,7 @@ export async function createOperationalWorkorderInTransaction(input, client) {
       uomCode: part.uomCode || DEFAULT_UOM_CODE,
     });
   }
-  if (input.pricing) {
+  if (input.pricing && !quotation) {
     if (!["office", "admin"].includes(input.createdByRole)) throw new WorkorderLifecycleConflictError("WORKORDER_PRICING_FORBIDDEN", "Only Office or Admin may select prices.");
     const pricingScope = { workorderId: result.rows[0].id, actorId: input.pricingActorId || input.createdByUserId,
       companyIds: [companyId], locationIds: [input.locationId], isAdmin: input.createdByRole === "admin" };
@@ -2844,6 +2890,7 @@ export async function closeOperationalWorkorder(workorderId, officeUserId, note 
       `,
       [workorderId, WORKORDER_STATUS.CLOSED, officeUserId]
     );
+    await captureWorkorderPartFitment(client, workorder.company_id, workorderId);
     await client.query(
       `
         insert into odoo_entry_status (workorder_id)

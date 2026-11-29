@@ -17,6 +17,7 @@ const SEARCH_DELAY_MS = 250;
 
 export function PartCatalogCombobox({
   workorderId,
+  assetId,
   locationId,
   value,
   onChange,
@@ -104,7 +105,7 @@ export function PartCatalogCombobox({
       setState("loading");
       try {
         const params = new URLSearchParams({
-          ...(workorderId ? { workorderId } : { locationId }),
+          ...(workorderId ? { workorderId } : { locationId, ...(assetId ? { assetId } : {}) }),
           q: lookupQuery,
           limit: String(boundedResultLimit),
           purpose,
@@ -127,7 +128,7 @@ export function PartCatalogCombobox({
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [boundedResultLimit, catalogEndpoint, disabled, interacting, locationId, lookupQuery, normalizedQuery, purpose, workorderId]);
+  }, [assetId, boundedResultLimit, catalogEndpoint, disabled, interacting, locationId, lookupQuery, normalizedQuery, purpose, workorderId]);
 
   function select(part) {
     selectedQueryRef.current = part.partNumber.trim();
@@ -280,6 +281,7 @@ export function PartCatalogCombobox({
                       </small>
                     </span>
                     <span>{catalogPartDetails(part, t, purpose)}</span>
+                    {part.confirmedFit ? <small>Confirmed fit</small> : part.previouslyUsed ? <small>Previously used</small> : null}
                     {positionCode ? <small>{positionCode}</small> : null}
                   </li>
                 );

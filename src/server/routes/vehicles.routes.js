@@ -64,7 +64,7 @@ export async function handleVehiclesApi(req, res, url, helpers, dependencies = {
 
   const liveLocationMatch = /^\/api\/vehicles\/([^/]+)\/live-location$/.exec(url.pathname);
   if (req.method === "POST" && liveLocationMatch) {
-    const vehicle = await refreshVehicleLocation(decodeURIComponent(liveLocationMatch[1]), companyIds);
+    const vehicle = await (dependencies.refreshLocation || refreshVehicleLocation)(decodeURIComponent(liveLocationMatch[1]), companyIds);
     sendJson(res, 200, { vehicle });
     return true;
   }

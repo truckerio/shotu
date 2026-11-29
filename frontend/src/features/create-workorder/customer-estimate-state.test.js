@@ -17,6 +17,7 @@ test("estimate action animates only for pending saves or document requests", () 
   assert.equal(customerEstimateActionPending({ busy: true }), true);
   assert.equal(customerEstimateActionPending({ draft: { ...draft, status: "discarded" }, draftStatus: "dirty" }), false);
   assert.equal(customerEstimateActionPending({ draftStatus: "pristine" }), false);
+  assert.equal(customerEstimateActionPending({ draftStatus: "saving" }), true);
 });
 
 test("legacy draft adjustments restore as an empty, editable adjustment set", () => {

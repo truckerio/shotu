@@ -1,3 +1,8 @@
+import { lookupLocationTax } from "../../modules/location-tax/opentaxrate-provider.js";
+import { provisionAutomaticTax } from "../../modules/location-tax/automatic-tax-binding.js";
+import { provisionLocalTestTax } from "../../modules/location-tax/local-test-tax-provider.js";
+import { createHash } from "node:crypto";
+import { AuthError } from "../../auth/errors.js";
 import { getPool, query } from "../pool.js";
 import { DEFAULT_COMPANY_ID } from "../company.js";
 
@@ -102,10 +107,25 @@ export async function listLocationsWithAdminCounts(companyIds) {
   return result.rows;
 }
 
-export async function createLocationWithTemplate({ companyId, name, type, address, actorId }) {
+export async function createLocationWithTemplate({ companyId, name, type, address, actorId, customerBilling, idempotencyKey }) {
+  const providerResult=await lookupLocationTax(address);
   const client = await getPool().connect();
   try {
     await client.query("begin");
+    let requestHash;
+    if (idempotencyKey) {
+      requestHash = createHash("sha256").update(JSON.stringify({ companyId, name, type, address, customerBilling:customerBilling ?? null })).digest("hex");
+      await client.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [`location-create:${companyId}:${actorId}:${idempotencyKey}`]);
+      const prior = (await client.query(`select request_hash,location_id from location_creation_requests
+        where company_id=$1 and actor_id=$2 and idempotency_key=$3`, [companyId,actorId,idempotencyKey])).rows[0];
+      if (prior) {
+        if (prior.request_hash !== requestHash) throw new AuthError(409,"IDEMPOTENCY_KEY_CONFLICT","This request key was already used for different data.");
+        const existing = (await client.query(`select id,company_id,name,type,address,active,created_at,updated_at from locations
+          where id=$1 and company_id=$2`, [prior.location_id,companyId])).rows[0];
+        await client.query("commit");
+        return existing;
+      }
+    }
     const location = await client.query(
       `insert into locations (company_id, name, type, address)
        values ($1, $2, $3, nullif($4, ''))
@@ -117,6 +137,25 @@ export async function createLocationWithTemplate({ companyId, name, type, addres
        values ($1, $2, $3)`,
       [location.rows[0].id, `${name.toUpperCase()} WORKORDER`, actorId],
     );
+    const setup = await client.query(
+      `insert into location_tax_setups (location_id, company_id, customer_billing, version,tax_mode)
+       values ($1, $2, true, 1, 'automatic') returning customer_billing`,
+      [location.rows[0].id, companyId],
+    );
+    const testVersionId = await provisionLocalTestTax(client, { companyId, locationId:location.rows[0].id,
+      address:location.rows[0].address, customerBilling:setup.rows[0].customer_billing, actorId });
+    const automatic=await provisionAutomaticTax(client,{companyId,locationId:location.rows[0].id,actorId,result:providerResult,locationName:name});
+    if (automatic) await client.query("update location_tax_setups set tax_profile_version_id=$2,provider='opentaxrate',automatic_evidence=$3::jsonb where location_id=$1",[location.rows[0].id,automatic.versionId,JSON.stringify(automatic.evidence)]);
+    else if (providerResult?.errorReason) await client.query("update location_tax_setups set lookup_error=$2 where location_id=$1",[location.rows[0].id,providerResult.errorReason]);
+    if (testVersionId) await client.query("update location_tax_setups set tax_profile_version_id=$2,provider='local_fixture' where location_id=$1", [location.rows[0].id,testVersionId]);
+    await client.query(
+      `insert into location_tax_setup_audit(location_id,actor_id,setup)
+       select location_id,$2,to_jsonb(location_tax_setups) from location_tax_setups where location_id=$1`,
+      [location.rows[0].id, actorId],
+    );
+    if (idempotencyKey) await client.query(`insert into location_creation_requests
+      (company_id,actor_id,idempotency_key,request_hash,location_id) values($1,$2,$3,$4,$5)`,
+      [companyId,actorId,idempotencyKey,requestHash,location.rows[0].id]);
     await client.query("commit");
     return location.rows[0];
   } catch (error) {

@@ -5,6 +5,7 @@ import { WorkDoneButton } from "../../../components/workorders/WorkDoneButton.js
 import { Button } from "../../../components/ui/Button.jsx";
 import { WorkorderHandoffFacts } from "../WorkorderHandoffFacts.jsx";
 import { WORKORDER_MODULE_ACCESS } from "../workorder-module-registry.js";
+import { workorderCustomerAuthorizationLabel } from "../../customer-documents/workorder-document-state.js";
 import { interfaceText } from "../../../i18n/index.js";
 
 function writable(access) {
@@ -17,6 +18,7 @@ export function WorkorderCompletionModule({
   allowedActions = {},
   busy,
   customerSignature,
+  customerAuthorization,
   message,
   locale = "en",
   isMechanicDetail = false,
@@ -47,7 +49,7 @@ export function WorkorderCompletionModule({
     <ProgressiveWorkorderSection id="completion" title={text("completion.title", "Completion")} activeSection={activeSection} onSelect={onSelect} displayMode="panel">
       <WorkorderHandoffFacts workorder={workorder} locale={isMechanicDetail ? locale : undefined} />
       <dl className="workorder-readonly-details">
-        <div><dt>{text("completion.customerAuthorization", "Customer authorization")}</dt><dd>{customerSignature || text("completion.pending", "Pending")}</dd></div>
+        <div><dt>{text("completion.customerAuthorization", "Customer authorization")}</dt><dd>{workorderCustomerAuthorizationLabel(customerAuthorization) || customerSignature || text("completion.pending", "Pending")}</dd></div>
         <div><dt>{text("completion.authorizedBy", "Authorized by")}</dt><dd>{workorder?.authorizedBy || workorder?.formData?.authorizedBy || text("completion.pendingManager", "Pending Manager approval")}</dd></div>
       </dl>
       {hasActions ? (

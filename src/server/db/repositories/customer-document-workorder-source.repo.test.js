@@ -25,6 +25,7 @@ function client({ priceQuantity = "2.000", uomCode = "hr", snapshotUom = uomCode
         price_snapshot_id: missingPartPrice ? null : "66666666-6666-4666-8666-666666666666", selection: "selling_price",
         unit_price: "5.0000", price_quantity: priceQuantity, total_price: "10.0000", currency: "USD",
         selling_policy_version_id: "77777777-7777-4777-8777-777777777777",
+        tax_category_code: "replacement_part",
       }] };
       if (call === 4) {
         assert.match(sql, /no_stock_line_id is not null/);
@@ -37,6 +38,7 @@ function client({ priceQuantity = "2.000", uomCode = "hr", snapshotUom = uomCode
         rate_version_id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", selection: "selling_price", hours: "1.00",
         unit_price: "100.0000", total_price: "100.0000", currency: "USD", product_name: "Labor",
         uom_code: snapshotUom,
+        tax_category_code: "ordinary_repair_labor",
       }] };
     },
   };
@@ -82,7 +84,45 @@ test("transaction reader locks one exact Workorder source and fingerprints labor
   assert.equal(source.workorder.progressVersion, 7);
   assert.equal(source.parts[0].quantity, "2.000");
   assert.equal(source.labor.hours, "1.00");
+  assert.equal(source.labor.taxCategoryCode, "ordinary_repair_labor");
+  assert.equal(source.parts[0].taxCategoryCode, "replacement_part");
   assert.match(source.pricingFingerprint, /^[0-9a-f]{64}$/);
+});
+
+test("quoted rows carry the immutable estimate tax evidence instead of current catalog tax", async () => {
+  const base = client({ laborHours: "0", noLaborSnapshot: true });
+  let call = 0;
+  const quotedClient = { async query(sql) {
+    if (sql.includes("id=any($2::uuid[])")) return { rows: [{
+      id: "55555555-5555-4555-8555-555555555555", tracking_mode: "quantity", tax_category_code: "other_review",
+    }] };
+    call += 1;
+    const result = await base.query(sql);
+    if (call === 1) result.rows[0].form_data.customerQuote = {
+      version: 1,
+      revisionId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      snapshot: { taxProfileVersionId: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee", totals: { currency: "USD" }, lines: [{
+        id: "part:0", type: "part", description: "Quoted part", quantity: "2", unit: "ea", unitPrice: "5",
+        priceBasis: "selling_price", taxCategory: "replacement_part", taxTreatment: "exclusive",
+        taxComponents: [{ name: "Issued tax", rate: "10", compound: false }],
+        source: { kind: "inventory_part", id: "55555555-5555-4555-8555-555555555555",
+          transactionContext: "ordinary_retail_repair", taxSetupVersion: "12", taxPolicyVersion: "issued-policy" },
+      }] },
+    };
+    if (call === 3) result.rows[0].tax_category_code = "other_review";
+    return result;
+  } };
+  const source = await readLockedWorkorderFinancialSource(
+    { companyId: ids.company, locationId: ids.location, workorderId: ids.workorder }, quotedClient,
+  );
+  assert.deepEqual(source.parts[0].frozenTaxEvidence, {
+    taxCategory: "replacement_part", taxTreatment: "exclusive",
+    taxComponents: [{ name: "Issued tax", rate: "10", compound: false }],
+    transactionContext: "ordinary_retail_repair", taxSetupVersion: "12", taxPolicyVersion: "issued-policy",
+  });
+  assert.equal(source.parts[0].taxCategoryCode, "other_review");
+  assert.equal(source.parts[0].trackingMode, "quantity");
+  assert.equal(source.quoteTaxProfileVersionId, "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee");
 });
 
 test("flat labor source retains immutable unit and rejects stale hourly pricing", async () => {

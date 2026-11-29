@@ -7,6 +7,7 @@ import * as inspectionRepository from "../../src/server/db/repositories/inspecti
 import * as maintenanceRepository from "../../src/server/db/repositories/inspection-maintenance.repo.js";
 import * as mileageRepository from "../../src/server/db/repositories/asset-mileage.repo.js";
 import { listUserActivity } from "../../src/server/db/repositories/user-activity.repo.js";
+import { searchCompanyCatalogParts } from "../../src/server/db/repositories/parts-catalog.repo.js";
 import { seedInspectionMaintenanceBase, seedMaintenanceFixture } from "./inspection-maintenance-fixture.js";
 
 const enabled = process.env.RUN_INSPECTION_MAINTENANCE_INTEGRATION === "1";
@@ -21,6 +22,44 @@ if (enabled) {
 
 after(async () => {
   if (enabled) await closePool();
+});
+
+test("mapped hourly services appear only in the company workorder assignment catalog", { skip: !enabled }, async () => {
+  const companyId = randomUUID();
+  const otherCompanyId = randomUUID();
+  const locationId = randomUUID();
+  const serviceId = randomUUID();
+  const legacyServiceId = randomUUID();
+  const flatServiceId = randomUUID();
+  const physicalPartId = randomUUID();
+  await query("insert into companies(id,slug,name) values($1,$2,'Hourly row QA'),($3,$4,'Other hourly row QA')",
+    [companyId, `hourly-row-${companyId}`, otherCompanyId, `hourly-row-${otherCompanyId}`]);
+  await query("insert into locations(id,company_id,name) values($1,$2,'Hourly QA shop')", [locationId, companyId]);
+  await query(`insert into parts_catalog(id,company_id,normalized_part_number,part_number,description,uom_code,tracking_mode)
+    values($1,$4,'QAHOURLY1','QA-HOURLY-1','QA hourly service','hr','no_stock'),
+          ($2,$4,'QAHOURLY2','QA-HOURLY-2','QA mapped legacy service','ea',null),
+          ($3,$4,'QAHOURLY3','QA-HOURLY-3','QA physical part','ea','quantity'),
+          ($5,$6,'QAHOURLY1','QA-HOURLY-1','Other company hourly service','hr','no_stock'),
+          ($7,$4,'QAHOURLY4','QA-HOURLY-4','QA flat service','ea','no_stock')`,
+    [serviceId, legacyServiceId, physicalPartId, companyId, randomUUID(), otherCompanyId, flatServiceId]);
+  await query(`insert into odoo_service_products(company_id,external_id,uom_external_id)
+    values($1,'hourly-1','hour'),($1,'hourly-2','unit'),($1,'hourly-4','unit')`, [companyId]);
+  await query(`insert into odoo_product_mappings(company_id,external_id,catalog_part_id)
+    values($1,'hourly-1',$2),($1,'hourly-2',$3),($1,'hourly-4',$4)`,
+    [companyId, serviceId, legacyServiceId, flatServiceId]);
+
+  const search = (purpose) => searchCompanyCatalogParts(companyId, { text: "QA-HOURLY", locationId, purpose });
+  const assignment = await search("workorder_assignment");
+  assert.deepEqual(new Set(assignment.items.map(({ id }) => id)), new Set([serviceId, physicalPartId]));
+  const service = assignment.items.find(({ id }) => id === serviceId);
+  assert.equal(service.uomCode, "hr");
+  assert.equal(service.trackingMode, "no_stock");
+  assert.ok(service.decimalScale > 0);
+  assert.equal(service.inventory, null);
+  assert.deepEqual((await search("master_match")).items.map(({ id }) => id), [physicalPartId]);
+  for (const purpose of ["issue", "request"]) {
+    assert.deepEqual((await search(purpose)).items, []);
+  }
 });
 
 test("inspection maintenance migrations and lifecycle hold in real PostgreSQL transactions", { skip: !enabled }, async (t) => {

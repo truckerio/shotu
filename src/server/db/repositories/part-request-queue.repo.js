@@ -101,10 +101,7 @@ export async function listUnresolvedPartRequestQueue({
          where item.company_id = wo.company_id
            and item.source_provider = 'local'
            and item.uom_code = pr.uom_code
-           and (
-             (pr.catalog_part_id is not null and item.catalog_part_id = pr.catalog_part_id)
-             or (pr.catalog_part_id is null and pr.normalized_part_number <> '' and item.normalized_part_number = pr.normalized_part_number)
-           )
+           and item.catalog_part_id = pr.catalog_part_id
        ) availability on true
        where wo.company_id = any($1::uuid[])
          and (wo.company_id = any($3::uuid[]) or wo.location_id = any($2::uuid[]))

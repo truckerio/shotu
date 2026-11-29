@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
+  createPartPreviewsBySourceIndex,
   createPricingPreferences,
   createPricingPreviewRequest,
   createPricingRequestKey,
@@ -10,6 +11,40 @@ import {
   normalizeCreatePricingPreview,
   selectedPricingIsComplete,
 } from "./create-workorder-pricing.js";
+
+test("packed previews follow rendered row positions across blanks and repeated catalog identities", () => {
+  const blank = { partNo: "", qty: "", repairOrder: "", uomCode: "pc" };
+  const diagnostic = { partNo: "SERVICE", catalogPartId: "same-catalog", qty: "1.25", priceSelection: "selling_price" };
+  const repair = { ...diagnostic, qty: "2.5", priceSelection: "internal_cost" };
+  const selling = { partIndex: 0, status: "known", price: { unitPrice: "100" } };
+  const internal = { partIndex: 1, status: "known", price: { unitPrice: "70" } };
+  const mapped = createPartPreviewsBySourceIndex(
+    [blank, diagnostic, blank, repair, blank],
+    { parts: [internal, selling] },
+  );
+  assert.deepEqual([...mapped], [[1, selling], [3, internal]]);
+});
+
+test("bundled serial previews combine distinct prices and preserve the following part index", () => {
+  const parts = [
+    { partNo: "TIRE", qty: "2", serializedUnitIds: ["unit-a", "unit-b"] },
+    { partNo: "", qty: "", repairOrder: "" },
+    { partNo: "HUB", qty: "1" },
+  ];
+  const serial = (partIndex, amount) => {
+    const price = { selection: "batch_cost", currency: "USD", unitPrice: amount, totalPrice: amount };
+    return { partIndex, status: "known", price, options: { batch_cost: { status: "known", price } } };
+  };
+  const first = serial(0, "8.0000");
+  const second = serial(1, "10.0000");
+  const hub = { partIndex: 2, status: "known", price: { unitPrice: "12" } };
+  const mapped = createPartPreviewsBySourceIndex(parts, { parts: [first, second, hub], fingerprint: "fresh" });
+  assert.equal(mapped.get(0).price.unitPrice, "9.0000");
+  assert.equal(mapped.get(0).price.totalPrice, "18.0000");
+  assert.equal(mapped.get(0).options.batch_cost.price.totalPrice, "18.0000");
+  assert.deepEqual(mapped.get(2), hub);
+  assert.deepEqual([...createPartPreviewsBySourceIndex(parts, { parts: [first, hub] })], [[2, hub]]);
+});
 
 test("create pricing request keeps only supported server-owned selection preferences", () => {
   const payload = {
@@ -127,4 +162,32 @@ test("picker totals use exact server totals and reject unknown or mixed-currency
 test("physical rows retain configured internal pricing separately from batch selection", () => {
   const payload = { formData: { parts: [{ catalogPartId: "physical", trackingMode: "quantity" }] }, pricing: { parts: [{ partIndex: 0, selection: "internal_cost" }] } };
   assert.deepEqual(createPricingPreferences(payload).parts, [{ partIndex: 0, selection: "internal_cost" }]);
+});
+
+test("a known default quotation price completes Create and keeps the fingerprint for parts-only work", () => {
+  const payload = {
+    formData: { parts: [{ catalogPartId: "part-1", trackingMode: "quantity", qty: "2" }] },
+    pricing: { mode: "quotation", parts: [] },
+  };
+  const preview = normalizeCreatePricingPreview({
+    mode: "quotation",
+    fingerprint: "f".repeat(64),
+    parts: [{ partIndex: 0, status: "known", price: { selection: "selling_price", unitPrice: "40" } }],
+  });
+  assert.equal(selectedPricingIsComplete(payload, preview), true);
+  assert.deepEqual(createPricingSubmitPayload(payload, preview.fingerprint), {
+    mode: "quotation", parts: [], expectedFingerprint: preview.fingerprint,
+  });
+  assert.equal(selectedPricingIsComplete(payload, {
+    ...preview, parts: [{ partIndex: 0, status: "incomplete" }],
+  }), false);
+  assert.equal(selectedPricingIsComplete(payload, {
+    ...preview, parts: [{ partIndex: 0, status: "known", price: { selection: "internal_cost" } }],
+  }), false);
+  const withLabor = {
+    ...payload,
+    formData: { ...payload.formData, laborHours: "1" },
+    pricing: { ...payload.pricing, labor: { selection: "selling_price" } },
+  };
+  assert.equal(selectedPricingIsComplete(withLabor, { ...preview, labor: { status: "known" } }), true);
 });

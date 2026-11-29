@@ -13,6 +13,7 @@ const decimal = (maximumScale, maximumIntegerDigits = 12) => z.string().trim().r
 );
 
 const percentage = decimal(4, 3).refine((value) => Number(value) <= 100, "Percentage cannot exceed 100.");
+const taxCategoryCode = z.enum(["replacement_part", "ordinary_repair_labor", "fabrication_labor", "core_charge", "shop_supply", "fee", "other_review"]);
 
 export const customerFinancialDiscountSchema = z.object({
   kind: z.enum(["fixed", "percentage"]),
@@ -41,7 +42,8 @@ export const customerFinancialLineSchema = z.object({
   // Weighted batch averages may not reproduce their exact total at four decimals.
   sourceTotal: decimal(4).nullable().optional().default(null),
   priceBasis: z.enum(CUSTOMER_DOCUMENT_PRICE_BASES),
-  taxCategory: z.string().trim().min(1).max(80),
+  // Legacy manual profiles may still freeze the generic labor/part category.
+  taxCategory: z.union([taxCategoryCode, z.enum(["labor", "part"])]),
   taxTreatment: z.enum(["not_configured", "exclusive", "inclusive", "zero_rated", "exempt", "out_of_scope"]),
   taxComponents: z.array(customerTaxComponentSchema).max(5).default([]),
   discountEligible: z.boolean().default(true),
@@ -50,6 +52,10 @@ export const customerFinancialLineSchema = z.object({
     kind: z.string().trim().min(1).max(80),
     id: z.string().trim().min(1).max(200),
     priceVersionId: z.string().trim().max(200).nullable().optional().default(null),
+    taxCategoryCode: taxCategoryCode.nullable().optional(),
+    transactionContext: z.enum(["ordinary_retail_repair", "review_required"]).optional(),
+    taxSetupVersion: z.string().trim().min(1).max(120).optional(),
+    taxPolicyVersion: z.string().trim().min(1).max(120).optional(),
     pricingFingerprint: z.string().regex(/^[0-9a-f]{64}$/).nullable().optional().default(null),
     overrideReason: z.string().trim().min(2).max(500).nullable().optional().default(null),
     discountReason: z.string().trim().min(2).max(500).nullable().optional().default(null),
@@ -59,6 +65,7 @@ export const customerFinancialLineSchema = z.object({
 }).strict();
 
 export const customerFinancialCalculationSchema = z.object({
+  taxRounding: z.enum(["per_line","per_rate"]).optional().default("per_line"),
   currency: z.string().trim().toUpperCase().length(3).refine(isSupportedFinancialCurrency, "Unsupported currency."),
   basis: z.enum(["estimated", "actual"]),
   lines: z.array(customerFinancialLineSchema).max(500),
@@ -140,6 +147,10 @@ export const customerDocumentProjectionInputSchema = z.object({
   }).strict(),
   discountEvidence: z.object({
     documentDiscount: customerFinancialDiscountSchema.nullable(),
+    lineDiscounts: z.array(z.object({
+      lineId: z.string().min(1).max(200),
+      discount: customerFinancialDiscountSchema,
+    }).strict()).max(200).optional(),
   }).strict(),
   financial: customerFinancialCalculationSchema,
 }).strict();

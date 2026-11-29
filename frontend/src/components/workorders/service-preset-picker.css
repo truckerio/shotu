@@ -1,0 +1,50 @@
+.service-preset-picker,
+.service-preset-selection,
+.service-preset-preview,
+.service-preset-current {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+}
+
+.service-preset-picker {
+  justify-items: start;
+  margin-block: 0 14px;
+}
+
+.service-preset-picker p,
+.service-preset-picker ul {
+  margin-block: 0;
+}
+
+.service-preset-selection {
+  width: min(100%, 35rem);
+}
+
+.service-preset-selection > label {
+  display: grid;
+  gap: 4px;
+}
+
+.service-preset-instructions {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.service-preset-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.service-preset-confirm {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+@media (max-width: 700px) {
+  .service-preset-picker .button {
+    min-height: 44px;
+  }
+}

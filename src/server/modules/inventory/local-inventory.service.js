@@ -365,6 +365,7 @@ export async function readLocalInventoryStock(searchParams, requestContext, depe
   const stockQuery = {
     ...companyInventoryReadScope(requestContext),
     catalogPartId: parsed.catalogPartId || null,
+    ...(parsed.configurationKey ? { configurationKey: parsed.configurationKey } : {}),
     locationId: parsed.locationId || null,
     scope: parsed.locationId ? "location" : parsed.scope,
     availability: parsed.availability,

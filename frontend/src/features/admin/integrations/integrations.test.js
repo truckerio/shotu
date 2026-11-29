@@ -95,14 +95,14 @@ test("integration landing uses equal summary cards and mounts configuration only
   assert.match(styles, /\.integration-detail-view > \.integration-card[\s\S]*max-width:\s*none/);
 });
 
-test("selected integration uses a contextual Settings breadcrumb while the landing stays flat", async () => {
+test("selected integration uses a Back to Settings link while the landing stays flat", async () => {
   const settings = await readFile(settingsUrl, "utf8");
-  assert.match(settings, /<ContextBreadcrumbs/);
-  assert.match(settings, /label: "Settings"/);
-  assert.match(settings, /href: "\/\?adminView=settings&settingsTab=integrations"/);
+  assert.match(settings, /<BackNavigation/);
+  assert.match(settings, /Back to Settings<\/BackNavigation>/);
+  assert.match(settings, /href="\/\?adminView=settings&settingsTab=integrations"/);
   assert.match(settings, /isPlainPrimaryActivation\(event\)/);
   assert.match(settings, /\.integration-summary-card/);
   assert.match(settings, /focus\(\{ preventScroll: true \}\)/);
-  assert.match(settings, /current=\{detailTitle\}/);
+  assert.match(settings, /title=\{detailTitle\}/);
   assert.doesNotMatch(settings, /aria-label="Back to integrations"/);
 });

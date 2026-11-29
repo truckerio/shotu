@@ -1,9 +1,13 @@
+import { reconcileInvoiceAuthorization } from './invoice-authorization.js';
+import { isInvoiceReadyWorkorderStatus } from '../../../../shared/customer-document-workorder-status.js';
+import { refreshAutomaticLocationTax } from "../../db/repositories/location-tax.repo.js";
 import { createHash } from "node:crypto";
 import { AuthError, invalidRequest, permissionDenied, resourceNotFound } from "../../auth/errors.js";
 import { requireCompanyAccess, requireLocationAccess, requirePermission } from "../../auth/authorize.js";
 import { PERMISSION } from "../../auth/permissions.js";
 import { companyRoleScope, effectiveCompanyContext, effectiveCompanyRole, requireCompanyRole } from "../../auth/company-role.js";
 import { getPool } from "../../db/pool.js";
+import { getOperationalWorkorderById } from "../../db/repositories/operational-workorders.repo.js";
 import { readCreatePricing } from "../../db/repositories/workorder-create-pricing.repo.js";
 import * as repository from "../../db/repositories/customer-documents.repo.js";
 import { buildCustomerDocumentProjection } from "./customer-document-projection.js";
@@ -46,6 +50,9 @@ function savedDraftCustomerDocumentAdjustments(draft) {
 
 function mapDomainError(error) {
   if (error instanceof AuthError) throw error;
+  if (error?.code === "40001") {
+    throw new AuthError(409, "CUSTOMER_DOCUMENT_SOURCE_CHANGED", "The document changed while this request was being checked. Refresh the preview and try again.");
+  }
   if (error?.code === "23505" && error?.constraint === "customer_documents_invoice_workorder_uidx") {
     throw new AuthError(409, "CUSTOMER_DOCUMENT_REVISION_CONFLICT", "An Invoice already exists for this Workorder.");
   }
@@ -98,6 +105,16 @@ function staffScope(context, companyId, locationId, permission = PERMISSION.CUST
   return { companyId, locationId, actorId: context.actor.id };
 }
 
+async function canonicalWorkorderScope(context, input, permission, dependencies) {
+  staffScope(context, input.companyId, input.locationId, permission);
+  if (input.source.kind !== "workorder") return;
+  const source = await (dependencies.loadWorkorder || getOperationalWorkorderById)(input.source.id);
+  if (!source || source.companyId !== input.companyId || source.locationId !== input.locationId) throw resourceNotFound("Workorder");
+  staffScope(context, source.companyId, source.locationId, permission);
+  input.companyId = source.companyId;
+  input.locationId = source.locationId;
+}
+
 function profileTaxComponents(profile) {
   return profile?.taxComponents || profile?.taxProfile?.components || profile?.tax_profile_components || [];
 }
@@ -122,6 +139,7 @@ function trustedProjectionInput(input, profile, state) {
   const taxable = new Set(["exclusive", "inclusive"]);
   const financial = {
     ...input.financial,
+    taxRounding:profile.automaticTax?.jurisdiction === "NY" ? "per_rate" : "per_line",
     currency: profile.defaultCurrency || input.financial.currency,
     lines: input.financial.lines.map((line) => ({
       ...line,
@@ -281,7 +299,8 @@ function invoiceProjection(acceptedEstimate, actualProjection, profile) {
 
 export async function previewCustomerDocument(context, rawInput, dependencies = {}) {
   const input = customerDocumentPreviewSchema.parse(rawInput);
-  staffScope(context, input.companyId, input.locationId, PERMISSION.CUSTOMER_DOCUMENT_READ);
+  await canonicalWorkorderScope(context, input, PERMISSION.CUSTOMER_DOCUMENT_READ, dependencies);
+  if (effectiveCompanyRole(context,input.companyId) === "admin" && (!dependencies.getProfile || dependencies.refreshTax)) await (dependencies.refreshTax || refreshAutomaticLocationTax)({companyId:input.companyId,locationId:input.locationId,actorId:context.actor.id});
   if (input.source.kind === "draft") {
     const profile = await currentProfile(input.companyId, input.locationId, null, dependencies);
     const sourceInput = await (dependencies.buildSource || buildCustomerDocumentSource)(
@@ -301,12 +320,12 @@ export async function previewCustomerDocument(context, rawInput, dependencies = 
       const accepted = await (dependencies.readAcceptedEstimate || repository.getCurrentAcceptedEstimateForWorkorder)(
         { companyId: input.companyId, locationId: input.locationId, workorderId: input.source.id }, { client },
       );
-      const reconciliation = reconcileWorkorderEstimate({ actualSource: actual, acceptedEstimate: accepted });
+      const reconciliation = await reconcileInvoiceAuthorization(client,actual,accepted,{companyId:input.companyId,workorderId:input.source.id});
       if (input.documentType === "invoice") {
-        if (locked.status !== "mechanic_done" || !reconciliation.invoiceEligible) {
-          throw new AuthError(409, "CUSTOMER_DOCUMENT_INVOICE_NOT_READY", "A current accepted revised Estimate matching Work done is required.");
+        if (!isInvoiceReadyWorkorderStatus(locked.status) || !reconciliation.invoiceEligible) {
+          throw new AuthError(409, "CUSTOMER_DOCUMENT_INVOICE_NOT_READY", "Complete the work and resolve the current Estimate requirements before invoicing.");
         }
-        const projection = invoiceProjection(accepted, actual, profile);
+        const projection = reconciliation.authorizationBasis === "approval_not_required" ? (reconciliation.invoiceEstimate ? invoiceProjection(reconciliation.invoiceEstimate, actual, profile) : actual) : invoiceProjection(accepted, actual, profile);
         return { projection, contentHash: canonicalFinancialHash(projection), reconciliation };
       }
       return { projection: actual, contentHash: canonicalFinancialHash(actual), reconciliation };
@@ -341,7 +360,9 @@ export async function publishCustomerDocumentProfile(context, rawInput, dependen
 
 export async function issueCustomerDocument(context, rawInput, dependencies = {}) {
   const input = issueCustomerDocumentSchema.parse(rawInput);
+  await canonicalWorkorderScope(context, input, PERMISSION.CUSTOMER_DOCUMENT_WRITE, dependencies);
   const scope = staffScope(context, input.companyId, input.locationId);
+  if (effectiveCompanyRole(context,input.companyId) === "admin" && (!dependencies.getProfile || dependencies.refreshTax)) await (dependencies.refreshTax || refreshAutomaticLocationTax)(scope);
   try {
     return await runIssueTransaction(async (client) => {
       const locked = await lockedSource(client, input);
@@ -360,12 +381,12 @@ export async function issueCustomerDocument(context, rawInput, dependencies = {}
         const accepted = await (dependencies.readAcceptedEstimate || repository.getCurrentAcceptedEstimateForWorkorder)(
           { companyId: input.companyId, locationId: input.locationId, workorderId: input.workorderId }, { client },
         );
-        reconciliation = reconcileWorkorderEstimate({ actualSource: actualProjection, acceptedEstimate: accepted });
-        if (locked.status !== "mechanic_done" || !reconciliation.invoiceEligible
+        reconciliation = await reconcileInvoiceAuthorization(client,actualProjection,accepted,{companyId:input.companyId,workorderId:input.workorderId});
+        if (!isInvoiceReadyWorkorderStatus(locked.status) || !reconciliation.invoiceEligible
           || reconciliation.reconciliationHash !== input.expectedReconciliationHash) {
-          throw new AuthError(409, "CUSTOMER_DOCUMENT_INVOICE_NOT_READY", "Work done no longer matches the current accepted Estimate.");
+          throw new AuthError(409, "CUSTOMER_DOCUMENT_INVOICE_NOT_READY", "The completed work or Estimate changed. Refresh the Invoice preview and resolve any remaining requirements.");
         }
-        trustedInput = invoiceProjection(accepted, actualProjection, profile);
+        trustedInput = reconciliation.authorizationBasis === "approval_not_required" ? (reconciliation.invoiceEstimate ? invoiceProjection(reconciliation.invoiceEstimate, actualProjection, profile) : actualProjection) : invoiceProjection(accepted, actualProjection, profile);
       } else {
         trustedInput = trustedProjectionInput(sourceInput, profile, "issued");
       }
@@ -417,7 +438,7 @@ export async function issueCustomerDocument(context, rawInput, dependencies = {}
         invoiceReadiness: reconciliation ? {
           workorderVersion: reconciliation.workorderVersion,
           reconciliationHash: reconciliation.reconciliationHash,
-          authorizationBasis: "accepted_estimate",
+          authorizationBasis: reconciliation.authorizationBasis || "accepted_estimate",
           actualPricingFingerprint: reconciliation.actualPricingFingerprint,
           sourceMatchMode: reconciliation.sourceMatchMode,
           actualScopeHash: reconciliation.actualScopeHash,
@@ -505,8 +526,8 @@ export async function issueInformationalDraftEstimate(context, draft, preparedIn
   const currentSource = currentEstimate?.snapshot?.sourceEvidence || null;
   const currentRecipient = currentEstimate?.recipientSnapshot || null;
   const recipientUnchanged = currentRecipient
-    && (currentRecipient.customerId || null) === (directory?.customerId || null)
-    && (currentRecipient.contactId || null) === (directory?.contactId || null)
+    && (!currentRecipient.customerId || currentRecipient.customerId === (directory?.customerId || null))
+    && (!currentRecipient.contactId || currentRecipient.contactId === (directory?.contactId || null))
     && (currentRecipient.name || null) === (customer.name || null)
     && (currentRecipient.company || null) === (customer.company || null)
     && (currentRecipient.address || null) === (customer.address || null)
@@ -594,7 +615,7 @@ export async function readCustomerDocumentWorkorderSummary(context, rawWorkorder
       const accepted = await (dependencies.readAcceptedEstimate || repository.getCurrentAcceptedEstimateForWorkorder)(
         { ...input, workorderId }, { client },
       );
-      reconciliation = reconcileWorkorderEstimate({ actualSource: actual, acceptedEstimate: accepted });
+      reconciliation = await reconcileInvoiceAuthorization(client,actual,accepted,{companyId:input.companyId,workorderId});
     } catch (error) {
       if (!["CUSTOMER_DOCUMENT_SELLING_PRICE_REQUIRED", "CUSTOMER_DOCUMENT_EMPTY_ESTIMATE"].includes(error?.code)) throw error;
       estimateChanges = { state: "unavailable", requiresUpdate: false, changedFields: [], latestEstimateRevisionId: documents.estimate?.id || null, blocker: error.code };

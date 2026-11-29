@@ -1,3 +1,4 @@
+import { loadQuotationForActivation, reserveCreatedQuotationWorkorder } from './quotation-workorders.repo.js';
 import { getPool, query } from "../pool.js";
 import {
   createOperationalWorkorderInTransaction,
@@ -467,6 +468,9 @@ export async function submitWorkorderDraftInTransaction({
   if (classification === "approval_not_required" && !informationalEstimate?.revision?.id) {
     throw new WorkorderDraftConflictError("CUSTOMER_ESTIMATE_ISSUE_REQUIRED", "An informational Estimate is required before creating this Workorder.");
   }
+  if (preparedInput.pricing?.mode === "quotation") {
+    createInput.customerQuote = await loadQuotationForActivation(client, {companyId:draftRow.company_id,draftId:id,revisionId:acceptedEstimateRevisionId || informationalEstimate.revision.id});
+  }
   let created;
   try {
     created = await createWorkorder(createInput, client);
@@ -502,6 +506,7 @@ export async function submitWorkorderDraftInTransaction({
   }, client);
   if (informationalEstimate) {
     await bindInformationalEstimate({ estimate: informationalEstimate, workorderId: created.id, client });
+    if(preparedInput.pricing?.mode === "quotation") await reserveCreatedQuotationWorkorder(client,{companyId:draftRow.company_id,workorderId:created.id,actorId:userId});
   }
   return {
     draft: publicWorkorderDraftRow(submitted.rows[0]),

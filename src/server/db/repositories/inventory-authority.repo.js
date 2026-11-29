@@ -127,8 +127,10 @@ export async function inspectInventoryAuthority(client, {
             quantity_on_hand, quantity_reserved, provider_updated_at, last_seen_at
      from inventory_items
      where company_id = $1 and location_id = $2
-       and source_provider <> 'local'
-       and (catalog_part_id = $3 or normalized_part_number = $4)
+       and source_provider <> 'odoo_legacy_reference'
+       and external_id <> 'legacy:' || id::text
+       and ((catalog_part_id = $3 and source_provider <> 'local')
+         or (catalog_part_id is null and normalized_part_number = $4))
      order by id
      for update`,
     [companyId, locationId, catalogPartId, normalizedPartNumber],
@@ -138,7 +140,7 @@ export async function inspectInventoryAuthority(client, {
             provider_updated_at, last_seen_at
      from odoo_inventory_balances
      where company_id = $1 and location_id = $2
-       and (catalog_part_id = $3 or normalized_part_number = $4)
+       and (catalog_part_id = $3 or (catalog_part_id is null and normalized_part_number = $4))
      order by id
      for update`,
     [companyId, locationId, catalogPartId, normalizedPartNumber],

@@ -69,3 +69,21 @@ test("create validation summary targets the rendered controls", () => {
 test("parts validation targets the compact editor anchor", () => {
   assert.equal(CREATE_WORKORDER_FIELD_IDS.parts, "create-known-parts-editor");
 });
+
+test("quotation validates catalog quantities without requiring stock while inventory mode requires it", () => {
+  const form = {
+    locationId: "repair-location-1",
+    unitNo: "T-1",
+    customerCompanyName: "A fleet",
+    mechanicConcern: "Planned maintenance",
+    parts: [
+      { catalogPartId: "serialized-part", partNo: "TIRE", qty: "2", uomCode: "ea", trackingMode: "serialized", serializationRequired: true },
+      { catalogPartId: "bulk-part", partNo: "OIL", qty: "3.5", uomCode: "gal", trackingMode: "measured_bulk" },
+    ],
+  };
+  assert.deepEqual(validateCreateWorkorder(form, { actorRole: "office" }), {});
+  assert.deepEqual(validateCreateWorkorder(form, { actorRole: "admin" }), {});
+  assert.match(validateCreateWorkorder({ ...form, pricingMode: "inventory" }, { actorRole: "office" }).parts, /exact serial/);
+  assert.match(validateCreateWorkorder(form, { actorRole: "mechanic" }).parts, /exact serial/);
+  assert.match(validateCreateWorkorder({ ...form, parts: [{ ...form.parts[0], qty: "2.5" }] }, { actorRole: "office" }).parts, /valid quantity/);
+});

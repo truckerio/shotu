@@ -29,3 +29,8 @@ export function vehicleBelongsToCompany(vehicle, companyId) {
 export function vehiclesForCompany(vehicles = [], companyId = "") {
   return vehicles.filter((vehicle) => vehicleBelongsToCompany(vehicle, companyId));
 }
+
+export function vehicleSupportsLiveLocationRefresh(vehicle = {}) {
+  return String(vehicle.provider || "").trim().toLowerCase() === "samsara"
+    && Boolean(String(vehicle.provider_vehicle_id || vehicle.providerVehicleId || "").trim());
+}

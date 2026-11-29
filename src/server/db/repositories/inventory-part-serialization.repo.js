@@ -313,9 +313,9 @@ export async function createPartSerializedUnits({
        on conflict (
          company_id,
          (coalesce(location_id, '00000000-0000-0000-0000-000000000000'::uuid)),
-         normalized_part_number,
+         catalog_part_id,
          uom_code
-       ) do update set
+       ) where catalog_part_id is not null and source_provider = 'local' do update set
          catalog_part_id = excluded.catalog_part_id,
          part_number = excluded.part_number,
          description = excluded.description,

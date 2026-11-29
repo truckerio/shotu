@@ -215,7 +215,8 @@ test("Odoo sync imports catalog mappings without provider quantities or local id
   assert.match(importer, /from part_reference_numbers reference/);
   assert.match(importer, /reference\.normalized_reference_number=\$2/);
   assert.match(importer, /lockCompanyPartIdentity\(client, tenantId\)/);
-  assert.match(importer, /having count\(distinct candidate\.id\)=1/);
+  assert.match(importer, /select distinct candidate\.id/);
+  assert.match(importer, /if \(existingCatalog\.rows\.length > 1\) \{\s*ambiguous \+= 1;\s*continue;/);
 });
 
 test("Odoo catalog sync fetches active products and explicitly reconciles only mapped inactive products", async () => {

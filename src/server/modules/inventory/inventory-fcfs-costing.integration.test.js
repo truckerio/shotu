@@ -151,6 +151,7 @@ test("two inbound invoice batches allocate FCFS and preserve a transparent mixed
     catalogPartId: partId,
     companyIds: [companyId],
     locationIds: [locationId],
+    locationId,
     isAdmin: false,
   });
   assert.deepEqual(companyBatches.availableBatches.map((batch) => ({
@@ -170,8 +171,15 @@ test("two inbound invoice batches allocate FCFS and preserve a transparent mixed
     locationIds: [locationId],
     isAdmin: true,
   });
+  // Company policy shows company rates; physical batches require a shop.
+  assert.deepEqual(allCompanyBatches.availableBatches, []);
+  const otherShopBatches = await getInventorySellingPolicy({
+    catalogPartId: partId, companyIds: [companyId], locationIds: [locationId],
+    locationId: otherLocationId, isAdmin: true,
+  });
   assert.deepEqual(
-    allCompanyBatches.availableBatches.map((batch) => ({ receiptLineId: batch.receiptLineId, locationId: batch.locationId })),
+    [...otherShopBatches.availableBatches, ...companyBatches.availableBatches]
+      .map((batch) => ({ receiptLineId: batch.receiptLineId, locationId: batch.locationId })),
     [
       { receiptLineId: otherLocationBatch.lineId, locationId: otherLocationId },
       { receiptLineId: older.lineId, locationId },

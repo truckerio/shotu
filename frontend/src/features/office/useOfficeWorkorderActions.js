@@ -156,6 +156,9 @@ export function buildOfficeWorkorderPatch({ activeWorkorder, form, selectedVehic
       // Labor selection is office-owned form data. Keep an explicit null so a
       // cleared selector does not silently retain the previously saved product.
       laborProduct: normalizedLaborProduct(form.laborProduct, workorder.formData?.laborProduct),
+      ...(Object.hasOwn(form, "laborTaxKind") ? { laborTaxKind: form.laborTaxKind || null } : {}),
+      ...(Object.hasOwn(form, "partsTaxKind") ? { partsTaxKind: form.partsTaxKind || null } : {}),
+      ...(Object.hasOwn(form, "repairTaxConfirmed") ? { repairTaxConfirmed: form.repairTaxConfirmed === true } : {}),
       parts: form.parts,
       ...changedLaborForm,
       ...changedCustomerDocumentForm,

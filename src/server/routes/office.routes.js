@@ -1,3 +1,6 @@
+import { z } from "zod";
+import { listWorkorderPartFitment, confirmWorkorderPartFitment } from "../db/repositories/workorder-part-fitment.repo.js";
+import { WORKORDER_ACCESS_MODES } from "../../../shared/workorder-modules.js";
 import {
   officeDashboard,
   officeLocationMechanics,
@@ -20,7 +23,7 @@ import {
 import { requireWorkorderAccess } from "../auth/resource-access.js";
 import { companyRoleScope, effectiveCompanyContext, requireCompanyRole } from "../auth/company-role.js";
 import { getLocationById } from "../db/repositories/locations.repo.js";
-import { resourceNotFound } from "../auth/errors.js";
+import { permissionDenied, resourceNotFound } from "../auth/errors.js";
 import { requireLocationAccess, requirePermission } from "../auth/authorize.js";
 import { PERMISSION } from "../auth/permissions.js";
 import { loadOfficeLocationTemplates } from "../modules/office/office-template-scope.js";
@@ -150,6 +153,28 @@ export async function handleOfficeApi(req, res, url, helpers, dependencies = {})
     const rawInput = await readBody(req);
     const input = createWorkorderSchema.parse(rawInput);
     sendJson(res, 200, { workorder: await createRuntime(requestContext, input, rawInput) });
+    return true;
+  }
+
+  const fitmentId = workorderIdFrom(url.pathname, "/part-fitment");
+  if (fitmentId && ["GET", "POST"].includes(req.method)) {
+    if (!z.string().uuid().safeParse(fitmentId).success) throw resourceNotFound("Workorder");
+    const { workorder, decisions } = await resolveModules(requestContext, fitmentId);
+    requireCompanyRole(requestContext, workorder.companyId, ["office", "admin"]);
+    const access = decisions.parts?.access;
+    const canConfirm = [WORKORDER_ACCESS_MODES.WRITE, WORKORDER_ACCESS_MODES.REQUIRED].includes(access);
+    if (!access || access === WORKORDER_ACCESS_MODES.HIDDEN || (req.method === "POST" && !canConfirm)) {
+      throw permissionDenied();
+    }
+    if (req.method === "POST") {
+      const { catalogPartId } = z.object({ catalogPartId: z.string().uuid() }).strict().parse(await readBody(req));
+      const confirmed = await confirmWorkorderPartFitment({ companyId: workorder.companyId, workorderId: fitmentId, catalogPartId, actorId: officeUserId });
+      if (!confirmed) {
+        sendJson(res, 409, { error: "This part no longer has installed evidence on the completed workorder." });
+        return true;
+      }
+    }
+    sendJson(res, 200, { parts: await listWorkorderPartFitment(workorder.companyId, fitmentId), canConfirm });
     return true;
   }
 

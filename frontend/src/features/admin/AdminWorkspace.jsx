@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useAutomaticRefresh } from "../../hooks/useAutomaticRefresh.js";
 import { api } from "../../lib/api.js";
+import { useCreateAdminLocation } from "./workspace/useCreateAdminLocation.js";
 import { isCompleteKioskPin } from "../kiosk/kiosk-utils.js";
 import { normalizeModuleAccessMap, normalizeUserModuleAccessMap } from "../../../../shared/workorder-modules.js";
 import { kioskPinFieldError } from "./kiosk-admin-errors.js";
@@ -145,14 +146,9 @@ export function AdminWorkspace({
     setInventoryWorkspaceKey((current) => current + 1);
   }
 
-  async function createLocation(event) {
-    event.preventDefault();
-    setState((current) => ({ ...current, busy: true, error: "" }));
-    try {
-      const result = await api("/api/admin/locations", { method: "POST", body: JSON.stringify(locationDraft) });
-      setModal(""); setLocationDraft(BLANK_LOCATION); await loadLocations(); await openLocation(result.location.id);
-    } catch (error) { setState((current) => ({ ...current, busy: false, error: error.message })); }
-  }
+  const createLocation = useCreateAdminLocation({ draft: locationDraft, setState, onCreated: async location => {
+    setModal(""); setLocationDraft(BLANK_LOCATION); await loadLocations(); await openLocation(location.id);
+  } });
   async function createInvite(event) {
     event.preventDefault();
     if (inviteCreateInFlight.current) return;
@@ -443,6 +439,7 @@ export function AdminWorkspace({
         setModal={setModal}
         busy={state.busy}
         error={state.error}
+        allLocations={locations}
         locationDraft={locationDraft}
         setLocationDraft={setLocationDraft}
         onCreateLocation={createLocation}

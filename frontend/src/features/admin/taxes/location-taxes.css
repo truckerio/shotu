@@ -1,0 +1,22 @@
+.admin-content.location-taxes-page { max-width: 760px; width: 100%; box-sizing: border-box; margin-inline: auto; }
+.location-tax-list { display: grid; gap: 8px; }
+.location-tax-row.button { display: flex; width: 100%; justify-content: space-between; text-align: left; gap: 16px; white-space: normal; min-height: 60px; }
+.location-tax-row > span { min-width: 0; overflow-wrap: anywhere; }
+.location-tax-row small { display: block; color: #667085; font-weight: 400; margin-top: 4px; }
+.location-tax-fields { border: 0; padding: 0; margin: 0; min-width: 0; }
+.location-tax-billing { display: flex; align-items: center; gap: 8px; margin-top: 16px; }
+.location-tax-help { color: #667085; font-size: 14px; }
+.location-taxes-page .operational-action-footer-actions { flex-wrap: wrap; }
+@media(max-width: 640px) { .location-tax-row.button { align-items: flex-start; flex-direction: column; gap: 6px; } }
+.location-tax-summary p { margin: 0 0 8px; overflow-wrap: anywhere; }
+.location-tax-options { margin-top: 20px; }
+.location-tax-options summary { cursor: pointer; }
+.location-tax-options .button { margin: 12px 8px 0 0; }
+.location-tax-profile p { margin: 6px 0; overflow-wrap: anywhere; }
+.location-tax-profile details { margin: 8px 0; }
+.location-tax-change { margin-top: 24px; }
+.location-tax-change h3 { margin: 20px 0 8px; }
+.location-tax-change > label { display: block; margin-bottom: 12px; }
+.location-tax-confirmation { display: flex !important; align-items: flex-start; gap: 8px; }
+.location-tax-confirmation small { display: block; }
+.location-tax-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 20px; }

@@ -98,13 +98,13 @@ test("phone Create keeps one form page and opens Documents from its header toggl
   assert.match(createShell, /\{customerDocumentAction\}/);
   assert.doesNotMatch(createShell, /create-workorder-mobile-action">\{customerDocumentAction\}/);
   assert.match(createPage, /<PreviewToggle[\s\S]*controls="workorder-documents-panel"/);
-  assert.match(createPage, /async function previewCustomerEstimate\(\{ open = true \} = \{\}\) \{\s*if \(open\) setCustomerPreviewOpen\(true\)/);
+  assert.match(createPage, /async function previewCustomerEstimate\(\{ open = true, predecessor = replacementEstimate \} = \{\}\) \{\s*if \(open\) setCustomerPreviewOpen\(true\)/);
   assert.doesNotMatch(createPage, /activeSection === "preview"/);
   assert.doesNotMatch(createSections, /WORKORDER_MODULE_IDS\.PREVIEW,[\s\S]*\];/);
 });
 
 test("Create mounts review, loading, and error states inside Documents rather than below the form", () => {
-  assert.match(createPage, /<DocumentsPanel[\s\S]*customerDocumentBusy && !customerProjection[\s\S]*customerDocumentError[\s\S]*<CustomerDocumentReview/);
+  assert.match(createPage, /<DocumentsPanel[\s\S]*!customerProjection[\s\S]*customerEstimateActionPending[\s\S]*customerDocumentError[\s\S]*<CustomerDocumentReview/);
   assert.match(createPage, /<CreateWorkorderForm[\s\S]*customerDocumentError && !customerPreviewOpen/);
   assert.doesNotMatch(createPage, /customerPreviewOpen && customerProjection \? <CustomerDocumentReview/);
 });

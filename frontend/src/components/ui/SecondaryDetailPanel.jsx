@@ -14,6 +14,7 @@ export function SecondaryDetailPanel({
   children,
   footer = null,
   size = "wide",
+  placement = "side",
   dismissable = true,
   onClose = null,
   closeDisabled = false,
@@ -21,7 +22,7 @@ export function SecondaryDetailPanel({
 }) {
   return (
     <ModalFrame
-      overlayClassName="secondary-detail-overlay"
+      overlayClassName={`secondary-detail-overlay${placement === "bottom" ? " is-bottom" : ""}`}
       modalClassName={`secondary-detail-modal is-${size}`}
       dialogClassName="secondary-detail-dialog"
       ariaLabel={title}

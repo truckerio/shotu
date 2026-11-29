@@ -51,15 +51,15 @@ test("Settings makes storage layout an Inventory configuration destination", () 
   assert.match(settings, /title="Storage layout"/);
   assert.match(settings, /icon=\{Rows03\}/);
   assert.match(settings, /onManage=\{\(\) => changeTab\("storage-layout"\)\}/);
-  assert.match(settings, /current="Storage layout"/);
+  assert.match(settings, /Back to Settings<\/BackNavigation>/);
   assert.match(settings, /<InventoryLocationsWorkspace/);
   assert.match(settings, /locations=\{locations\}/);
   assert.match(settings, /canApplyInventoryCount=\{actor\?\.role === "admin"\}/);
 });
 
-test("commercial profile has a Settings breadcrumb that returns to integrations", () => {
-  assert.match(settings, /tab === "commercial"[\s\S]*?<ContextBreadcrumbs/);
-  assert.match(settings, /current="Customer commercial profile"/);
+test("commercial profile has a Back to Settings link that returns to integrations", () => {
+  assert.match(settings, /tab === "commercial"[\s\S]*?<BackNavigation/);
+  assert.match(settings, /Back to Settings<\/BackNavigation>/);
   assert.match(settings, /isPlainPrimaryActivation\(event\)[\s\S]*?changeTab\("integrations"\)/);
 });
 
@@ -122,12 +122,12 @@ test("page owners retain their meaningful domain behavior", () => {
   assert.match(locations, /fixedLocationId=\{detail\.location\.id\}/);
 });
 
-test("location detail uses a contextual Locations breadcrumb without changing location tabs", () => {
-  assert.match(locations, /<ContextBreadcrumbs/);
+test("location detail has a Back to Locations link without changing location tabs", () => {
+  assert.match(locations, /<BackNavigation/);
   assert.doesNotMatch(locations, /admin-location-detail-header/);
   assert.doesNotMatch(adminStyles, /admin-location-detail-header/);
-  assert.match(locations, /label: "Locations"/);
-  assert.match(locations, /href: "\/\?adminView=locations"/);
+  assert.match(locations, /Back to Locations<\/BackNavigation>/);
+  assert.match(locations, /href="\/\?adminView=locations"/);
   assert.match(locations, /isPlainPrimaryActivation\(event\)/);
   assert.match(locations, /\.admin-location-row/);
   assert.match(locations, /focus\(\{ preventScroll: true \}\)/);

@@ -21,11 +21,12 @@ function initialDraft(defaults) {
     trackingMode: trackingModeForUom(uomCode),
     manufacturer: "",
     category: "",
+    taxCategoryCode: "",
     referenceNumber: "",
   };
 }
 
-export function CreateInventoryPartDialog({ locationId = "", locations = [], defaults = {}, onClose, onCreated }) {
+export function CreateInventoryPartDialog({ locationId = "", locations = [], defaults = {}, canEditTaxCategoryForLocation = () => false, onClose, onCreated }) {
   const titleId = useId();
   const descriptionId = useId();
   const partNumberId = useId();
@@ -38,6 +39,7 @@ export function CreateInventoryPartDialog({ locationId = "", locations = [], def
   const [draft, setDraft] = useState(() => initialDraft(defaults));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const canEditTaxCategory = canEditTaxCategoryForLocation(selectedLocationId) === true;
 
   function update(field, value) {
     setDraft((current) => field === "uomCode"
@@ -65,6 +67,7 @@ export function CreateInventoryPartDialog({ locationId = "", locations = [], def
           trackingMode: draft.trackingMode,
           manufacturer: draft.manufacturer,
           category: draft.category,
+          ...(canEditTaxCategory ? { taxCategoryCode: draft.taxCategoryCode || null } : {}),
           barcode: "",
           referenceNumbers: draft.referenceNumber.trim() ? [draft.referenceNumber.trim()] : [],
         }),
@@ -89,12 +92,13 @@ export function CreateInventoryPartDialog({ locationId = "", locations = [], def
             {!locationId ? <label htmlFor={locationInputId}><span>Location</span><Dropdown id={locationInputId} value={selectedLocationId} onChange={(event) => { setSelectedLocationId(event.target.value); setError(""); }} disabled={busy} required><option value="">Choose location</option>{locations.map((location) => <option value={location.id} key={location.id}>{location.name}</option>)}</Dropdown></label> : null}
             <label htmlFor={partNumberId}><span>Part number</span><input id={partNumberId} autoFocus autoComplete="off" required maxLength={200} value={draft.partNumber} onChange={(event) => update("partNumber", event.target.value)} disabled={busy} /></label>
             <label htmlFor={partNameId}><span>Part name</span><input id={partNameId} autoComplete="off" required maxLength={1000} value={draft.description} onChange={(event) => update("description", event.target.value)} disabled={busy} /></label>
-            <div className="create-inventory-part-unit"><span>Unit</span><UnitOfMeasurePicker uomCode={draft.uomCode} onChange={(value) => update("uomCode", value)} disabled={busy} /></div>
+            <div className="create-inventory-part-unit"><span>Stock unit</span><UnitOfMeasurePicker uomCode={draft.uomCode} onChange={(value) => update("uomCode", value)} disabled={busy} /></div>
             <label><span>How do you track this part?</span><Dropdown value={draft.trackingMode} onChange={(event) => update("trackingMode", event.target.value)} disabled={busy || trackingModeLockedForUom(draft.uomCode)} required><option value="">Choose tracking</option><option value="quantity">Quantity — small interchangeable parts</option><option value="serialized">Serialized — one identity per physical unit</option><option value="measured_bulk">Measured or bulk — fluids and divisible material</option><option value="no_stock">No stock — service or non-inventory item</option></Dropdown><small>This applies at every location.</small></label>
           </div>
           <details>
             <summary>Optional details</summary>
             <div className="create-inventory-part-fields">
+              {canEditTaxCategory ? <label><span>Tax category</span><Dropdown aria-label="Tax category" value={draft.taxCategoryCode} onChange={(event) => update("taxCategoryCode", event.target.value)} disabled={busy}><option value="">Review before billing</option><option value="replacement_part">Replacement part</option><option value="ordinary_repair_labor">Standard repair labor</option><option value="fabrication_labor">Fabrication labor</option><option value="core_charge">Core charge</option><option value="shop_supply">Shop supply</option><option value="fee">Fee</option><option value="other_review">Other — review</option></Dropdown><small>Used with this location’s saved tax setup.</small></label> : null}
               <label htmlFor={manufacturerId}><span>Manufacturer</span><input id={manufacturerId} autoComplete="off" maxLength={240} value={draft.manufacturer} onChange={(event) => update("manufacturer", event.target.value)} disabled={busy} /></label>
               <label htmlFor={categoryId}><span>Category</span><input id={categoryId} autoComplete="off" maxLength={240} value={draft.category} onChange={(event) => update("category", event.target.value)} disabled={busy} /></label>
               <label htmlFor={referenceId}><span>Odoo or supplier number</span><input id={referenceId} autoComplete="off" maxLength={200} value={draft.referenceNumber} onChange={(event) => update("referenceNumber", event.target.value)} disabled={busy} /><small>A later Odoo sync can match this unique reference.</small></label>

@@ -23,7 +23,7 @@ export function catalogPartRequiresSourcePosition(part = {}) {
 }
 
 export function createPartHasContent(part = {}) {
-  return Boolean(text(part.partNo) || text(part.qty) || text(part.repairOrder));
+  return Boolean(text(part?.partNo) || text(part?.qty) || text(part?.repairOrder));
 }
 
 export function filledCreatePartIndexes(parts = []) {
@@ -37,12 +37,13 @@ export function firstBlankCreatePartIndex(parts = []) {
   return parts.findIndex((part) => !createPartHasContent(part));
 }
 
-export function invalidCreatePartIndex(parts = []) {
+export function invalidCreatePartIndex(parts = [], { requiresExactStock = true } = {}) {
   return parts.findIndex((part) => {
     if (!createPartHasContent(part)) return false;
     const code = text(part.uomCode || DEFAULT_UOM_CODE).toLowerCase();
     const definition = getUnitDefinition(code);
     if (!definition || !normalizeQuantity(part.qty, code)) return true;
+    if (!requiresExactStock) return false;
     if (catalogPartRequiresSourcePosition(part) && !text(part.sourcePositionId)) return true;
     if (!createPartRequiresSerializedUnits(part)) return false;
     return serializedUnitIds(part).length !== Number(normalizeQuantity(part.qty, code));
@@ -82,6 +83,11 @@ export function serializedSelectionPatch(units = [], selectedIds = []) {
 export function serializedUnitRows(part = {}, selection = part) {
   const rawIds = Array.isArray(selection?.serializedUnitIds) ? selection.serializedUnitIds : [];
   const rawSerials = Array.isArray(selection?.serializedSerialNumbers) ? selection.serializedSerialNumbers : [];
+  const previousUnit = part.serializedUnitIds?.length === 1 ? part.serializedUnitIds[0] : "";
+  const previousSuffix = previousUnit ? `:${previousUnit}` : "";
+  const quoteLineBase = previousSuffix && part.quoteLineId?.endsWith(previousSuffix)
+    ? part.quoteLineId.slice(0, -previousSuffix.length)
+    : part.quoteLineId;
   const seen = new Set();
   return rawIds.flatMap((unitId, index) => {
     const id = text(unitId);
@@ -90,6 +96,7 @@ export function serializedUnitRows(part = {}, selection = part) {
     const serialNumber = text(rawSerials[index]);
     return [{
       ...part,
+      ...(quoteLineBase && rawIds.length > 1 ? { quoteLineId: `${quoteLineBase}:${id}` } : {}),
       ...(selection !== part && ["batch_cost", "internal_cost", "selling_price"].includes(selection.priceSelection) ? { priceSelection: selection.priceSelection, customUnitPrice: "" } : {}),
       qty: "1",
       serializationRequired: true,
@@ -113,6 +120,14 @@ export function independentSerializedPartRows(parts = []) {
     reusableBlankRows -= 1;
   }
   return expanded;
+}
+
+export function packedCreatePartRows(parts = []) {
+  return parts.flatMap((part, sourceIndex) => {
+    if (!createPartHasContent(part)) return [];
+    const serialRows = serializedUnitRows(part);
+    return (serialRows.length ? serialRows : [part]).map((row) => ({ part: row, sourceIndex }));
+  });
 }
 
 export function serializedUnitSlots(parts = [], partIndex = -1, maximumRows = 18) {

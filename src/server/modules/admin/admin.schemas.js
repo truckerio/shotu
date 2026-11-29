@@ -13,12 +13,14 @@ import {
 
 export const createLocationSchema = z.object({
   companyId: z.string().uuid().optional(),
+  customerBilling: z.boolean().optional(),
+  idempotencyKey: z.string().trim().min(8).max(200).optional(),
   name: z.string().trim().min(2).max(120),
   type: z.string().trim().min(2).max(50).default("yard"),
   address: z.string().trim().max(500).default(""),
 });
 
-export const updateLocationSchema = createLocationSchema.partial().extend({
+export const updateLocationSchema = createLocationSchema.omit({ customerBilling: true, idempotencyKey: true }).partial().extend({
   active: z.boolean().optional(),
 });
 

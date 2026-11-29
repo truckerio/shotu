@@ -20,6 +20,9 @@ export async function createInventoryPart(input, requestContext, dependencies = 
   });
   if (!location) throw inventoryNotFound();
   effectiveInventoryScope(requestContext, { companyId: location.company_id, locationId: location.id || parsed.locationId });
+  if (parsed.taxCategoryCode && !roleScope.adminCompanyIds.includes(location.company_id)) {
+    throw new InventoryError("Product tax categories require Admin access.", { code: "INVENTORY_PART_TAX_CATEGORY_FORBIDDEN", statusCode: 403 });
+  }
   const result = await (dependencies.createPart || createCompanyCatalogPart)({
     ...parsed, companyId: location.company_id, actorId: requestContext.actor.id,
   });
@@ -40,6 +43,8 @@ export async function updateInventoryPart(catalogPartId, input, requestContext, 
     catalogPartId, actorId: requestContext.actor.id, companyIds: companyScope.companyIds, ...parsed,
   });
   if (result.kind === "not_found") throw inventoryNotFound();
+  if (result.kind === "invalid_compatibility") throw new InventoryError("Choose a truck or trailer configuration from this company. If the part number is shared, enter its manufacturer first.", { code: "INVENTORY_PART_COMPATIBILITY_INVALID", statusCode: 422 });
+  if (result.kind === "compatibility_identity_changed") throw new InventoryError("Save the manufacturer or part number change before editing compatibility.", { code: "INVENTORY_PART_COMPATIBILITY_IDENTITY_CHANGED", statusCode: 422 });
   if (result.kind === "stale") throw new InventoryError("This part changed. Refresh it before saving.", { code: "INVENTORY_PART_STALE", statusCode: 409 });
   if (result.kind === "identity_conflict") throw new InventoryError("That part or reference number is already used by another part.", { code: "INVENTORY_PART_IDENTITY_CONFLICT", statusCode: 409 });
   if (result.kind === "provider_managed") throw new InventoryError("Odoo-managed part fields must be edited in Odoo.", { code: "INVENTORY_PART_FIELD_PROVIDER_MANAGED", statusCode: 422 });

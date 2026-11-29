@@ -9,6 +9,8 @@ function publicProduct(row) {
     name: product.name,
     code: product.code,
     uomCode: product.uomCode,
+    taxCategoryCode: row.tax_category_code || null,
+    version: Number(row.version || 1),
     ...(product.description ? { description: product.description } : {}),
     pinned: row.pinned === true,
     ...(row.source_external_id ? {
@@ -31,7 +33,7 @@ function providerPrice(amount, currency) {
 export async function listLocalLaborProducts({ companyId, locationId, q = "", limit = 50 }, execute = query) {
   const normalizedQuery = String(q || "").trim().toLowerCase();
   const result = await execute(
-    `select product.id, product.name, product.code, product.description, product.uom_code,
+    `select product.id, product.name, product.code, product.description, product.uom_code, product.tax_category_code, product.version,
             product.source_provider, product.source_external_id,
             source.internal_price odoo_internal_price, source.internal_currency odoo_internal_currency,
             source.selling_price odoo_selling_price, source.selling_currency odoo_selling_currency,
@@ -56,7 +58,7 @@ export async function listLocalLaborProducts({ companyId, locationId, q = "", li
 
 export async function findActiveLocalLaborProduct({ companyId, locationId, productId }, execute = query) {
   const result = await execute(
-    `select product.id, product.name, product.code, product.description, product.uom_code,
+    `select product.id, product.name, product.code, product.description, product.uom_code, product.tax_category_code, product.version,
             product.source_provider, product.source_external_id,
             source.internal_price odoo_internal_price, source.internal_currency odoo_internal_currency,
             source.selling_price odoo_selling_price, source.selling_currency odoo_selling_currency,
@@ -78,7 +80,7 @@ export async function findActiveLocalLaborProduct({ companyId, locationId, produ
   return publicProduct(result.rows[0]);
 }
 
-export async function createLocalLaborProduct({ companyId, name, code = "", description = "", uomCode = "hr", actorId }) {
+export async function createLocalLaborProduct({ companyId, name, code = "", description = "", uomCode = "hr", taxCategoryCode = null, actorId }) {
   const client = await getPool().connect();
   try {
     await client.query("begin");
@@ -99,10 +101,10 @@ export async function createLocalLaborProduct({ companyId, name, code = "", desc
     }
     const inserted = await client.query(
       `insert into local_labor_products (
-         company_id, name, normalized_name, code, normalized_code, description, uom_code, created_by_user_id
-       ) values ($1, $2, $3, $4, $5, $6, $7, $8)
-       returning id, name, code, description, uom_code, false as pinned`,
-      [companyId, name, normalizedName, code, normalizedCode, normalizedDescription, uomCode, actorId],
+         company_id, name, normalized_name, code, normalized_code, description, uom_code, tax_category_code, created_by_user_id
+       ) values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+       returning id, name, code, description, uom_code, tax_category_code, version, false as pinned`,
+      [companyId, name, normalizedName, code, normalizedCode, normalizedDescription, uomCode, taxCategoryCode, actorId],
     );
     await client.query("commit");
     return { kind: "created", product: publicProduct(inserted.rows[0]) };
@@ -220,7 +222,7 @@ export async function importOdooLaborProducts({ companyId, externalIds, actorId 
 export async function setLocalLaborProductPinned({ companyId, locationId, productId, pinned, actorId }, execute = query) {
   const result = await execute(
     `with selected as (
-       select product.company_id, product.id, product.name, product.code, product.description, product.uom_code,
+       select product.company_id, product.id, product.name, product.code, product.description, product.uom_code, product.tax_category_code, product.version,
               product.source_provider, product.source_external_id
        from local_labor_products product
        join locations location
@@ -234,7 +236,7 @@ export async function setLocalLaborProductPinned({ companyId, locationId, produc
        set pinned = excluded.pinned, updated_by_user_id = excluded.updated_by_user_id, updated_at = now()
        returning labor_product_id, pinned
      )
-     select selected.id, selected.name, selected.code, selected.description, selected.uom_code,
+     select selected.id, selected.name, selected.code, selected.description, selected.uom_code, selected.tax_category_code, selected.version,
             selected.source_provider, selected.source_external_id,
             source.internal_price odoo_internal_price, source.internal_currency odoo_internal_currency,
             source.selling_price odoo_selling_price, source.selling_currency odoo_selling_currency,
@@ -245,4 +247,38 @@ export async function setLocalLaborProductPinned({ companyId, locationId, produc
     [companyId, locationId, productId, pinned, actorId],
   );
   return publicProduct(result.rows[0]);
+}
+
+export async function setLocalLaborProductTaxCategory({ companyId, locationId, productId, expectedVersion, taxCategoryCode, actorId }, execute = query) {
+  const result = await execute(
+    `with previous as (
+       select product.company_id,product.id,product.version,product.tax_category_code
+         from local_labor_products product
+         join locations location on location.company_id=product.company_id and location.id=$2 and location.active=true
+        where product.company_id=$1 and product.id=$3 and product.active=true and product.version=$4
+        for update of product
+     ), updated as (
+       update local_labor_products product
+        set tax_category_code=$5,version=product.version+1,updated_at=now()
+       from previous
+      where product.company_id=previous.company_id and product.id=previous.id
+      returning product.id,product.name,product.code,product.description,product.uom_code,
+        product.tax_category_code,product.version,false as pinned
+     ), audited as (
+       insert into local_labor_product_tax_events(company_id,labor_product_id,actor_id,version_before,version_after,tax_category_code_before,tax_category_code_after)
+       select previous.company_id,previous.id,$6,previous.version,updated.version,previous.tax_category_code,updated.tax_category_code
+         from previous join updated on updated.id=previous.id
+       returning labor_product_id
+     )
+     select updated.* from updated join audited on audited.labor_product_id=updated.id`,
+    [companyId, locationId, productId, expectedVersion, taxCategoryCode, actorId],
+  );
+  if (result.rows[0]) return { kind: "updated", product: publicProduct(result.rows[0]) };
+  const current = await execute(
+    `select product.version from local_labor_products product
+       join locations location on location.company_id=product.company_id and location.id=$2 and location.active=true
+      where product.company_id=$1 and product.id=$3 and product.active=true`,
+    [companyId, locationId, productId],
+  );
+  return current.rows[0] ? { kind: "stale" } : { kind: "not_found" };
 }

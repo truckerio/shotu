@@ -30,14 +30,14 @@ export async function previewDraftEstimate({ companyId, locationId, draftId, exp
   return customerDocumentProjection(result.projection);
 }
 
-export async function issueDraftEstimate({ companyId, locationId, draftId, expectedVersion, projection, adjustments, recipient, idempotencyKey }) {
+export async function issueDraftEstimate({ companyId, locationId, draftId, expectedVersion, projection, adjustments, recipient, idempotencyKey, predecessor = null }) {
   return api("/api/customer-documents/revisions", {
     method: "POST",
     body: JSON.stringify({
       companyId,
       locationId,
-      documentId: null,
-      predecessorRevisionId: null,
+      documentId: predecessor?.documentId || null,
+      predecessorRevisionId: predecessor?.id || null,
       draftId,
       workorderId: null,
       documentType: "estimate",
@@ -155,10 +155,13 @@ export async function readCurrentDraftEstimate({ companyId, locationId, draftId 
   return { revision, projection: customerDocumentProjection({ ...snapshot, response: revision.response || snapshot.response, eligibility: revision.eligibility || snapshot.eligibility }) };
 }
 
-export async function activateAcceptedEstimate({ companyId, locationId, revisionId, expectedDraftVersion }) {
+export async function activateAcceptedEstimate({
+  companyId, locationId, revisionId, expectedDraftVersion,
+  idempotencyKey = customerDocumentCommandKey("estimate-activate"),
+}) {
   return api(`/api/customer-documents/revisions/${encodeURIComponent(revisionId)}/activate`, {
     method: "POST",
-    body: JSON.stringify({ companyId, locationId, expectedDraftVersion, idempotencyKey: customerDocumentCommandKey("estimate-activate") }),
+    body: JSON.stringify({ companyId, locationId, expectedDraftVersion, idempotencyKey }),
   });
 }
 

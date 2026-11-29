@@ -43,6 +43,13 @@ test("labor reuses the shared dropdown trigger and chevron", () => {
   assert.doesNotMatch(source, /labor-product-chevron|⌄/);
 });
 
+test("an authorized admin can classify an existing labor product without a new labor flow", () => {
+  assert.match(source, /permissions\.canEditTax \? <button[^>]*Set tax category for/);
+  assert.match(source, /method: "PATCH",\s*body: JSON\.stringify\(\{ locationId, expectedVersion: item\.version, taxCategoryCode:/);
+  assert.match(source, /Set labor tax category/);
+  assert.match(source, /Save category/);
+});
+
 
 test("Create and detail labor rows use the shared bin action and preserve edit gates", async () => {
   const create = await readFile(new URL("../../features/workorder-modules/parts/CreatePartsModule.jsx", import.meta.url), "utf8");

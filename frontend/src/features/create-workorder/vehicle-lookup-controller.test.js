@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 
 import { vehicleLookupRequestIsCurrent } from "./useVehicleLookupController.js";
+import { vehicleSupportsLiveLocationRefresh } from "./vehicle-lookup-model.js";
 
 const source = readFileSync(
   new URL("./useVehicleLookupController.js", import.meta.url),
@@ -75,4 +76,19 @@ test("a Samsara owner change clears stale canonical customer identity before rel
 test("active workorder units stay visible with their blocking message", () => {
   assert.match(source, /if \(!vehicleCanBeSelected\(vehicle, activeWorkorderId\)\)/);
   assert.match(source, /activeWorkorderUnavailableMessage\(exactMatch\)/);
+});
+
+test("manual vehicles retain their saved location without requesting Samsara refreshes", () => {
+  assert.equal(vehicleSupportsLiveLocationRefresh({
+    id: "manual-asset",
+    provider: "manual",
+    provider_vehicle_id: null,
+    lastLocation: { latitude: 34.02, longitude: -117.69 },
+  }), false);
+  assert.equal(vehicleSupportsLiveLocationRefresh({
+    id: "samsara-asset",
+    provider: "samsara",
+    provider_vehicle_id: "vehicle-42",
+  }), true);
+  assert.match(source, /if \(!vehicleSupportsLiveLocationRefresh\(vehicle\)\) return null;/);
 });

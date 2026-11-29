@@ -42,10 +42,13 @@ function publicCatalogPart(row) {
     uomCode: row.uom_code || DEFAULT_UOM_CODE,
     decimalScale: Number.isInteger(Number(row.decimal_scale)) ? Number(row.decimal_scale) : 0,
     trackingMode: row.tracking_mode || null,
+    taxCategoryCode: row.tax_category_code || null,
     repairOrder: row.repair_template,
     aliases: Array.isArray(row.aliases) ? row.aliases : [],
     referenceNumbers: Array.isArray(row.reference_numbers) ? row.reference_numbers : [],
     version: Number(row.version || 1),
+    ...(row.confirmed_fit === true ? { confirmedFit: true } : {}),
+    ...(row.previously_used === true ? { previouslyUsed: true } : {}),
     matchType: row.match_type,
     matchRank: row.match_rank === undefined ? undefined : Number(row.match_rank),
     barcode: row.catalog_barcode ?? row.barcode ?? "",
@@ -55,8 +58,8 @@ function publicCatalogPart(row) {
     lastSeenAt: row.last_seen_at || null,
     providerManaged: row.provider_managed === true || Boolean(row.odoo_external_id),
     editableFields: row.provider_managed === true || row.odoo_external_id
-      ? ["description", "manufacturer", "uomCode", "trackingMode", "referenceNumbers"]
-      : ["description", "partNumber", "manufacturer", "category", "barcode", "uomCode", "trackingMode", "referenceNumbers"],
+      ? ["description", "manufacturer", "uomCode", "trackingMode", "taxCategoryCode", "referenceNumbers"]
+      : ["description", "partNumber", "manufacturer", "category", "barcode", "uomCode", "trackingMode", "taxCategoryCode", "referenceNumbers"],
     inventory: publicInventory(row),
   };
 }
@@ -93,6 +96,20 @@ export async function searchCompanyCatalogParts(companyId, input, options = {}) 
       ), candidates as (
         select
           pc.*,
+          exists (
+            select 1 from fleet_part_configurations vehicle
+            join active_part_vehicle_compatibility fit on fit.company_id=vehicle.company_id
+              and fit.configuration_key=vehicle.configuration_key
+            where vehicle.company_id=pc.company_id and vehicle.asset_id=$12::uuid
+              and fit.catalog_part_id=pc.id
+          ) as confirmed_fit,
+          exists (
+            select 1 from fleet_part_configurations vehicle
+            join active_workorder_part_fitment used on used.company_id=vehicle.company_id
+              and used.configuration_key=vehicle.configuration_key
+            where vehicle.company_id=pc.company_id and vehicle.asset_id=$12::uuid
+              and used.catalog_part_id=pc.id
+          ) as previously_used,
           uom.decimal_scale,
           case
             when $2 <> '' and pc.normalized_part_number = $2 then 0
@@ -153,14 +170,17 @@ export async function searchCompanyCatalogParts(companyId, input, options = {}) 
         where pc.company_id = $1
           and (uom.category <> 'time' or ($11::text='workorder_assignment' and pc.tracking_mode='no_stock'))
           and (pc.tracking_mode is distinct from 'no_stock' or $11::text='workorder_assignment')
-          and not exists (
-            select 1 from odoo_product_mappings service_mapping
-            join odoo_service_products service_product
-              on service_product.company_id = service_mapping.company_id
-             and service_product.external_id = service_mapping.external_id
-            where service_mapping.company_id = pc.company_id
-              and service_mapping.catalog_part_id = pc.id
-              and service_product.product_type = 'service'
+          and (
+            ($11::text = 'workorder_assignment' and uom.category = 'time' and pc.tracking_mode is not distinct from 'no_stock')
+            or not exists (
+              select 1 from odoo_product_mappings service_mapping
+              join odoo_service_products service_product
+                on service_product.company_id = service_mapping.company_id
+               and service_product.external_id = service_mapping.external_id
+              where service_mapping.company_id = pc.company_id
+                and service_mapping.catalog_part_id = pc.id
+                and service_product.product_type = 'service'
+            )
           )
           and (
             ($2 <> '' and pc.normalized_part_number like $7 escape '\\')
@@ -315,6 +335,8 @@ export async function searchCompanyCatalogParts(companyId, input, options = {}) 
         )
       order by
         candidates.match_rank,
+        candidates.confirmed_fit desc,
+        candidates.previously_used desc,
         (coalesce(inventory.quantity_available, 0) > 0) desc,
         coalesce(provider.active, false) desc,
         coalesce(provider.last_seen_at, candidates.updated_at) desc,
@@ -333,6 +355,7 @@ export async function searchCompanyCatalogParts(companyId, input, options = {}) 
       limit,
       allowBroadTextMatch,
       purpose,
+      values.compatibilityAssetId || null,
     ],
   );
 
@@ -387,13 +410,12 @@ export async function findCompanyCatalogPart(companyId, input) {
             where lower(alias) = lower($3)
           ) then 2
           else 3
-        end,
-        pc.updated_at desc
-      limit 1
+        end
+      fetch first 1 row with ties
     `,
     [companyId, normalized, text],
   );
-  return result.rows[0] ? publicCatalogPart(result.rows[0]) : null;
+  return result.rows.length === 1 ? publicCatalogPart(result.rows[0]) : null;
 }
 
 export const partsCatalogInternals = Object.freeze({ publicCatalogPart });

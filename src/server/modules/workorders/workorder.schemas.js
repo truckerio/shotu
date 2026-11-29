@@ -47,7 +47,15 @@ export const workorderFormDataSchema = z.object({
   customerCompanyName: customerCompanyNameSchema.optional(),
   companyName: customerCompanyNameSchema.optional(),
   laborProduct: laborProductSchema.nullable().optional(),
+  laborTaxKind: z.enum(["ordinary_repair", "fabrication", "other_unknown"]).nullable().optional(),
+  partsTaxKind: z.enum(["replacement_parts", "needs_review"]).nullable().optional(),
+  repairTaxConfirmed: z.boolean().optional(),
   workPerformed: z.string().trim().max(5000, "Repair order must be 5000 characters or less.").optional(),
+  servicePresetApplication: z.object({
+    applicationId:z.string().uuid(),versionId:z.string().uuid(),label:z.string().max(200),instructions:z.string().max(2000),
+    labor:z.object({productId:z.string().uuid(),quantity:z.union([z.number(),z.string()])}).nullable(),
+  }).strict().nullable().optional(),
+  customerQuote: z.never().optional(),
   customerDocumentAdjustmentBaseRevisionId: z.union([z.string().uuid(), z.literal("")]).optional(),
 }).catchall(z.unknown()).superRefine((formData, context) => {
   const quantity = String(formData.laborHours ?? "").trim();
@@ -61,6 +69,8 @@ export const workorderFormDataSchema = z.object({
     context.addIssue({ code: "custom", path: ["parts"], message: "Parts must be a list." });
     return;
   }
+  const quoteIds=formData.parts.map(p=>p?.quoteLineId).filter(Boolean);
+  if(new Set(quoteIds).size!==quoteIds.length) context.addIssue({code:"custom",path:["parts"],message:"Each quotation line must have a unique identity."});
   if (formData.parts.length > 18) {
     context.addIssue({ code: "custom", path: ["parts"], message: "A workorder can contain at most 18 part rows." });
   }
@@ -69,6 +79,7 @@ export const workorderFormDataSchema = z.object({
       context.addIssue({ code: "custom", path: ["parts", index], message: "Part row is invalid." });
       return;
     }
+    if(part.quoteLineId !== undefined && (typeof part.quoteLineId !== "string" || !part.quoteLineId.trim() || part.quoteLineId.length>200)) context.addIssue({code:"custom",path:["parts",index,"quoteLineId"],message:"Invalid quotation line identity."});
     const hasContent = Boolean(part.partNo || part.qty || part.repairOrder || part.requestId);
     if (!hasContent) return;
     const code = String(part.uomCode || DEFAULT_UOM_CODE).trim().toLowerCase();
@@ -90,6 +101,7 @@ const customUnitPriceSchema = z.string().trim()
   .regex(/^(?:0|[1-9]\d{0,9})(?:\.\d{1,4})?$/, "Enter a valid custom unit price with up to four decimals.");
 
 export const createWorkorderPricingSchema = z.object({
+  mode: z.enum(["inventory", "quotation"]).optional(),
   parts: z.array(z.object({
     partIndex: z.number().int().min(0).max(17),
     selection: z.enum(["batch_cost", "internal_cost", "selling_price"]),
@@ -130,7 +142,7 @@ export const createWorkorderSchema = z.object({
   const parts = Array.isArray(input.formData?.parts) ? input.formData.parts : [];
   for (const selection of input.pricing?.parts || []) {
     const part = parts[selection.partIndex];
-    if (!part?.catalogPartId || part.purchaseRequested === true) {
+    if (!part?.catalogPartId || (part.purchaseRequested === true && input.pricing?.mode !== "quotation")) {
       context.addIssue({ code: "custom", path: ["pricing", "parts"], message: "Prices require an inventory part row." });
     }
   }
@@ -162,7 +174,7 @@ export const createWorkorderSchema = z.object({
     if (positionSelection && positionSelection.catalogPartId !== part.catalogPartId) {
       context.addIssue({ code: "custom", path: ["inventoryPositionSelections", partIndex], message: "Pickup location must match this inventory part." });
     }
-    if (requiresPosition && !positionSelection) {
+    if (requiresPosition && !positionSelection && input.pricing?.mode !== "quotation") {
       context.addIssue({ code: "custom", path: ["inventoryPositionSelections", partIndex], message: "Choose where this part will be picked up." });
     }
     if (!requiresPosition && positionSelection) {

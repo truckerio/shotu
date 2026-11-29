@@ -3,13 +3,12 @@ import { useEffect, useRef, useState } from "react";
 import { QuantityUnitInput } from "../../../components/forms/index.js";
 import { formatQuantityUnit } from "../../../components/forms/quantity-unit-model.js";
 import { textEntryProps } from "../../../components/forms/text-entry-policy.js";
-import { repairOrderAfterCatalogSelection } from "../../../components/workorders/part-requests/catalog-parts-model.js";
+import { quantityAfterCatalogSelection, repairOrderAfterCatalogSelection } from "../../../components/workorders/part-requests/catalog-parts-model.js";
 import { PartCatalogCombobox } from "../../../components/workorders/part-requests/PartCatalogCombobox.jsx";
 import { PartRepairOrderField } from "../../../components/workorders/part-requests/PartRepairOrderField.jsx";
 import { LaborProductSelector } from "../../../components/workorders/LaborProductSelector.jsx";
 import { WorkorderPricingFooter } from "../../../components/workorders/WorkorderPricingFooter.jsx";
 import {
-  defaultUsedPartQuantity,
   usedPartQuantityAfterPartNumberChange,
 } from "../../../components/workorders/used-parts-model.js";
 import { ProgressiveWorkorderSection } from "../../../components/workorders/WorkorderObjectPage.jsx";
@@ -23,8 +22,10 @@ import { WorkorderPartsEntryTable } from "../../../components/workorders/Workord
 import { Button } from "../../../components/ui/Button.jsx";
 import { IconButton } from "../../../components/ui/IconButton.jsx";
 import { useMediaQuery } from "../../../hooks/useMediaQuery.js";
+import { DEFAULT_UOM_CODE } from "../../../../../shared/units-of-measure.js";
 import { laborProductLabel } from "../../../../../shared/labor-product.js";
 import { interfaceText } from "../../../i18n/index.js";
+import { createPartPreviewsBySourceIndex } from "../../create-workorder/create-workorder-pricing.js";
 import {
   catalogPartRequiresSerializedUnits,
   catalogPartRequiresSourcePosition,
@@ -62,12 +63,14 @@ function partHasExactInventorySource(part) {
   return false;
 }
 
-function catalogPartSelection(part, catalogPart) {
+function catalogPartSelection(part, catalogPart, quotation) {
   const serializationRequired = catalogPartRequiresSerializedUnits(catalogPart);
   return {
     catalogPartId: catalogPart.id,
+    servicePresetSource: null,
+    quoteLineId: part.catalogPartId === catalogPart.id && part.quoteLineId ? part.quoteLineId : crypto.randomUUID(),
     partNo: catalogPart.partNumber,
-    qty: serializationRequired ? "" : defaultUsedPartQuantity(part.qty),
+    qty: serializationRequired && !quotation ? "" : quantityAfterCatalogSelection(part.qty, part.uomCode, catalogPart.uomCode),
     uomCode: catalogPart.uomCode || part.uomCode,
     repairOrder: repairOrderAfterCatalogSelection(part.repairOrder, catalogPart, part.catalogPartId),
     serializationRequired,
@@ -105,7 +108,9 @@ function SerializedSelectionDropdown({ canViewPrices, loadPricingPreview, active
 }
 
 function LegacyCreatePartsEditor({
+  assetId,
   historyEnabled = false,
+  quotation,
   errors,
   laborHours,
   laborLabel,
@@ -127,11 +132,11 @@ function LegacyCreatePartsEditor({
   onReplaceSerializedUnits,
   parts = [],
   pricing,
+  partPreviews,
   serialPickerIndex,
   t,
 }) {
   const canViewPrices = pricing?.enabled === true;
-  const previewByPartIndex = new Map((pricing?.preview?.parts || []).map((entry) => [entry.partIndex, entry]));
   const laborUomCode = laborProduct?.uomCode === "ea" ? "ea" : "hr";
   return (
     <div className="create-known-parts-content workorder-parts-surface">
@@ -171,6 +176,7 @@ function LegacyCreatePartsEditor({
             placeholder={t("create.parts.repairWork")}
           />}
         laborPrice={canViewPrices ? <CreateLaborPriceCell
+            quotation={quotation}
             productId={laborProduct?.productId} locationId={locationId} laborLabel={laborLabel} onRatesSaved={pricing?.refresh}
             uomCode={laborUomCode}
             selection={laborPriceSelection}
@@ -186,12 +192,18 @@ function LegacyCreatePartsEditor({
             <strong>{index + 2}</strong>
             <div className="create-part-identity-field"><PartCatalogCombobox
               locationId={locationId}
-              purpose="workorder_assignment"
+              assetId={assetId}
+            purpose="workorder_assignment"
               value={part.partNo}
               onChange={(value) => onChange(index, {
                 catalogPartId: null,
+                servicePresetSource: null,
+                quoteLineId: null,
                 partNo: value,
-                qty: usedPartQuantityAfterPartNumberChange(part, value),
+                qty: part.catalogPartId
+                ? quantityAfterCatalogSelection(part.qty, part.uomCode, DEFAULT_UOM_CODE)
+                : usedPartQuantityAfterPartNumberChange(part, value),
+              uomCode: part.catalogPartId ? DEFAULT_UOM_CODE : part.uomCode,
                 serializationRequired: false,
                 serializedUnitIds: [],
                 serializedSerialNumbers: [],
@@ -202,12 +214,12 @@ function LegacyCreatePartsEditor({
                 customUnitPrice: "",
               })}
               onSelect={(catalogPart) => {
-                onChange(index, catalogPartSelection(part, catalogPart));
-                onOpenSerialPicker(index);
+                onChange(index, catalogPartSelection(part, catalogPart, quotation));
+                if (!quotation && catalogPart.trackingMode !== "no_stock") onOpenSerialPicker(index);
               }}
               onSelectedValueClose={() => onOpenSerialPicker(-1)}
-              onSelectedValueOpen={part.catalogPartId ? () => onOpenSerialPicker(index) : undefined}
-              selectedValueOpen={serialPickerIndex === index}
+              onSelectedValueOpen={part.catalogPartId && part.trackingMode !== "no_stock" ? () => onOpenSerialPicker(index) : undefined}
+              selectedValueOpen={part.trackingMode !== "no_stock" && serialPickerIndex === index}
               label=""
               inputAriaLabel={`${t("create.parts.partNumber")} ${index + 1}`}
               placeholder={t("create.parts.numberOrDescription")}
@@ -227,7 +239,7 @@ function LegacyCreatePartsEditor({
               onClose={() => onOpenSerialPicker(-1)}
               part={part}
             /></div>
-            <QuantityUnitInput id={`known-part-quantity-${index}`} quantity={part.qty} uomCode={part.uomCode} onQuantityChange={(value) => onChange(index, { qty: value, serializedUnitIds: [], serializedSerialNumbers: [], sourcePositionId: null, sourcePositionPath: "", priceSelection: "", customUnitPrice: "" })} onUomCodeChange={(value) => onChange(index, { uomCode: value, serializedUnitIds: [], serializedSerialNumbers: [], sourcePositionId: null, sourcePositionPath: "", priceSelection: "", customUnitPrice: "" })} quantityLabel={`${t("create.parts.quantity")} ${index + 1}`} unitLabel={`${t("create.parts.unit")} ${index + 1}`} locale={locale} quantityReadOnly={createPartRequiresSerializedUnits(part)} unitReadOnly={createPartRequiresSerializedUnits(part) || part.trackingMode === "no_stock"} compact />
+            <QuantityUnitInput id={`known-part-quantity-${index}`} quantity={part.qty} uomCode={part.uomCode} onQuantityChange={(value) => onChange(index, { qty: value, serializedUnitIds: [], serializedSerialNumbers: [], sourcePositionId: null, sourcePositionPath: "", priceSelection: "", customUnitPrice: "" })} quantityLabel={`${t("create.parts.quantity")} ${index + 1}`} unitLabel={`${t("create.parts.unit")} ${index + 1}`} locale={locale} quantityReadOnly={!quotation && createPartRequiresSerializedUnits(part)} unitReadOnly compact />
             <PartRepairOrderField
               historyEnabled={historyEnabled}
               locationId={locationId}
@@ -242,13 +254,14 @@ function LegacyCreatePartsEditor({
             {canViewPrices ? <CreatePartPriceCell
               catalogPartId={part.catalogPartId} partLabel={part.partNo} locationId={locationId} uomCode={part.uomCode} onRatesSaved={pricing?.refresh}
               customUnitPrice={part.customUnitPrice}
-              eligible={partHasExactInventorySource(part)}
+              eligible={quotation ? Boolean(part.catalogPartId) : partHasExactInventorySource(part)}
               trackingMode={part.trackingMode}
+              quotation={quotation}
               selection={part.priceSelection}
-              preview={previewByPartIndex.get(index)}
+              preview={partPreviews.get(index)}
               previewStatus={pricing?.status}
               onChange={(selection) => onChange(index, { priceSelection: selection, customUnitPrice: "" })}
-              onCustomUnitPriceChange={(customUnitPrice) => onChange(index, { customUnitPrice })}
+              onCustomUnitPriceChange={(customUnitPrice) => onChange(index, quotation ? { priceSelection: "selling_price", customUnitPrice } : { customUnitPrice })}
             /> : null}
             <IconButton className="create-part-remove-icon" icon={Trash01} tone="danger" onClick={() => onRemove(index)} disabled={parts.length <= 1} label={`${t("create.parts.remove")} ${t("create.parts.partNumber")} ${index + 1}`} title={t("create.parts.remove")} />
           </WorkorderPartsRow>
@@ -256,7 +269,7 @@ function LegacyCreatePartsEditor({
       </WorkorderPartsEntryTable>
       <WorkorderPartsActions className="create-parts-actions">
         <Button type="button" className="create-parts-compact-action" variant="secondary" icon={Plus} onClick={() => onAdd()} disabled={parts.length >= 18}>
-          {t("create.parts.add")}
+          {t("parts.addPart")}
         </Button>
       </WorkorderPartsActions>
     </div>
@@ -264,9 +277,11 @@ function LegacyCreatePartsEditor({
 }
 
 export function CreatePartsModule({
+  assetId,
   actorId,
   actorRole,
   customerEstimateProjection = null,
+  servicePresetControl = null,
   discountControl = null,
   historyEnabled = false,
   access,
@@ -281,6 +296,7 @@ export function CreatePartsModule({
   locale = "en",
   parts = [],
   pricing,
+  quotation = false,
   onAdd,
   onChange,
   onLaborHoursChange,
@@ -302,7 +318,7 @@ export function CreatePartsModule({
   const [requestMessage,setRequestMessage]=useState('');
   const requestPartButton=['office','admin'].includes(actorRole)?<Button type="button" className="create-parts-compact-action" icon={Plus} disabled={!locationId} title={!locationId?'Choose a work order location first':undefined} onClick={()=>{
     const index=parts.findIndex(part=>String(part.partNo||'').trim()&&!part.catalogPartId);
-    if(index<0){setRequestMessage('Enter the missing part, quantity, and unit first.');startAddingPart();return;}
+    if(index<0){setRequestMessage('Enter the missing part and quantity first.');startAddingPart();return;}
     onChange(index,{purchaseRequested:true,sourcePositionId:null,sourcePositionPath:'',serializedUnitIds:[],serializedSerialNumbers:[],priceSelection:"",customUnitPrice:""});
     setRequestMessage(`${parts[index].partNo}: Part request will be created when this Workorder is saved.`);
   }}>Request part</Button>:null;
@@ -319,7 +335,7 @@ export function CreatePartsModule({
   const hasLabor = Boolean(String(laborHours || "").trim() || String(laborRepairOrder || "").trim());
   const canAddPart = parts.length < 18 || firstBlankIndex >= 0;
   const canViewPrices = pricing?.enabled === true;
-  const previewByPartIndex = new Map((pricing?.preview?.parts || []).map((entry) => [entry.partIndex, entry]));
+  const partPreviews = createPartPreviewsBySourceIndex(parts, pricing?.preview);
 
   useEffect(() => {
     if (previousLocationRef.current === locationId) return;
@@ -335,12 +351,12 @@ export function CreatePartsModule({
 
   useEffect(() => {
     if (!compactLayout || !errors?.parts) return;
-    const invalidIndex = invalidCreatePartIndex(parts);
+    const invalidIndex = invalidCreatePartIndex(parts, { requiresExactStock: !quotation });
     if (invalidIndex >= 0) {
       setLaborOpen(false);
       setEditingPartIndex(invalidIndex);
     }
-  }, [compactLayout, errors?.parts, parts]);
+  }, [compactLayout, errors?.parts, parts, quotation]);
 
   useEffect(() => {
     if (!compactLayout || editingPartIndex < 0 || editingPartIndex >= parts.length) return undefined;
@@ -373,7 +389,7 @@ export function CreatePartsModule({
   }
 
   function finishEditingPart(index) {
-    if (catalogPartRequiresSourcePosition(parts[index]) && !parts[index].sourcePositionId) {
+    if (!quotation && catalogPartRequiresSourcePosition(parts[index]) && !parts[index].sourcePositionId) {
       setSerialPickerIndex(index);
       return;
     }
@@ -385,6 +401,8 @@ export function CreatePartsModule({
     if (parts.length <= 1) {
       onChange(index, {
         catalogPartId: null,
+        servicePresetSource: null,
+        quoteLineId: null,
         partNo: "",
         qty: "",
         repairOrder: "",
@@ -479,12 +497,18 @@ export function CreatePartsModule({
         <div className="create-part-editor-fields">
           <div className="create-part-identity-field"><PartCatalogCombobox
             locationId={locationId}
+            assetId={assetId}
             purpose="workorder_assignment"
             value={part.partNo}
             onChange={(value) => onChange(index, {
               catalogPartId: null,
+              servicePresetSource: null,
+              quoteLineId: null,
               partNo: value,
-              qty: usedPartQuantityAfterPartNumberChange(part, value),
+              qty: part.catalogPartId
+                ? quantityAfterCatalogSelection(part.qty, part.uomCode, DEFAULT_UOM_CODE)
+                : usedPartQuantityAfterPartNumberChange(part, value),
+              uomCode: part.catalogPartId ? DEFAULT_UOM_CODE : part.uomCode,
               serializationRequired: false,
               serializedUnitIds: [],
               serializedSerialNumbers: [],
@@ -495,12 +519,12 @@ export function CreatePartsModule({
               customUnitPrice: "",
             })}
             onSelect={(catalogPart) => {
-              onChange(index, catalogPartSelection(part, catalogPart));
-              setSerialPickerIndex(index);
+              onChange(index, catalogPartSelection(part, catalogPart, quotation));
+              if (!quotation && catalogPart.trackingMode !== "no_stock") setSerialPickerIndex(index);
             }}
             onSelectedValueClose={() => setSerialPickerIndex(-1)}
-            onSelectedValueOpen={part.catalogPartId ? () => setSerialPickerIndex(index) : undefined}
-            selectedValueOpen={serialPickerIndex === index}
+            onSelectedValueOpen={part.catalogPartId && part.trackingMode !== "no_stock" ? () => setSerialPickerIndex(index) : undefined}
+            selectedValueOpen={part.trackingMode !== "no_stock" && serialPickerIndex === index}
             label={t("create.parts.numberOrDescription")}
             inputAriaLabel={`${t("create.parts.partNumber")} ${ordinal}`}
             placeholder={t("create.parts.numberOrDescription")}
@@ -525,12 +549,11 @@ export function CreatePartsModule({
             quantity={part.qty}
             uomCode={part.uomCode}
             onQuantityChange={(value) => onChange(index, { qty: value, serializedUnitIds: [], serializedSerialNumbers: [], sourcePositionId: null, sourcePositionPath: "", priceSelection: "", customUnitPrice: "" })}
-            onUomCodeChange={(value) => onChange(index, { uomCode: value, serializedUnitIds: [], serializedSerialNumbers: [], sourcePositionId: null, sourcePositionPath: "", priceSelection: "", customUnitPrice: "" })}
             quantityLabel={t("create.parts.quantity")}
             unitLabel={t("create.parts.unit")}
             locale={locale}
-            quantityReadOnly={createPartRequiresSerializedUnits(part)}
-            unitReadOnly={createPartRequiresSerializedUnits(part) || part.trackingMode === "no_stock"}
+            quantityReadOnly={!quotation && createPartRequiresSerializedUnits(part)}
+            unitReadOnly
           />
           <div className="create-part-repair-field">
             <span>{t("create.parts.repairOrder")}</span>
@@ -555,13 +578,14 @@ export function CreatePartsModule({
           {canViewPrices ? <CreatePartPriceCell
               catalogPartId={part.catalogPartId} partLabel={part.partNo} locationId={locationId} uomCode={part.uomCode} onRatesSaved={pricing?.refresh}
             customUnitPrice={part.customUnitPrice}
-            eligible={partHasExactInventorySource(part)}
+            eligible={quotation ? Boolean(part.catalogPartId) : partHasExactInventorySource(part)}
             trackingMode={part.trackingMode}
+            quotation={quotation}
             selection={part.priceSelection}
-            preview={previewByPartIndex.get(index)}
+            preview={partPreviews.get(index)}
             previewStatus={pricing?.status}
             onChange={(selection) => onChange(index, { priceSelection: selection, customUnitPrice: "" })}
-            onCustomUnitPriceChange={(customUnitPrice) => onChange(index, { customUnitPrice })}
+            onCustomUnitPriceChange={(customUnitPrice) => onChange(index, quotation ? { priceSelection: "selling_price", customUnitPrice } : { customUnitPrice })}
           /> : null}
         </div>
         <footer className="create-part-editor-actions">
@@ -599,6 +623,7 @@ export function CreatePartsModule({
 
   return (
     <ProgressiveWorkorderSection id="parts" className="create-parts-card" title={t("create.parts.title")} headerAction={partsHeaderActions} activeSection={activeSection} onSelect={() => {}} displayMode="panel" keepMounted>
+      {servicePresetControl}
       {compactLayout ? (
         <div className="create-known-parts-content create-parts-compact" id="create-known-parts-editor" ref={rootRef} tabIndex={-1}>
           {errors?.parts ? <p className="operational-form-field-error" role="alert">{errors.parts}</p> : null}
@@ -640,6 +665,7 @@ export function CreatePartsModule({
                     />
                   </label>
                   {canViewPrices ? <CreateLaborPriceCell
+                    quotation={quotation}
             productId={laborProduct?.productId} locationId={locationId} laborLabel={laborLabel} onRatesSaved={pricing?.refresh}
                     uomCode={laborUomCode}
                     selection={laborPriceSelection}
@@ -699,7 +725,9 @@ export function CreatePartsModule({
         </div>
       ) : (
         <LegacyCreatePartsEditor
+          assetId={assetId}
           historyEnabled={historyEnabled}
+          quotation={quotation}
           errors={errors}
           laborHours={laborHours}
           laborLabel={laborLabel}
@@ -721,6 +749,7 @@ export function CreatePartsModule({
           onReplaceSerializedUnits={onReplaceSerializedUnits}
           parts={parts}
           pricing={pricing}
+          partPreviews={partPreviews}
           serialPickerIndex={serialPickerIndex}
           t={t}
         />

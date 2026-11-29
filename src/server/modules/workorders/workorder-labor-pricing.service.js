@@ -151,7 +151,7 @@ export function workorderPricingSummary({
     const total = price && sameHours(quantityRecorded, row.quantity)
       ? amount(price.totalPrice)
       : null;
-    if (total === null || !price.currency || !["batch_cost", "internal_cost", "selling_price"].includes(price.selection)) {
+    if (total === null || !price.currency || !["batch_cost", "internal_cost", "selling_price", "customer_override"].includes(price.selection)) {
       missingCount += 1;
       continue;
     }

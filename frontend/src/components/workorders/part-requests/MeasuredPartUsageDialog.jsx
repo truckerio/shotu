@@ -13,6 +13,8 @@ import { repairOrderAfterCatalogSelection } from "./catalog-parts-model.js";
 import "./measured-part-usage.css";
 import { workorderPartErrorMessage } from "../mechanic-part-request-model.js";
 import { WorkorderPartPriceCell } from "../WorkorderPartPriceCell.jsx";
+import { WorkorderEstimatePriceCell } from "../WorkorderEstimatePriceCell.jsx";
+import { quotedPartRate } from "../quoted-workorder-prices.js";
 import { Dropdown } from "../../forms/Dropdown.jsx";
 import { formatPriceAmount, knownPriceOption, missingPriceLabel, PART_PRICE_SOURCES } from "./workorder-serialized-part-selection.js";
 import { canInstallQuantityUsage } from "./aggregate-install-model.js";
@@ -231,7 +233,7 @@ export function MeasuredPartUsageDialog({
   </ModalOverlay>;
 }
 
-export function AggregatePartUsageRows({ actorId, workorderId, usages, role, editable, showPrice = false, compact = false, locale = "en", onChanged, startOrdinal = 1 }) {
+export function AggregatePartUsageRows({ actorId, workorderId, usages, role, editable, showPrice = false, quote = null, compact = false, locale = "en", onChanged, startOrdinal = 1 }) {
   const t = (key) => interfaceText(locale, key);
   const [editing, setEditing] = useState(null);
   const [reason, setReason] = useState("");
@@ -286,6 +288,7 @@ export function AggregatePartUsageRows({ actorId, workorderId, usages, role, edi
       const correctable = canOfficeCorrect && usage.status === "consumed";
       const status = statusText(usage.status, t);
       const pickupPath = usage.sourcePositionPath || (usage.status === "reserved" ? "Pickup not assigned" : "");
+      const estimateRate = showPrice ? quotedPartRate(quote, usage) : null;
       return <WorkorderPartsRow key={usage.id} className="used-part-aggregate-row" aria-label={`${usage.partNumber}, ${formatQuantityUnit(usage.effectiveQuantity, usage.uomCode)}, ${status}`}>
         <strong>{startOrdinal + index}</strong>
         <div className="used-part-field used-part-aggregate-identity"><span className="used-part-cell-label">{t("parts.part")}</span><span className="used-part-name-field">{usage.partNumber}</span><small>{t("parts.evidenceRecorded")} · {usage.evidenceId}</small>{usage.status !== "reserved" ? <small className="used-part-row-status">{status}</small> : null}</div>
@@ -294,7 +297,9 @@ export function AggregatePartUsageRows({ actorId, workorderId, usages, role, edi
           ? <Button type="button" className="used-part-install" onClick={() => install(usage)} disabled={busy}>{t("parts.markInstalled")}</Button>
           : usage.repairOrder || <span aria-hidden="true">—</span>}</div>
         {!compact ? (pickupPath ? <div className="used-part-field used-part-aggregate-pickup"><span className="used-part-cell-label">Pickup</span><strong>{pickupPath}</strong></div> : <span className="used-part-pickup-empty" aria-hidden="true"></span>) : null}
-        {showPrice ? <WorkorderPartPriceCell compact={compact} workorderId={workorderId} usageKind="aggregate" usageId={usage.id} price={usage.price} quantity={usage.effectiveQuantity} costAllocations={usage.costAllocations} onChanged={onChanged} disabled={!editable} /> : null}
+        {estimateRate ? <WorkorderEstimatePriceCell rate={estimateRate} compact={compact}
+          costAllocations={usage.costAllocations?.length ? usage.costAllocations : usage.price?.allocations} />
+          : showPrice ? <WorkorderPartPriceCell compact={compact} workorderId={workorderId} usageKind="aggregate" usageId={usage.id} price={usage.price} quantity={usage.effectiveQuantity} costAllocations={usage.costAllocations} onChanged={onChanged} disabled={!editable} /> : null}
         <div className="aggregate-part-actions">
           <PartRowActions label={`More actions for ${usage.partNumber}`} disabled={busy} actions={[
             releasable && { id: "release", label: t("parts.releaseMeasured"), onAction: () => openLifecycle(usage, "release") },

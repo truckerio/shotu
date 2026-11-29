@@ -1,4 +1,4 @@
-import { independentSerializedPartRows } from "../workorder-modules/parts/create-parts-model.js";
+import { independentSerializedPartRows, packedCreatePartRows } from "../workorder-modules/parts/create-parts-model.js";
 
 const PART_SELECTIONS = new Set(["batch_cost", "internal_cost", "selling_price"]);
 const LABOR_SELECTIONS = new Set(["internal_cost", "selling_price"]);
@@ -29,6 +29,7 @@ export function createPricingPreferences(payload) {
   const laborSelection = payload?.pricing?.labor?.selection;
   const laborCustomUnitPrice = customUnitPrice(payload?.pricing?.labor?.customUnitPrice);
   return {
+    ...(payload?.pricing?.mode === "quotation" ? { mode: "quotation" } : {}),
     parts,
     ...(LABOR_SELECTIONS.has(laborSelection) ? {
       labor: {
@@ -48,6 +49,7 @@ export function createPricingPreviewRequest(payload) {
 
 export function createPricingRequirements(payload) {
   const partIndexes = [...new Set([
+    ...(payload?.pricing?.mode === "quotation" ? (payload?.formData?.parts || []).flatMap((part, index) => part.catalogPartId ? [index] : []) : []),
     ...(payload?.inventoryUnitSelections || []).map((entry) => entry?.partIndex),
     ...(payload?.inventoryPositionSelections || []).map((entry) => entry?.partIndex),
     ...(payload?.formData?.parts || []).flatMap((part, partIndex) => part?.catalogPartId && part.trackingMode === "no_stock" && part.purchaseRequested !== true ? [partIndex] : []),
@@ -83,12 +85,13 @@ export function createPricingRequestKey(payload) {
 export function createPricingSubmitPayload(payload, fingerprint) {
   if (hasInvalidCustomPrice(payload)) return null;
   const pricing = createPricingPreferences(payload);
-  if (!fingerprint || (!pricing.parts.length && !pricing.labor)) return null;
+  if (!fingerprint || (pricing.mode !== "quotation" && !pricing.parts.length && !pricing.labor)) return null;
   return { ...pricing, expectedFingerprint: fingerprint };
 }
 
 export function normalizeCreatePricingPreview(result) {
   return {
+    ...(result?.mode === "quotation" ? {mode:"quotation"} : {}),
     fingerprint: typeof result?.fingerprint === "string" ? result.fingerprint : "",
     parts: Array.isArray(result?.parts) ? result.parts : [],
     labor: result?.labor && typeof result.labor === "object" ? result.labor : null,
@@ -106,8 +109,13 @@ export function selectedPricingIsComplete(payload, preview) {
   if (!preview?.fingerprint) return false;
   const selectedByIndex = new Map(preferences.parts.map((entry) => [entry.partIndex, entry]));
   const byIndex = new Map(preview.parts.map((entry) => [entry.partIndex, entry]));
-  if (requirements.partIndexes.some((partIndex) => !selectedByIndex.has(partIndex)
-    || byIndex.get(partIndex)?.status !== "known")) return false;
+  if (requirements.partIndexes.some((partIndex) => {
+    const row = byIndex.get(partIndex);
+    if (row?.status !== "known") return true;
+    return preferences.mode === "quotation"
+      ? row.price?.selection !== "selling_price"
+      : !selectedByIndex.has(partIndex);
+  })) return false;
   return !requirements.labor || Boolean(preferences.labor) && preview.labor?.status === "known";
 }
 
@@ -124,7 +132,7 @@ export function createPartSelectionPreviewRequest(payload, part, patch) {
       ? [{ partIndex, catalogPartId: row.catalogPartId, unitIds: row.serializedUnitIds }] : []),
     inventoryPositionSelections: selected.flatMap((row, partIndex) => row.sourcePositionId
       ? [{ partIndex, catalogPartId: row.catalogPartId, positionId: row.sourcePositionId }] : []),
-    pricing: { parts: [] },
+    pricing: { ...(payload?.pricing?.mode === "quotation" ? { mode: "quotation" } : {}), parts: [] },
   };
 }
 
@@ -135,21 +143,43 @@ function priceScaled(value) {
 }
 function priceFixed(value) { return `${value / 10000n}.${(value % 10000n).toString().padStart(4, "0")}`; }
 
+function combinePartPrices(candidates, selection) {
+  const prices = candidates.map((option) => option?.price);
+  if (!candidates.length || candidates.some((option) => option?.status !== "known") || new Set(prices.map((price) => price?.currency)).size !== 1) {
+    return { status: "incomplete", price: null, reason: "Price unavailable or currencies differ across selected units." };
+  }
+  try {
+    const total = prices.reduce((sum, price) => sum + priceScaled(price.totalPrice), 0n);
+    const count = BigInt(prices.length);
+    return { status: "known", price: { selection, currency: prices[0].currency,
+      unitPrice: priceFixed((total + count / 2n) / count), totalPrice: priceFixed(total), quantity: String(prices.length) } };
+  } catch {
+    return { status: "incomplete", price: null, reason: "Exact prices unavailable." };
+  }
+}
+
 export function combinePartSelectionPreview(result) {
   const parts = Array.isArray(result?.parts) ? result.parts : [];
   if (parts.length === 1) return { ...parts[0], fingerprint: result.fingerprint };
-  const options = Object.fromEntries(["batch_cost", "internal_cost", "selling_price"].map((kind) => {
-    const candidates = parts.map((row) => row.options?.[kind]);
-    const prices = candidates.map((option) => option?.price);
-    if (!parts.length || candidates.some((option) => option?.status !== "known") || new Set(prices.map((price) => price?.currency)).size !== 1) {
-      return [kind, { status: "incomplete", price: null, reason: "Price unavailable or currencies differ across selected units." }];
-    }
-    try {
-      const total = prices.reduce((sum, price) => sum + priceScaled(price.totalPrice), 0n);
-      const count = BigInt(parts.length);
-      return [kind, { status: "known", price: { selection: kind, currency: prices[0].currency,
-        unitPrice: priceFixed((total + count / 2n) / count), totalPrice: priceFixed(total), quantity: String(parts.length) } }];
-    } catch { return [kind, { status: "incomplete", price: null, reason: "Exact prices unavailable." }]; }
+  const options = Object.fromEntries([...PART_SELECTIONS].map((kind) => [
+    kind, combinePartPrices(parts.map((row) => row.options?.[kind]), kind),
+  ]));
+  const selection = parts[0]?.price?.selection;
+  const selected = selection && parts.every((row) => row.price?.selection === selection)
+    ? combinePartPrices(parts, selection) : null;
+  return { fingerprint: result?.fingerprint || "", options, parts, ...selected };
+}
+
+export function createPartPreviewsBySourceIndex(parts, preview) {
+  const byPackedIndex = new Map((preview?.parts || []).map((entry) => [entry.partIndex, entry]));
+  const groupedBySourceIndex = new Map();
+  packedCreatePartRows(parts).forEach(({ sourceIndex }, partIndex) => {
+    if (!groupedBySourceIndex.has(sourceIndex)) groupedBySourceIndex.set(sourceIndex, []);
+    groupedBySourceIndex.get(sourceIndex).push(byPackedIndex.get(partIndex));
+  });
+  return new Map([...groupedBySourceIndex].flatMap(([sourceIndex, rows]) => {
+    if (rows.some((row) => !row)) return [];
+    if (rows.length === 1) return [[sourceIndex, rows[0]]];
+    return [[sourceIndex, combinePartSelectionPreview({ fingerprint: preview.fingerprint, parts: rows })]];
   }));
-  return { fingerprint: result?.fingerprint || "", options, parts };
 }

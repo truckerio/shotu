@@ -1,7 +1,11 @@
+import { reserveCreatedQuotationWorkorder } from './quotation-workorders.repo.js';
+import { withAutomaticTax } from "../../modules/location-tax/automatic-tax-binding.js";
+import { AuthError } from "../../auth/errors.js";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { getPool, query } from "../pool.js";
 import { canonicalFinancialHash } from "../../modules/customer-documents/customer-financial-calculator.js";
 import { commercialScopeHash } from "../../modules/customer-documents/customer-document-reconciliation.js";
+import { isInvoiceReadyWorkorderStatus } from "../../../../shared/customer-document-workorder-status.js";
 
 const HASH_PATTERN = /^[0-9a-f]{64}$/;
 const RESPONSE_TYPES = new Set(["accepted", "declined", "changes_requested"]);
@@ -93,7 +97,7 @@ function revisionRow(row) {
     };
     result.eligibility = {
       canRespond: row.document_type === "estimate" && current && status === "pending",
-      canActivate: row.document_type === "estimate" && current && status === "accepted",
+      canActivate: row.document_type === "estimate" && current && status === "accepted" && !row.workorder_id,
     };
   }
   return result;
@@ -229,13 +233,16 @@ export async function publishCustomerDocumentProfile(input, dependencies = {}) {
     if (!profile) throw domainError("CUSTOMER_DOCUMENT_PROFILE_NOT_FOUND");
 
     let currentVersion = 0;
+    const effectiveBefore = input.locationId ? await getCustomerDocumentProfileForScope({companyId:input.companyId,locationId:input.locationId},{query:client.query.bind(client)}) : null;
+    let currentTaxId = effectiveBefore?.taxProfileVersionId || null;
     if (profile.current_version_id) {
       const current = (await client.query(
-        `select version from customer_document_profile_versions
+        `select version,tax_profile_version_id from customer_document_profile_versions
           where company_id=$1 and profile_id=$2 and id=$3`,
         [input.companyId, profile.id, profile.current_version_id],
       )).rows[0];
       currentVersion = Number(current?.version || 0);
+      currentTaxId ||= current?.tax_profile_version_id || null;
     }
     if (currentVersion !== Number(input.expectedVersion)) {
       throw domainError("CUSTOMER_DOCUMENT_PROFILE_VERSION_CONFLICT", { currentVersion });
@@ -260,6 +267,10 @@ export async function publishCustomerDocumentProfile(input, dependencies = {}) {
       "update customer_document_profiles set current_version_id=$3 where company_id=$1 and id=$2",
       [input.companyId, profile.id, inserted.id],
     );
+    if (input.locationId && input.taxProfileVersionId !== currentTaxId) await client.query(`update location_tax_setups set tax_mode='manual',company_fallback_allowed=true,
+      provider=null,tax_profile_version_id=null,automatic_evidence=null,lookup_error=null,version=version+1,updated_at=now()
+      where company_id=$1 and location_id=$2 and tax_mode='automatic'`,
+      [input.companyId,input.locationId]);
     return { profileVersion: profileVersionRow({ ...inserted, location_id: profile.location_id }), replayed: false };
   });
 }
@@ -268,17 +279,45 @@ export async function getCustomerDocumentProfileForScope(input, dependencies = {
   const run = dependencies.query || query;
   const result = await run(
     `select version.*,profile.location_id,tax.components as tax_components,
-            tax.currency as tax_currency,tax.state as tax_state
+            tax.currency as tax_currency,tax.state as tax_state,
+            setup.tax_mode as auto_tax_mode,setup.customer_billing as auto_customer_billing,setup.version as auto_setup_version,setup.default_transaction_context as auto_transaction_context,
+            setup.provider as auto_provider,setup.tax_profile_version_id as auto_tax_id,setup.automatic_evidence as auto_evidence,
+            setup.lookup_error as auto_error,setup.binding_address as binding_address,setup.address_changed_at as address_changed_at,location.address as auto_address,location.id as auto_location_id,
+            automatic_tax.components as auto_components,automatic_tax.currency as auto_currency,case when automatic_profile.current_version_id=automatic_tax.id then automatic_tax.state end as auto_state
        from customer_document_profiles profile
        join customer_document_profile_versions version
          on version.company_id=profile.company_id and version.id=profile.current_version_id
        left join inventory_tax_profile_versions tax
          on tax.company_id=version.company_id and tax.id=version.tax_profile_version_id
-      where profile.company_id=$1 and (profile.location_id=$2 or profile.location_id is null)
+       left join location_tax_setups setup on setup.company_id=profile.company_id and setup.location_id=$2
+       left join locations location on location.company_id=profile.company_id and location.id=$2
+       left join inventory_tax_profile_versions automatic_tax on automatic_tax.company_id=setup.company_id and automatic_tax.id=setup.tax_profile_version_id
+       left join inventory_tax_profiles automatic_profile on automatic_profile.company_id=automatic_tax.company_id and automatic_profile.id=automatic_tax.profile_id
+      where profile.company_id=$1 and ((profile.location_id=$2 and (setup.tax_mode='automatic' or setup.tax_profile_version_id is not null or
+        version.informational_only or not exists (select 1 from location_tax_setups setup
+          where setup.location_id=$2 and setup.address_changed_at > version.published_at))) or
+        (profile.location_id is null and (setup.tax_mode='automatic' or setup.tax_profile_version_id is not null or not exists
+          (select 1 from location_tax_setups setup where setup.location_id=$2 and
+            (not setup.company_fallback_allowed or setup.address_changed_at > version.published_at)))))
       order by profile.location_id nulls last limit 1`,
     [input.companyId, input.locationId],
   );
-  return profileVersionRow(result.rows[0]);
+  const row=result.rows[0];
+  const binding=row?.auto_tax_mode ? {id:row.auto_location_id,address:row.auto_address,tax_mode:row.auto_tax_mode,
+    customer_billing:row.auto_customer_billing,version:row.auto_setup_version,provider:row.auto_provider,
+    default_transaction_context:row.auto_transaction_context,
+    tax_profile_version_id:row.auto_tax_id,automatic_evidence:row.auto_evidence,lookup_error:row.auto_error,
+    tax_components:row.auto_components,tax_state:row.auto_state,binding_address:row.binding_address,
+    address_changed_at:row.address_changed_at} : null;
+  const base=profileVersionRow(row);
+  if (!base || !binding) return base;
+  if (binding.tax_mode==='automatic') return withAutomaticTax(base,binding);
+  if (!binding.tax_profile_version_id) return base;
+  const valid=(binding.binding_address || '')===(binding.address || '') && !binding.address_changed_at && binding.tax_state==='active';
+  return {...base,taxProfileVersionId:valid ? binding.tax_profile_version_id:null,taxComponents:valid ? binding.tax_components:[],
+    taxCurrency:valid ? row.auto_currency:null,taxState:valid ? binding.tax_state:null,
+    manualTax:{state:valid?'ready':'needs_attention',reason:valid?null:'address_needs_confirmation',setupVersion:binding.version,
+      defaultTransactionContext:binding.default_transaction_context || 'review_required'}};
 }
 
 export async function ensureInformationalCustomerDocumentProfile(input, client) {
@@ -287,13 +326,17 @@ export async function ensureInformationalCustomerDocumentProfile(input, client) 
   if (profile) return profile;
   const company = (await client.query("select name from companies where id=$1", [input.companyId])).rows[0];
   if (!company) throw domainError("CUSTOMER_DOCUMENT_PROFILE_UNAVAILABLE");
+  const tracked = input.locationId && (await client.query(
+    "select 1 from location_tax_setups where location_id=$1", [input.locationId],
+  )).rows.length > 0;
+  const scopeLocationId = tracked ? input.locationId : null;
   const record = (await client.query(
     `insert into customer_document_profiles(company_id,location_id,created_by_user_id)
-     values($1,null,$2) on conflict(company_id) where location_id is null do nothing returning *`,
-    [input.companyId, input.actorId],
+     values($1,$2,$3) on conflict do nothing returning *`,
+    [input.companyId, scopeLocationId, input.actorId],
   )).rows[0] || (await client.query(
-    "select * from customer_document_profiles where company_id=$1 and location_id is null for update",
-    [input.companyId],
+    "select * from customer_document_profiles where company_id=$1 and location_id is not distinct from $2::uuid for update",
+    [input.companyId, scopeLocationId],
   )).rows[0];
   if (!record.current_version_id) {
     const shopIdentity = { legalName: company.name, tradeName: null, address: null, phone: null,
@@ -317,6 +360,8 @@ export async function ensureInformationalCustomerDocumentProfile(input, client) 
       [input.companyId, record.id, version.id]);
   }
   profile = await getCustomerDocumentProfileForScope(input, { query: client.query.bind(client) });
+  if (!profile) throw new AuthError(409, "CUSTOMER_DOCUMENT_PROFILE_UNAVAILABLE",
+    "The location address changed. Update its commercial profile before creating a customer document.");
   return profile;
 }
 
@@ -350,7 +395,9 @@ async function validateCurrentProfile(client, input) {
     `select version.id,profile.location_id,version.default_currency,
             version.estimate_number_prefix,version.estimate_number_digits,
             version.invoice_number_prefix,version.invoice_number_digits,version.estimate_validity_days,
-            tax.currency as tax_currency,tax.state as tax_state,version.informational_only
+            tax.currency as tax_currency,tax.state as tax_state,version.informational_only,
+            exists(select 1 from location_tax_setups s where s.company_id=profile.company_id and s.location_id=$3 and s.tax_profile_version_id is not null) as bound_tax,
+            exists(select 1 from location_tax_setups s where s.company_id=profile.company_id and s.location_id=$3 and s.tax_profile_version_id is null and s.address_changed_at > version.published_at) as stale_unbound_tax
        from customer_document_profile_versions version
        join customer_document_profiles profile
          on profile.company_id=version.company_id and profile.id=version.profile_id
@@ -363,7 +410,19 @@ async function validateCurrentProfile(client, input) {
     [input.companyId, input.profileVersionId, input.locationId],
   );
   const profile = result.rows[0];
-  if (!profile || (profile.informational_only && !input.informationalOnly)
+  const automatic=profile?.bound_tax ? (await client.query(`select s.*,l.address,case when p.current_version_id=v.id then v.state end as tax_state,v.currency as tax_currency,v.components as tax_components
+    from location_tax_setups s join locations l on l.company_id=s.company_id and l.id=s.location_id
+    left join inventory_tax_profile_versions v on v.company_id=s.company_id and v.id=s.tax_profile_version_id
+    left join inventory_tax_profiles p on p.company_id=v.company_id and p.id=v.profile_id
+    where s.company_id=$1 and s.location_id=$2 and s.tax_profile_version_id is not null for share of s,l`,[input.companyId,input.locationId])).rows[0] : null;
+  if (automatic && !input.informationalOnly) {
+    const effective=automatic.tax_mode==='automatic' ? withAutomaticTax({taxProfileVersionId:profile?.tax_profile_version_id},{...automatic,id:input.locationId}) : null;
+    const ready=automatic.tax_mode==='automatic' ? effective?.automaticTax?.state==='ready' :
+      (automatic.binding_address || '')===(automatic.address || '') && !automatic.address_changed_at && automatic.tax_state==='active';
+    if (!ready || input.snapshot?.taxProfileVersionId!==automatic.tax_profile_version_id) throw domainError("CUSTOMER_DOCUMENT_TAX_PROFILE_UNAVAILABLE");
+    if (profile) {profile.tax_state=automatic.tax_state;profile.tax_currency=automatic.tax_currency;}
+  }
+  if (!profile || (profile.stale_unbound_tax && !input.informationalOnly) || (profile.informational_only && !input.informationalOnly)
     || (!profile.informational_only && profile.tax_state !== "active")) {
     throw domainError("CUSTOMER_DOCUMENT_PROFILE_UNAVAILABLE");
   }
@@ -407,10 +466,33 @@ async function validateInvoiceReadiness(client, input, document) {
       where company_id=$1 and location_id=$2 and id=$3 for update`,
     [input.companyId, input.locationId, document.workorder_id],
   )).rows[0];
-  if (!workorder || workorder.status !== "mechanic_done"
+  if (!workorder || !isInvoiceReadyWorkorderStatus(workorder.status)
     || Number(workorder.progress_version) !== Number(readiness.workorderVersion)) {
     throw domainError("CUSTOMER_DOCUMENT_INVOICE_NOT_READY");
   }
+  // Every issuer, including direct repository callers, shares the parent lock
+  // with authorization events before checking response/void evidence. The event
+  // version fence also rejects a stale repeatable-read transaction after a wait.
+  await client.query(
+    `select id from customer_documents where company_id=$1 and location_id=$2
+       and workorder_id=$3 and document_type='estimate' for share`,
+    [input.companyId, input.locationId, document.workorder_id],
+  );
+  if (readiness.authorizationBasis === "approval_not_required") {
+    const authorization=(await client.query(`select classification from workorder_authorization_events where company_id=$1 and workorder_id=$2 order by created_at desc,id desc limit 1`,[input.companyId,document.workorder_id])).rows[0];
+    if(authorization?.classification!=="approval_not_required" || input.approvedEstimateRevisionId) throw domainError("CUSTOMER_DOCUMENT_INVOICE_NOT_READY");
+    const terminal = (await client.query(
+      `select event.event_type from customer_documents estimate
+         join lateral (select id from customer_document_revisions revision
+           where revision.company_id=estimate.company_id and revision.document_id=estimate.id
+           order by revision.revision_number desc limit 1) latest on true
+         join customer_document_events event on event.company_id=estimate.company_id and event.revision_id=latest.id
+        where estimate.company_id=$1 and estimate.location_id=$2 and estimate.workorder_id=$3
+          and estimate.document_type='estimate' and event.event_type in ('voided','superseded') limit 1`,
+      [input.companyId, input.locationId, document.workorder_id],
+    )).rows[0];
+    if (terminal) throw domainError("CUSTOMER_DOCUMENT_INVOICE_NOT_READY");
+  } else if (readiness.authorizationBasis !== "accepted_estimate") throw domainError("CUSTOMER_DOCUMENT_INVOICE_NOT_READY");
   if (readiness.authorizationBasis === "accepted_estimate" && !input.approvedEstimateRevisionId) {
     throw domainError("CUSTOMER_DOCUMENT_APPROVED_ESTIMATE_REQUIRED");
   }
@@ -551,10 +633,21 @@ export async function issueCustomerDocumentRevision(input, dependencies = {}) {
     }
     const terminal = latest && (await client.query(
       `select event_type from customer_document_events
-        where company_id=$1 and revision_id=$2 and event_type in ('voided','superseded') limit 1`,
+        where company_id=$1 and revision_id=$2 and event_type in ('voided','superseded')
+        order by case event_type when 'superseded' then 0 else 1 end limit 1`,
       [input.companyId, latest.id],
     )).rows[0];
-    if (terminal) throw domainError("CUSTOMER_DOCUMENT_REVISION_CLOSED");
+    if (terminal && !(document.document_type === "estimate" && terminal.event_type === "voided")) {
+      throw domainError("CUSTOMER_DOCUMENT_REVISION_CLOSED");
+    }
+    if (terminal && document.workorder_id) {
+      const invoiced = await client.query(
+        `select id from customer_documents where company_id=$1 and workorder_id=$2
+           and document_type='invoice' limit 1`,
+        [input.companyId, document.workorder_id],
+      );
+      if (invoiced.rows[0]) throw domainError("CUSTOMER_DOCUMENT_REVISION_CLOSED");
+    }
     await validateInvoiceReadiness(client, input, document);
 
     const revisionNumber = latest ? Number(latest.revision_number) + 1 : 1;
@@ -656,9 +749,6 @@ export async function createCustomerDocumentGrant(input, dependencies = {}) {
       [input.companyId, input.locationId, input.revisionId],
     )).rows[0];
     if (!revision) throw domainError("CUSTOMER_DOCUMENT_REVISION_NOT_FOUND");
-    if (revision.authorization_classification === "approval_not_required" && !revision.workorder_id) {
-      throw domainError("CUSTOMER_DOCUMENT_GRANT_NOT_READY");
-    }
     const terminal = (await client.query(
       `select event_type from customer_document_events
         where company_id=$1 and revision_id=$2
@@ -1004,6 +1094,7 @@ export async function activateApprovedEstimate(input, submitDraft, dependencies 
         [input.companyId, revision.document_id, submitted.workorderId],
       );
     }
+    if(!submitted.idempotent && submitted.draft?.payload?.pricing?.mode === "quotation") await reserveCreatedQuotationWorkorder(client,{companyId:input.companyId,workorderId:submitted.workorderId,actorId:input.actorId});
     const inserted = (await client.query(
       `insert into customer_document_events(
          company_id,location_id,document_id,revision_id,revision_hash,event_type,actor_type,
@@ -1025,7 +1116,7 @@ export async function resolveCustomerDocumentGrant(input, dependencies = {}) {
   if (!GRANT_ACTIONS.has(input.capability || "view_revision")) return null;
   const run = dependencies.query || query;
   const result = await run(
-    `select revision.*,document.document_type,document.document_number,
+    `select revision.*,document.document_type,document.document_number,document.draft_id,document.workorder_id,
             grant_row.id as grant_id,grant_row.revision_id as grant_revision_id,
             grant_row.token_hint,grant_row.allowed_actions,
             grant_row.workorder_id as grant_workorder_id,grant_row.issued_at as grant_issued_at,
@@ -1130,7 +1221,7 @@ export async function viewCustomerDocumentGrant(input, dependencies = {}) {
 export async function getStaffCustomerDocumentRevision(input, dependencies = {}) {
   const run = dependencies.query || query;
   const result = await run(
-    `select revision.*,document.document_type,document.document_number,
+    `select revision.*,document.document_type,document.document_number,document.draft_id,document.workorder_id,
             revision.id=(select latest.id from customer_document_revisions latest
               where latest.company_id=revision.company_id and latest.document_id=revision.document_id
               order by latest.revision_number desc limit 1) as is_latest,

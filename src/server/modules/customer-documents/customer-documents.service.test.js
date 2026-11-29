@@ -87,7 +87,7 @@ test("preview uses published shop, terms, currency, and tax components instead o
   const result = await previewCustomerDocument(context(), {
     companyId, locationId, source: { kind: "draft", id: draftId, expectedVersion: 1 }, adjustments: {},
   }, {
-    getProfile: async () => profile(),
+    loadWorkorder: async () => ({companyId,locationId}), getProfile: async () => profile(),
     buildSource: async () => projection(),
   });
   assert.equal(result.projection.shop.legalName, "Trusted Repair");
@@ -101,7 +101,7 @@ test("issue persists only the server-calculated projection and hashes the idempo
   let received;
   const preview = await previewCustomerDocument(context(), {
     companyId, locationId, source: { kind: "draft", id: draftId, expectedVersion: 1 }, adjustments: {},
-  }, { getProfile: async () => profile(), buildSource: async () => projection() });
+  }, { loadWorkorder: async () => ({companyId,locationId}), getProfile: async () => profile(), buildSource: async () => projection() });
   const result = await issueCustomerDocument(context(), {
     companyId, locationId, documentType: "estimate", draftId,
     source: { kind: "draft", id: draftId, expectedVersion: 1 }, adjustments: {},
@@ -109,7 +109,7 @@ test("issue persists only the server-calculated projection and hashes the idempo
     recipient: { name: "Jane Customer", company: null, address: null, email: null, phone: null, channel: "link" },
     idempotencyKey: "estimate-issue-001",
   }, {
-    getProfile: async () => profile(),
+    loadWorkorder: async () => ({companyId,locationId}), getProfile: async () => profile(),
     buildSource: async () => projection(),
     runIssueTransaction: async (work) => work(null),
     issueRevision: async (command) => (received = command, { revision: { id: revisionId } }),
@@ -127,10 +127,11 @@ test("first Workorder Estimate issues with no draft lineage and keeps the truste
     if (/select id,company_id,location_id,status,progress_version/.test(sql)) {
       return { rows: [{ id: workorderId, company_id: companyId, location_id: locationId, status: "active", progress_version: 7 }] };
     }
+    if(sql.includes("select id,classification from workorder_authorization_events")) return {rows:[]};
     throw new Error(`Unexpected SQL: ${sql}`);
   } };
   const dependencies = {
-    getProfile: async () => profile(),
+    loadWorkorder: async () => ({companyId,locationId}), getProfile: async () => profile(),
     buildSource: async () => workorderProjection(),
     runIssueTransaction: async (work) => work(client),
   };
@@ -163,7 +164,7 @@ test("first Workorder Estimate issues with no draft lineage and keeps the truste
 
 test("native Workorder Estimate summary requires customer approval without an authorization event", async () => {
   const dependencies = {
-    getProfile: async () => profile(),
+    loadWorkorder: async () => ({companyId,locationId}), getProfile: async () => profile(),
     runIssueTransaction: async (work) => work({ query: async () => ({ rows: [{ status: "active", progress_version: 7, classification: null }] }) }),
     readSummary: async () => ({ estimate: { id: revisionId, draftId: null, workorderId }, invoice: null }),
     buildSource: async () => workorderProjection(),
@@ -183,6 +184,7 @@ test("Invoice preview and issue require mechanic-done actuals matching the curre
     if (/select id,company_id,location_id,status,progress_version/.test(sql)) {
       return { rows: [{ id: workorderId, company_id: companyId, location_id: locationId, status: "mechanic_done", progress_version: 7 }] };
     }
+    if(sql.includes("select id,classification from workorder_authorization_events")) return {rows:[]};
     throw new Error(`Unexpected SQL: ${sql}`);
   } };
   const tx = async (work) => work(client);
@@ -191,7 +193,7 @@ test("Invoice preview and issue require mechanic-done actuals matching the curre
     companyId, locationId, documentType: "estimate",
     source: { kind: "workorder", id: workorderId, expectedVersion: 7 }, adjustments: {},
   }, {
-    getProfile: async () => profile(), buildSource, runIssueTransaction: tx,
+    loadWorkorder: async () => ({companyId,locationId}), getProfile: async () => profile(), buildSource, runIssueTransaction: tx,
     readAcceptedEstimate: async () => null,
   });
   const accepted = {
@@ -205,7 +207,7 @@ test("Invoice preview and issue require mechanic-done actuals matching the curre
     companyId, locationId, documentType: "invoice",
     source: { kind: "workorder", id: workorderId, expectedVersion: 7 }, adjustments: {},
   }, {
-    getProfile: async () => profile(), buildSource, runIssueTransaction: tx,
+    loadWorkorder: async () => ({companyId,locationId}), getProfile: async () => profile(), buildSource, runIssueTransaction: tx,
     readAcceptedEstimate: async () => accepted,
   });
   assert.equal(preview.projection.document.type, "invoice");
@@ -220,7 +222,7 @@ test("Invoice preview and issue require mechanic-done actuals matching the curre
     expectedReconciliationHash: preview.reconciliation.reconciliationHash,
     recipient: { channel: "link" }, idempotencyKey: "invoice-issue-service-001",
   }, {
-    getProfile: async () => profile(), buildSource, runIssueTransaction: tx,
+    loadWorkorder: async () => ({companyId,locationId}), getProfile: async () => profile(), buildSource, runIssueTransaction: tx,
     readAcceptedEstimate: async () => accepted,
     issueRevision: async (input) => (command = input, { revision: { id: "invoice" } }),
   });
@@ -233,7 +235,7 @@ test("Invoice preview and issue require mechanic-done actuals matching the curre
     companyId, locationId, documentType: "invoice",
     source: { kind: "workorder", id: workorderId, expectedVersion: 7 }, adjustments: {},
   }, {
-    getProfile: async () => profile(), buildSource, runIssueTransaction: tx,
+    loadWorkorder: async () => ({companyId,locationId}), getProfile: async () => profile(), buildSource, runIssueTransaction: tx,
     readAcceptedEstimate: async () => ({ ...accepted, snapshot: { ...accepted.snapshot, sourceEvidence: { ...accepted.snapshot.sourceEvidence, pricingFingerprint: "d".repeat(64) } } }),
   }), (error) => error.code === "CUSTOMER_DOCUMENT_INVOICE_NOT_READY");
 });
@@ -265,14 +267,14 @@ test("Invoice commands reject ad-hoc financial adjustments and reuse accepted Es
 test("link issuance inherits trusted source customer identity and rejects a truly blank recipient", async () => {
   const preview = await previewCustomerDocument(context(), {
     companyId, locationId, source: { kind: "draft", id: draftId, expectedVersion: 1 }, adjustments: {},
-  }, { getProfile: async () => profile(), buildSource: async () => projection() });
+  }, { loadWorkorder: async () => ({companyId,locationId}), getProfile: async () => profile(), buildSource: async () => projection() });
   let received;
   await issueCustomerDocument(context(), {
     companyId, locationId, documentType: "estimate", draftId,
     source: { kind: "draft", id: draftId, expectedVersion: 1 }, adjustments: {},
     expectedFinancialFingerprint: preview.projection.financialFingerprint,
     recipient: { channel: "link" }, idempotencyKey: "estimate-recipient-001",
-  }, { getProfile: async () => profile(), buildSource: async () => projection(), runIssueTransaction: async (work) => work(null),
+  }, { loadWorkorder: async () => ({companyId,locationId}), getProfile: async () => profile(), buildSource: async () => projection(), runIssueTransaction: async (work) => work(null),
     issueRevision: async (command) => (received = command, { revision: { id: revisionId } }) });
   assert.equal(received.recipientSnapshot.name, "Customer");
 
@@ -282,7 +284,7 @@ test("link issuance inherits trusted source customer identity and rejects a trul
     source: { kind: "draft", id: draftId, expectedVersion: 1 }, adjustments: {},
     expectedFinancialFingerprint: preview.projection.financialFingerprint,
     recipient: { channel: "link" }, idempotencyKey: "estimate-recipient-002",
-  }, { getProfile: async () => profile(), buildSource: async () => blank, runIssueTransaction: async (work) => work(null) }),
+  }, { loadWorkorder: async () => ({companyId,locationId}), getProfile: async () => profile(), buildSource: async () => blank, runIssueTransaction: async (work) => work(null) }),
   (error) => error.code === "CUSTOMER_DOCUMENT_RECIPIENT_REQUIRED");
 });
 
@@ -430,9 +432,9 @@ test("accepted Estimate activation uses the named policy and exact draft pricing
 test("summary compares the latest issued pending Estimate independently from invoice acceptance", async () => {
   const preview = await previewCustomerDocument(context(), {
     companyId, locationId, source: { kind: "draft", id: draftId, expectedVersion: 1 }, adjustments: {},
-  }, { getProfile: async () => profile(), buildSource: async () => workorderProjection() });
+  }, { loadWorkorder: async () => ({companyId,locationId}), getProfile: async () => profile(), buildSource: async () => workorderProjection() });
   const dependencies = {
-    getProfile: async () => profile(), buildSource: async () => workorderProjection(),
+    loadWorkorder: async () => ({companyId,locationId}), getProfile: async () => profile(), buildSource: async () => workorderProjection(),
     runIssueTransaction: async (work) => work({ query: async () => ({ rows: [{ status: "accepted", progress_version: 7, classification: "required_external_customer" }] }) }),
     readSummary: async () => ({ estimate: { id: revisionId, snapshot: preview.projection }, invoice: null }),
     readAcceptedEstimate: async () => null,
@@ -449,7 +451,7 @@ test("summary compares the latest issued pending Estimate independently from inv
 
 test("summary explicitly exposes incomplete pricing instead of presenting a zero estimate", async () => {
   const result = await readCustomerDocumentWorkorderSummary(context(), workorderId, { companyId, locationId }, {
-    getProfile: async () => profile(),
+    loadWorkorder: async () => ({companyId,locationId}), getProfile: async () => profile(),
     runIssueTransaction: async (work) => work({ query: async () => ({ rows: [{ status: "accepted", progress_version: 7 }] }) }),
     readSummary: async () => ({ estimate: { id: revisionId, snapshot: { lines: [] } }, invoice: null }),
     buildSource: async () => { const error = new Error("Missing price"); error.code = "CUSTOMER_DOCUMENT_SELLING_PRICE_REQUIRED"; throw error; },
@@ -458,4 +460,21 @@ test("summary explicitly exposes incomplete pricing instead of presenting a zero
   assert.equal(result.estimateChanges.state, "unavailable");
   assert.equal(result.estimateChanges.blocker, "CUSTOMER_DOCUMENT_SELLING_PRICE_REQUIRED");
   assert.equal(result.reconciliation.invoiceEligible, false);
+});
+
+test('office document preview never refreshes location tax configuration',async()=>{
+ let refreshes=0;
+ const input={companyId,locationId,source:{kind:'draft',id:draftId,expectedVersion:1},adjustments:{}};
+ const deps={getProfile:async()=>profile(),buildSource:async()=>projection(),refreshTax:async()=>{refreshes++;}};
+ await previewCustomerDocument(context('office'),input,deps);assert.equal(refreshes,0);
+ await previewCustomerDocument(context('admin'),input,deps);assert.equal(refreshes,1);
+});
+
+test("workorder source location is checked before tax refresh or profile access", async () => {
+  const otherLocation = "99999999-9999-4999-8999-999999999999";
+  let touched = false;
+  const input = { companyId, locationId, source: { kind:"workorder", id:workorderId, expectedVersion:7 }, adjustments:{} };
+  const deps = { loadWorkorder:async()=>({companyId,locationId:otherLocation}), refreshTax:async()=>{touched=true;}, getProfile:async()=>{touched=true;} };
+  await assert.rejects(previewCustomerDocument(context("admin"), input, deps), {statusCode:404});
+  assert.equal(touched,false);
 });

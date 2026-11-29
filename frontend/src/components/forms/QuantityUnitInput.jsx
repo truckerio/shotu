@@ -80,7 +80,9 @@ export function QuantityUnitInput({
           aria-readonly={quantityReadOnly || undefined}
         />
       </label>
-      <div className="quantity-unit-picker"><span>{unitLabel}</span><UnitOfMeasurePicker id={`${inputId}-unit`} uomCode={model.code} onChange={selectUnit} label={unitLabel} disabled={disabled} readOnly={unitReadOnly} locale={locale} /></div>
+      <div className="quantity-unit-picker"><span>{unitLabel}</span>{unitReadOnly
+        ? <span className="quantity-unit-trigger" aria-label={`${unitLabel}: ${model.symbol}`}><strong>{model.symbol}</strong></span>
+        : <UnitOfMeasurePicker id={`${inputId}-unit`} uomCode={model.code} onChange={selectUnit} label={unitLabel} disabled={disabled} locale={locale} />}</div>
     </div>
   );
 }

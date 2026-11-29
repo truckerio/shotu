@@ -117,7 +117,7 @@ export async function readOdooServiceHistory(client, { updatedSince = null, reco
   const serviceOrderDomain = [[ODOO_SERVICE_ORDER_FIELD, "=", true]];
   const lineFields = await supportedFields(client, "sale.order.line", [
     "id", "order_id", "sequence", "display_type", "product_id", "name",
-    "product_uom_qty", "product_uom", "write_date",
+    "product_uom_qty", "qty_delivered", "product_uom", "write_date",
   ]);
   const fullHistoryRead = !updatedSince || reconcile;
   let orders;

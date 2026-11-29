@@ -8,7 +8,7 @@ import {
 import { publicQuantity, quantityLabel } from "../../modules/parts/quantity-uom.js";
 import { WORKORDER_STATUS } from "../../modules/workorders/workorder.constants.js";
 import { DEFAULT_UOM_CODE } from "../../../../shared/units-of-measure.js";
-import { assertPrimaryPartIdentityAvailable } from "./parts-catalog-edit.repo.js";
+import { assertPrimaryPartIdentityAvailable, findUnambiguousCatalogPart } from "./parts-catalog-edit.repo.js";
 import { assertCurrentExternalEstimateAccepted } from "./workorder-customer-authorization.repo.js";
 
 const TERMINAL_WORKORDER_STATUSES = [WORKORDER_STATUS.MECHANIC_DONE, WORKORDER_STATUS.CLOSED, WORKORDER_STATUS.ODOO_ENTERED, WORKORDER_STATUS.CANCELLED];
@@ -200,9 +200,8 @@ export async function listWorkorderPartRequests(workorderId) {
             left join locations l on l.id = ii.location_id
             where ii.company_id = wo.company_id
               and ii.source_provider = 'local'
-              and ii.normalized_part_number = pr.normalized_part_number
+              and ii.catalog_part_id = pr.catalog_part_id
               and ii.uom_code = pr.uom_code
-              and pr.normalized_part_number <> ''
           ) inventory_row
         ), '[]'::jsonb) as inventory,
         coalesce((
@@ -482,10 +481,9 @@ async function createOfficePart(workorderId, input, actorUserId, {
         actorUserId,
         allocation,
         catalogPartId,
-        normalizedPartNumber: normalizePartNumber(values.partNumber),
       });
     }
-    if (appendToWorkorder) await appendOfficeAddedPart(client, workorderId, values);
+    if (appendToWorkorder) await appendOfficeAddedPart(client, workorderId, values, catalogPartId);
     const label = values.partNumber || values.description || input.query;
     await addPartEvent(client, {
       workorderId,
@@ -519,13 +517,14 @@ async function upsertCatalogPart(client, companyId, values, rawQuery = "") {
   if (!normalized) return null;
   const aliases = learnedAliases(values, rawQuery);
   await assertPrimaryPartIdentityAvailable(client, companyId, normalized);
+  const existing = await findUnambiguousCatalogPart(client, companyId, normalized, values.manufacturer);
   const result = await client.query(
     `
       insert into parts_catalog (
         company_id, normalized_part_number, part_number, manufacturer, description, category,
-        repair_template, aliases, uom_code
-      ) values ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9)
-      on conflict (company_id, normalized_part_number) do update set
+        repair_template, aliases, uom_code, id
+      ) values ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, coalesce($10, gen_random_uuid()))
+      on conflict (id) do update set
         part_number = case when btrim(parts_catalog.part_number) = '' then excluded.part_number else parts_catalog.part_number end,
         manufacturer = case when btrim(parts_catalog.manufacturer) = '' then excluded.manufacturer else parts_catalog.manufacturer end,
         description = case when btrim(parts_catalog.description) = '' then excluded.description else parts_catalog.description end,
@@ -560,19 +559,10 @@ async function upsertCatalogPart(client, companyId, values, rawQuery = "") {
       values.repairOrder,
       JSON.stringify(aliases),
       values.uomCode || DEFAULT_UOM_CODE,
+      existing?.id || null,
     ]
   );
-  const catalogPartId = result.rows[0].id;
-  await client.query(
-    `update inventory_items
-     set catalog_part_id = $1, updated_at = now()
-     where company_id = $2
-       and catalog_part_id is null
-       and normalized_part_number = $3
-       and uom_code = $4`,
-    [catalogPartId, companyId, normalized, values.uomCode || DEFAULT_UOM_CODE],
-  );
-  return catalogPartId;
+  return result.rows[0].id;
 }
 
 async function createAllocation(client, {
@@ -581,7 +571,6 @@ async function createAllocation(client, {
   actorUserId,
   allocation,
   catalogPartId,
-  normalizedPartNumber,
 }) {
   let inventoryItemId = null;
   const workorderLocationId = workorder.location_id || null;
@@ -600,15 +589,13 @@ async function createAllocation(client, {
          where id = $1
            and company_id = $2
            and source_provider = 'local'
-           and normalized_part_number = $3
-           and uom_code = $4
-           and location_id = $5
-           and catalog_part_id = $6
+           and uom_code = $3
+           and location_id = $4
+           and catalog_part_id = $5
          for update`,
         [
           allocation.inventoryItemId,
           workorder.company_id,
-          normalizedPartNumber,
           allocation.uomCode || DEFAULT_UOM_CODE,
           workorderLocationId,
           catalogPartId,
@@ -619,15 +606,13 @@ async function createAllocation(client, {
          from inventory_items
          where company_id = $1
            and source_provider = 'local'
-           and normalized_part_number = $2
-           and uom_code = $4
-           and location_id = $3
-           and catalog_part_id = $5
+           and uom_code = $3
+           and location_id = $2
+           and catalog_part_id = $4
          order by updated_at desc
          limit 1 for update`,
         [
           workorder.company_id,
-          normalizedPartNumber,
           workorderLocationId,
           allocation.uomCode || DEFAULT_UOM_CODE,
           catalogPartId,
@@ -675,13 +660,14 @@ async function createAllocation(client, {
   }
 }
 
-async function appendOfficeAddedPart(client, workorderId, values) {
+async function appendOfficeAddedPart(client, workorderId, values, catalogPartId) {
   const workorderResult = await client.query("select form_data from operational_workorders where id = $1 for update", [workorderId]);
   const formData = workorderResult.rows[0]?.form_data || {};
   formData.parts = [
     ...(Array.isArray(formData.parts) ? formData.parts : []),
     {
       partNo: values.partNumber,
+      catalogPartId,
       qty: String(values.quantity),
       uomCode: values.uomCode || DEFAULT_UOM_CODE,
       repairOrder: values.repairOrder,
@@ -833,7 +819,6 @@ export async function decidePartRequest(workorderId, requestId, input, actorUser
           actorUserId,
           allocation,
           catalogPartId,
-          normalizedPartNumber: normalizePartNumber(values.partNumber),
         });
       }
     }

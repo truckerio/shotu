@@ -112,3 +112,39 @@ test("unit maintenance authorization failures are retained", async () => {
   }), error => error.statusCode === 404);
   assert.equal(h.sent.length, 0);
 });
+
+test("live-location returns a supported capability result without invoking a provider for manual assets", async () => {
+  const h = harness();
+  let received;
+  const handled = await handleVehiclesApi(
+    { method: "POST" },
+    {},
+    new URL("http://x/api/vehicles/asset-1/live-location"),
+    h.helpers,
+    { refreshLocation: async (id, companyIds) => (received = { id, companyIds },
+      { id, provider: "manual", lastLocation: { latitude: 34.02, longitude: -117.69 } }) },
+  );
+  assert.equal(handled, true);
+  assert.deepEqual(received, { id: "asset-1", companyIds: [input.companyId] });
+  assert.deepEqual(h.sent[0], {
+    status: 200,
+    value: {
+      vehicle: { id: "asset-1", provider: "manual", lastLocation: { latitude: 34.02, longitude: -117.69 } },
+    },
+  });
+});
+
+test("live-location keeps a scoped missing vehicle as a 404", async () => {
+  const h = harness();
+  await assert.rejects(
+    handleVehiclesApi(
+      { method: "POST" },
+      {},
+      new URL("http://x/api/vehicles/hidden/live-location"),
+      h.helpers,
+      { refreshLocation: async () => { throw Object.assign(new Error("Vehicle not found."), { statusCode: 404 }); } },
+    ),
+    (error) => error.statusCode === 404,
+  );
+  assert.equal(h.sent.length, 0);
+});

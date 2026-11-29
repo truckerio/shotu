@@ -2,6 +2,11 @@ import { normalizeUomCode } from "../../../../../shared/units-of-measure.js";
 
 const MAX_PART_REPAIR_ORDER_LENGTH = 2000;
 
+export function quantityAfterCatalogSelection(quantity, previousUomCode, nextUomCode) {
+  if (normalizeUomCode(previousUomCode) !== normalizeUomCode(nextUomCode)) return "";
+  return String(quantity ?? "");
+}
+
 function numberOrZero(value) {
   const number = Number(value);
   return Number.isFinite(number) ? number : 0;
@@ -35,11 +40,13 @@ export function normalizeCatalogPart(raw = {}) {
     id: raw.id || raw.catalogPartId || "",
     partNumber: String(raw.partNumber || raw.normalizedPartNumber || raw.sku || ""),
     manufacturer: String(raw.manufacturer || raw.brand || ""),
+    ...(raw.confirmedFit === true ? { confirmedFit: true } : {}),
+    ...(raw.previouslyUsed === true ? { previouslyUsed: true } : {}),
     description: String(raw.description || raw.name || ""),
     category: String(raw.category || ""),
     barcode: String(raw.barcode || ""),
     uomCode: normalizeUomCode(
-      raw.uomCode || raw.unit || raw.unitCode
+      raw.canonicalUomCode || raw.uomCode || raw.unit || raw.unitCode
       || inventorySource.uomCode || inventorySource.unit || inventorySource.unitCode,
     ),
     trackingMode: ["quantity", "serialized", "measured_bulk", "no_stock"].includes(raw.trackingMode) ? raw.trackingMode : "",

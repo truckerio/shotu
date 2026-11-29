@@ -1,3 +1,4 @@
+import { handleLocationTaxApi } from "./location-tax.routes.js";
 import { handleBusinessSetupApi } from "./business-setup.routes.js";
 import { fromNodeHeaders } from "better-auth/node";
 import {
@@ -135,6 +136,8 @@ export async function handleAdminApi(req, res, url, helpers, dependencies = {}) 
   }
 
   if (url.pathname === "/api/admin/business-setup" && await handleBusinessSetupApi(req, res, url, helpers, dependencies)) return true;
+
+  if (await handleLocationTaxApi(req, res, url, helpers, dependencies)) return true;
 
   if (!url.pathname.startsWith("/api/admin/")) return false;
   const actor = requestContext.actor;

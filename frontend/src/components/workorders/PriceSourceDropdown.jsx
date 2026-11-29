@@ -9,13 +9,14 @@ export function PriceSourceDropdown({
   value = "",
   options = {},
   includeBatch = true,
+  includeInternal = true,
   disabled = false,
   onChange,
   onSetRates,
 }) {
   const kinds = [
     ...(includeBatch ? [["batch_cost", "Batch cost"]] : []),
-    ["internal_cost", "Internal price"],
+    ...(includeInternal ? [["internal_cost", "Internal price"]] : []),
     ["selling_price", "Selling price"],
   ];
   return <Dropdown aria-label={ariaLabel} className={className} popoverClassName={popoverClassName} placement={placement}

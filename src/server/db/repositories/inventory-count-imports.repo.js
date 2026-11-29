@@ -235,7 +235,11 @@ export async function createInventoryCountImport({
        where catalog.company_id = $1 and catalog.normalized_part_number = any($2::text[])`,
       [target.company_id, normalized],
     );
-    const catalogByNumber = new Map(catalog.rows.map((part) => [part.normalized_part_number, part]));
+    const catalogByNumber = new Map();
+    for (const part of catalog.rows) {
+      const key = part.normalized_part_number;
+      catalogByNumber.set(key, catalogByNumber.has(key) ? null : part);
+    }
     const occurrenceCount = new Map();
     for (const row of rows) {
       occurrenceCount.set(row.normalizedPartNumber, (occurrenceCount.get(row.normalizedPartNumber) || 0) + 1);
@@ -713,9 +717,9 @@ export async function applyInventoryCountImport({
            on conflict (
              company_id,
              (coalesce(location_id, '00000000-0000-0000-0000-000000000000'::uuid)),
-             normalized_part_number,
+             catalog_part_id,
              uom_code
-           ) do nothing
+           ) where catalog_part_id is not null and source_provider = 'local' do nothing
            returning id`,
           [stocktake.company_id, stocktake.location_id, line.catalog_part_id,
             line.normalized_part_number, line.part_number,

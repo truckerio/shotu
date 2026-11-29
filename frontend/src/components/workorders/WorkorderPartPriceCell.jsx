@@ -27,6 +27,37 @@ function currencyPrefix(price) {
   return price.currency;
 }
 
+export function WorkorderPartCostLayers({ allocations = [], estimate = false }) {
+  if (!allocations.length) return null;
+  const currencies = new Set(allocations.map((allocation) => allocation.currency).filter(Boolean));
+  const hasKnownCosts = allocations.every((allocation) => (allocation.unitPrice ?? allocation.unitCost) !== null && allocation.currency)
+    && currencies.size === 1;
+  const allocationTotal = hasKnownCosts
+    ? allocations.reduce((total, allocation) => {
+      const unitCost = Number(allocation.unitCost ?? allocation.unitPrice);
+      const lineTotal = allocation.totalCost ?? allocation.totalPrice;
+      return total + (lineTotal === null || lineTotal === undefined
+        ? Number(allocation.quantity) * unitCost
+        : Number(lineTotal));
+    }, 0)
+    : null;
+  const [currency] = currencies;
+  return <details className="workorder-part-price-layers">
+    <summary>{estimate ? "FCFS cost" : "FCFS"} · {allocations.length} {allocations.length === 1 ? "batch" : "batches"}{allocationTotal === null ? "" : ` · ${money(allocationTotal, currency)} total`}</summary>
+    <ul>{allocations.map((allocation) => {
+      const amount = allocation.unitPrice ?? allocation.unitCost;
+      const recordedTotal = allocation.totalCost ?? allocation.totalPrice;
+      const lineTotal = recordedTotal ?? (amount === null || amount === undefined
+        ? null
+        : Number(allocation.quantity) * Number(amount));
+      return <li key={allocation.costLayerId}>
+        <span><strong>{allocation.quantity} × {allocationMoney(amount, allocation.currency)}</strong><strong>{allocationMoney(lineTotal, allocation.currency)}</strong></span>
+        <small>{allocation.receiptReference || (allocation.sourceKind === "receipt" ? "Receipt batch" : "Legacy cost unavailable")}</small>
+      </li>;
+    })}</ul>
+  </details>;
+}
+
 export function WorkorderPartPriceCell({
   workorderId,
   usageKind,
@@ -40,7 +71,6 @@ export function WorkorderPartPriceCell({
   quantity,
   onChanged,
   disabled = false,
-  batchCostAvailable = true,
   costAllocations = [],
   compact = false,
 }) {
@@ -69,23 +99,6 @@ export function WorkorderPartPriceCell({
   }, [workorderId, usageKind, usageId, noStockLineId, disabled]);
   useEffect(() => { setPreview(null); void loadOptions(); return () => { previewGeneration.current += 1; }; }, [loadOptions, price]);
   const visibleAllocations = costAllocations.length ? costAllocations : (current?.allocations || []);
-  const allocationCurrencies = new Set(visibleAllocations.map((allocation) => allocation.currency).filter(Boolean));
-  const hasKnownAllocationCosts = visibleAllocations.length > 0
-    && visibleAllocations.every((allocation) => (allocation.unitPrice ?? allocation.unitCost) !== null && allocation.currency)
-    && allocationCurrencies.size === 1;
-  const canUseBatchCost = usageKind === "no_stock" ? false : usageKind === "serialized"
-    ? batchCostAvailable
-    : batchCostAvailable && hasKnownAllocationCosts;
-  const allocationTotal = hasKnownAllocationCosts
-    ? visibleAllocations.reduce((total, allocation) => {
-      const unitCost = Number(allocation.unitCost ?? allocation.unitPrice);
-      const lineTotal = allocation.totalCost ?? allocation.totalPrice;
-      return total + (lineTotal === null || lineTotal === undefined
-        ? Number(allocation.quantity) * unitCost
-        : Number(lineTotal));
-    }, 0)
-    : null;
-  const allocationCurrency = allocationCurrencies.size === 1 ? [...allocationCurrencies][0] : "";
 
   async function select(event, customUnitPrice) {
     const selection = event.target.value;
@@ -138,20 +151,7 @@ export function WorkorderPartPriceCell({
     locationId={locationId || preview?.locationId} partLabel={partLabel || preview?.partNumber || "Part"}
     uomCode={uomCode || preview?.uomCode} onClose={() => setRatesOpen(false)}
     onSaved={async () => { setNeedsPriceSelection(true); await loadOptions(); setMessage("Rates saved. Choose a price source to apply them to this workorder."); try { await onChanged?.(); } catch { setMessage("Rates saved. Refresh the workorder before choosing its price."); } }} /> : null;
-  const allocationHistory = visibleAllocations.length ? <details className="workorder-part-price-layers">
-    <summary>FCFS · {visibleAllocations.length} {visibleAllocations.length === 1 ? "batch" : "batches"}{allocationTotal === null ? "" : ` · ${money(allocationTotal, allocationCurrency)} total`}</summary>
-    <ul>{visibleAllocations.map((allocation) => {
-      const amount = allocation.unitPrice ?? allocation.unitCost;
-      const recordedTotal = allocation.totalCost ?? allocation.totalPrice;
-      const lineTotal = recordedTotal ?? (amount === null || amount === undefined
-        ? null
-        : Number(allocation.quantity) * Number(amount));
-      return <li key={allocation.costLayerId}>
-        <span><strong>{allocation.quantity} × {allocationMoney(amount, allocation.currency)}</strong><strong>{allocationMoney(lineTotal, allocation.currency)}</strong></span>
-        <small>{allocation.receiptReference || (allocation.sourceKind === "receipt" ? "Receipt batch" : "Legacy cost unavailable")}</small>
-      </li>;
-    })}</ul>
-  </details> : null;
+  const allocationHistory = <WorkorderPartCostLayers allocations={visibleAllocations} />;
 
   const priceInput = <WorkorderUnitPriceInput label="Part unit price" price={current}
     disabled={busy || disabled || !preview?.fingerprint || needsPriceSelection}

@@ -407,3 +407,131 @@ test('Damaged delivery stays held; bill matching and money never post stock twic
  assert.equal(Number((await query('select sum(quantity_delta) as quantity from inventory_stock_movements where company_id=$1',[companyId])).rows[0].quantity),0);
  assert.equal(Number((await query('select count(*) as count from local_inventory_receipts where company_id=$1',[companyId])).rows[0].count),1);
 });
+
+test("same-number manufacturers keep separate stock at one location", { skip: !enabled }, async () => {
+  const companyId = randomUUID();
+  const locationId = randomUUID();
+  const actorId = randomUUID();
+  const destinationId = randomUUID();
+  const context = { actor: { id: actorId, role: "office" }, companyIds: new Set([companyId]), locationIds: new Set([locationId, destinationId]) };
+  await query("insert into companies(id,slug,name) values($1,$2,'Manufacturer split')", [companyId, `manufacturer-${companyId}`]);
+  await query("insert into locations(id,company_id,name) values($1,$2,'Shared stockroom')", [locationId, companyId]);
+  await query("insert into locations(id,company_id,name) values($1,$2,'Destination')", [destinationId, companyId]);
+  await query("insert into user_profiles(id,display_name) values($1,'Receipt operator')", [actorId]);
+  const { createCompanyCatalogPart } = await import("../../db/repositories/parts-catalog-edit.repo.js");
+  const createPart = (manufacturer) => createCompanyCatalogPart({
+    companyId, actorId, partNumber: "VALVE-123", description: "Valve", manufacturer,
+    category: "", barcode: "", uomCode: "ea", trackingMode: "quantity", referenceNumbers: [],
+  });
+  const receive = (catalogPartId, quantity, shopId = locationId) => receiveDirectInventory({
+    locationId: shopId, catalogPartId, expectedPartVersion: 1, trackingMode: "quantity", uomCode: "ea",
+    quantity, idempotencyKey: randomUUID(), confirmation: "new_company_stock_received",
+    noPurchaseOrderReason: "Direct arrival without PO",
+  }, context);
+  const balances = async (shopId = locationId) => (await query(
+    `select id, catalog_part_id, quantity_on_hand::int, quantity_reserved::int
+     from inventory_items where company_id=$1 and location_id=$2 and source_provider='local'`,
+    [companyId, shopId],
+  )).rows;
+  const first = await createPart("Bendix");
+  assert.equal(first.kind, "created");
+  const historicalId = randomUUID();
+  await query(
+    `insert into inventory_items(id,company_id,location_id,catalog_part_id,normalized_part_number,part_number,
+       quantity_on_hand,quantity_reserved,uom_code,source_provider,external_id)
+     values($1,$2,$3,$4,'LEGACY-ODOO-' || $1::uuid::text,'VALVE-123',1,1,'ea','odoo_legacy_reference','legacy:' || $1::uuid::text)`,
+    [historicalId, companyId, locationId, first.part.id],
+  );
+  const historical = async () => (await query("select * from inventory_items where id=$1", [historicalId])).rows[0];
+  const originalHistorical = await historical();
+  await receive(first.part.id, 9);
+  const [original] = await balances();
+
+  const second = await createPart("Meritor");
+  assert.equal(second.kind, "created");
+  assert.equal((await createPart(" BENDIX ")).kind, "identity_conflict");
+  await receive(second.part.id, 4);
+  await receive(second.part.id, 2);
+  const stock = await balances();
+  assert.equal(stock.length, 2);
+  assert.deepEqual(stock.find((row) => row.catalog_part_id === first.part.id), original);
+  assert.equal(stock.find((row) => row.catalog_part_id === second.part.id).quantity_on_hand, 6);
+
+  await receive(first.part.id, 3, destinationId);
+  const [originalDestination] = await balances(destinationId);
+  const targetPositionId = randomUUID();
+  await query(
+    `insert into inventory_positions(id,company_id,location_id,code,name,kind,usage,can_store,is_pickable)
+     values($1,$2,$3,'VALVE-DEST','Valve destination','bin','storage',true,true)`,
+    [targetPositionId, companyId, destinationId],
+  );
+  const catalogPartId = second.part.id;
+  const snap = await getStockTaskSnapshot(new URLSearchParams({ locationId, catalogPartId }), context);
+  const source = snap.positions.find((position) => Number(position.availableQuantity) >= 1);
+  assert.ok(source);
+  const sent = await postStockTask({
+    action: "transfer", locationId, destinationId, catalogPartId, quantity: 1,
+    expectedBalanceRevision: snap.revision, idempotencyKey: randomUUID(),
+    holder: "Driver", reason: "Verified stock transfer",
+    sourceAllocations: [{ positionId: source.positionId, quantity: 1 }],
+  }, context);
+  await postStockTask({
+    action: "receive_transfer", locationId: destinationId, taskId: sent.task.id, expectedVersion: sent.task.version,
+    quantity: 1, targetPositionId, holder: "Shelf", reason: "Verified stock transfer", idempotencyKey: randomUUID(),
+  }, context);
+  const destination = await balances(destinationId);
+  assert.deepEqual(destination.find((row) => row.catalog_part_id === first.part.id), originalDestination);
+  assert.equal(destination.find((row) => row.catalog_part_id === second.part.id).quantity_on_hand, 1);
+
+  const { findCompanyCatalogPart, searchCompanyCatalogParts } = await import("../../db/repositories/parts-catalog.repo.js");
+  assert.equal(await findCompanyCatalogPart(companyId, "VALVE-123"), null);
+  const search = await searchCompanyCatalogParts(companyId, { text: "VALVE-123", locationId, limit: 10 });
+  assert.deepEqual(search.items.map((item) => item.manufacturer).sort(), ["Bendix", "Meritor"]);
+
+  assert.deepEqual(await historical(), originalHistorical);
+
+  const { createApprovedOfficePart } = await import("../../db/repositories/part-requests.repo.js");
+  const assetId = randomUUID();
+  const workorderId = randomUUID();
+  await query(
+    "insert into assets(id,company_id,location_id,provider,name,unit_no) values($1,$2,$3,'manual','Truck','TEST')",
+    [assetId, companyId, locationId],
+  );
+  await query(
+    `insert into operational_workorders(id,company_id,serial,asset_id,location_id,created_by_user_id,concern,status)
+     values($1,$2,$3,$4,$5,$6,'Valve replacement','in_progress')`,
+    [workorderId, companyId, `WO-${workorderId}`, assetId, locationId, actorId],
+  );
+  await createApprovedOfficePart(workorderId, {
+    query: "Valve", catalogPartId, partNumber: "VALVE-123", manufacturer: "Meritor", quantity: 1, uomCode: "ea",
+    allocations: [{ sourceType: "inventory", status: "reserved", quantity: 1, uomCode: "ea" }],
+  }, actorId);
+  const form = (await query("select form_data from operational_workorders where id=$1", [workorderId])).rows[0].form_data;
+  assert.equal(form.parts[0].catalogPartId, catalogPartId);
+  const afterAllocation = await balances();
+  assert.deepEqual(afterAllocation.find((row) => row.catalog_part_id === first.part.id), original);
+  assert.equal(afterAllocation.find((row) => row.catalog_part_id === catalogPartId).quantity_reserved, 1);
+
+  const { importOdooInventory } = await import("../../integrations/odoo/odoo.admin.repo.js");
+  const imported = await importOdooInventory(companyId, {
+    products: [{ id: "unmapped-valve", default_code: "VALVE-123", name: "Valve", active: true }],
+  });
+  assert.equal(imported.skippedUnmappedCount, 1);
+  assert.equal(imported.changedCount, 0);
+  assert.equal((await query("select count(*)::int as count from parts_catalog where company_id=$1", [companyId])).rows[0].count, 2);
+
+  const legacy = await createCompanyCatalogPart({
+    companyId, actorId, partNumber: "LEGACY-456", description: "Legacy valve", manufacturer: "",
+    category: "", barcode: "", uomCode: "ea", trackingMode: "quantity", referenceNumbers: [],
+  });
+  assert.equal(legacy.kind, "created");
+  await receive(legacy.part.id, 3);
+  const legacyStock = (await balances()).find((row) => row.catalog_part_id === legacy.part.id);
+  await createApprovedOfficePart(workorderId, {
+    query: "Legacy valve", partNumber: "LEGACY456", manufacturer: "Bendix", quantity: 1, uomCode: "ea",
+  }, actorId);
+  const updatedForm = (await query("select form_data from operational_workorders where id=$1", [workorderId])).rows[0].form_data;
+  assert.equal(updatedForm.parts[1].catalogPartId, legacy.part.id);
+  assert.deepEqual((await balances()).find((row) => row.catalog_part_id === legacy.part.id), legacyStock);
+  assert.equal((await query("select manufacturer from parts_catalog where id=$1", [legacy.part.id])).rows[0].manufacturer, "Bendix");
+});

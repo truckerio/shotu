@@ -193,6 +193,37 @@
   }
 }
 
+/* Inventory part details use the same accessible modal with a bottom placement. */
+.secondary-detail-overlay.is-bottom {
+  align-items: flex-end;
+  justify-content: center;
+}
+
+.secondary-detail-overlay.is-bottom .secondary-detail-modal {
+  border: 1px solid #e4e7ec;
+  border-bottom: 0;
+  border-radius: 18px 18px 0 0;
+  box-shadow: 0 -16px 48px rgb(16 24 40 / 18%);
+  height: min(820px, 88dvh);
+  width: min(960px, 100%);
+}
+
+.secondary-detail-overlay.is-bottom .secondary-detail-modal[data-entering] {
+  animation-name: secondary-detail-rise-in;
+}
+
+.secondary-detail-overlay.is-bottom .secondary-detail-modal[data-exiting] {
+  animation-name: secondary-detail-drop-out;
+}
+
+@keyframes secondary-detail-rise-in {
+  from { transform: translateY(100%); }
+}
+
+@keyframes secondary-detail-drop-out {
+  to { transform: translateY(100%); }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .secondary-detail-overlay,
   .secondary-detail-modal {

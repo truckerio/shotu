@@ -1,3 +1,4 @@
+import { PartCompatibilityChecklist } from "./PartCompatibilityChecklist.jsx";
 import { MinusCircle, Plus } from "@untitledui/icons";
 import { useEffect, useMemo, useState } from "react";
 import { ActionFooter, FormErrorSummary, FormField, OperationalForm, textEntryProps } from "../../components/forms/index.js";
@@ -15,6 +16,7 @@ function fieldIsEditable(part, field) {
 
 export function PartIdentityEditor({ part, readOnly = false, onEditStateChange, onReload, onSaved }) {
   const [draft, setDraft] = useState(() => createPartIdentityDraft(part));
+  const [compatibilityKeys, setCompatibilityKeys] = useState(() => (part.compatibility || []).map(({ id }) => id));
   const [errors, setErrors] = useState({});
   const [busy, setBusy] = useState(false);
   const [conflict, setConflict] = useState(null);
@@ -41,7 +43,10 @@ export function PartIdentityEditor({ part, readOnly = false, onEditStateChange, 
     trackingMode: String(part.trackingMode || ""),
   }, part.version);
   const draftPayload = partIdentityPayload(draft, part.version);
-  const dirty = JSON.stringify(draftPayload) !== JSON.stringify(savedPayload);
+  const savedCompatibility = part.compatibility || [];
+  const compatibilityChanged = compatibilityKeys.length !== savedCompatibility.length
+    || savedCompatibility.some(({ id }) => !compatibilityKeys.includes(id));
+  const dirty = compatibilityChanged || JSON.stringify(draftPayload) !== JSON.stringify(savedPayload);
 
   useEffect(() => {
     onEditStateChange?.({ busy, dirty });
@@ -50,6 +55,7 @@ export function PartIdentityEditor({ part, readOnly = false, onEditStateChange, 
 
   useEffect(() => {
     setDraft(createPartIdentityDraft(part));
+    setCompatibilityKeys((part.compatibility || []).map(({ id }) => id));
     setErrors({});
     setConflict(null);
     setMessage("");
@@ -94,6 +100,7 @@ export function PartIdentityEditor({ part, readOnly = false, onEditStateChange, 
 
   function reset() {
     setDraft(createPartIdentityDraft(part));
+    setCompatibilityKeys((part.compatibility || []).map(({ id }) => id));
     setErrors({});
     setConflict(null);
     setMessage("");
@@ -120,7 +127,9 @@ export function PartIdentityEditor({ part, readOnly = false, onEditStateChange, 
     try {
       const result = await api(`/api/office/inventory/parts/${encodeURIComponent(part.catalogPartId)}`, {
         method: "PATCH",
-        body: JSON.stringify(partIdentityPayload(draft, part.version)),
+        body: JSON.stringify({ ...draftPayload, ...(compatibilityChanged ? {
+          compatibilityKeys, compatibilityBaseKeys: savedCompatibility.map(({ id }) => id),
+        } : {}) }),
       });
       onSaved?.(result.part || result);
     } catch (error) {
@@ -156,10 +165,15 @@ export function PartIdentityEditor({ part, readOnly = false, onEditStateChange, 
         {!providerManaged ? <FormField id="inventory-category" label="Category">
           <input {...textEntryProps("name")} maxLength={240} value={draft.category} onChange={(event) => update("category", event.target.value)} disabled={readOnly || busy || !fieldIsEditable(part, "category")} />
         </FormField> : null}
+        <FormField id="inventory-tax-category" label="Tax category">
+          <Dropdown aria-label="Tax category" value={draft.taxCategoryCode} onChange={(event) => update("taxCategoryCode", event.target.value)} disabled={readOnly || busy || !fieldIsEditable(part, "taxCategoryCode")}>
+            <option value="">Review before billing</option><option value="replacement_part">Replacement part</option><option value="ordinary_repair_labor">Standard repair labor</option><option value="fabrication_labor">Fabrication labor</option><option value="core_charge">Core charge</option><option value="shop_supply">Shop supply</option><option value="fee">Fee</option><option value="other_review">Other — review</option>
+          </Dropdown>
+        </FormField>
         {!providerManaged ? <FormField id="inventory-catalog-barcode" label="Catalog barcode">
           <input {...textEntryProps("identifier")} autoComplete="off" maxLength={200} value={draft.barcode} onChange={(event) => update("barcode", event.target.value)} disabled={readOnly || busy || !fieldIsEditable(part, "barcode")} />
         </FormField> : null}
-        <FormField id="inventory-unit" label="Unit">
+        <FormField id="inventory-unit" label="Stock unit">
           <UnitOfMeasurePicker uomCode={draft.uomCode} allowedUomCodes={allowedUomCodes} onChange={(value) => update("uomCode", value)} disabled={busy} readOnly={readOnly || !uomEditable} />
         </FormField>
         <FormField id="inventory-tracking-mode" label="Tracking" error={errors.trackingMode} required>
@@ -172,6 +186,16 @@ export function PartIdentityEditor({ part, readOnly = false, onEditStateChange, 
           </Dropdown>
         </FormField>
       </div>
+      <PartCompatibilityChecklist
+        key={part.catalogPartId}
+        catalogPartId={part.catalogPartId}
+        companyId={part.companyId}
+        saved={savedCompatibility}
+        selected={compatibilityKeys}
+        onChange={setCompatibilityKeys}
+        disabled={busy}
+        readOnly={readOnly}
+      />
       <details className="inventory-part-editor-references">
         <summary><span><strong id="inventory-reference-numbers-title">Reference numbers</strong><small>{draft.referenceNumbers.length ? `${draft.referenceNumbers.length} added` : "Optional"}</small></span></summary>
         <div className="inventory-part-editor-reference-content" aria-labelledby="inventory-reference-numbers-title">

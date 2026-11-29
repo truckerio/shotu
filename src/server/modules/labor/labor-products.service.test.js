@@ -4,6 +4,7 @@ import test from "node:test";
 import {
   addLaborProduct,
   changeLaborProductPin,
+  changeLaborProductTaxCategory,
   readLaborProducts,
   readLaborProductRates,
   reviseLaborProductRate,
@@ -41,6 +42,7 @@ test("list is location scoped and reports role capabilities", async () => {
     items: [{ id: PRODUCT_ID, name: "Diagnostics", code: "DIAG", uomCode: "hr", pinned: true }],
     canCreate: true,
     canPin: false,
+    canEditTax: false,
   });
 });
 
@@ -57,6 +59,10 @@ test("labor commercial facts are visible to office but redacted from mechanics",
 test("service requires authentication and prevents unauthorized creation", async () => {
   await assert.rejects(readLaborProducts(new URLSearchParams({ locationId: LOCATION_ID }), null), (error) => error.statusCode === 401);
   await assert.rejects(addLaborProduct({ locationId: LOCATION_ID, name: "Diagnostics" }, context("mechanic")), (error) => error.statusCode === 403);
+  await assert.rejects(addLaborProduct({ locationId: LOCATION_ID, name: "Diagnostics", taxCategoryCode: "ordinary_repair_labor" }, context("office"), {
+    findLocation: async () => location,
+    createProduct: async () => assert.fail("Office tax classification reached persistence"),
+  }), (error) => error.statusCode === 403);
 });
 
 test("cross-tenant location is hidden before catalog access", async () => {
@@ -89,6 +95,7 @@ test("mixed roles use the location company role for commercial data and mutation
   });
   assert.equal(result.canCreate, false);
   assert.equal(result.canPin, false);
+  assert.equal(result.canEditTax, false);
   assert.equal(result.items[0].odooPricing, undefined);
   let created = false;
   await assert.rejects(addLaborProduct({ locationId: LOCATION_ID, name: "Diagnostics" }, mixed, {
@@ -118,17 +125,20 @@ test("create trims and persists the optional repair-order description", async ()
     locationId: LOCATION_ID,
     name: "Diagnostics",
     description: " Diagnose the no-start condition. ",
-  }, context(), {
+    taxCategoryCode: "ordinary_repair_labor",
+  }, context("admin"), {
     findLocation: async () => location,
     createProduct: async (input) => {
       assert.equal(input.description, "Diagnose the no-start condition.");
+      assert.equal(input.taxCategoryCode, "ordinary_repair_labor");
       return {
         kind: "created",
-        product: { id: PRODUCT_ID, name: "Diagnostics", code: "", description: input.description, uomCode: "hr", pinned: false },
+        product: { id: PRODUCT_ID, name: "Diagnostics", code: "", description: input.description, uomCode: "hr", taxCategoryCode: input.taxCategoryCode, pinned: false },
       };
     },
   });
   assert.equal(result.description, "Diagnose the no-start condition.");
+  assert.equal(result.taxCategoryCode, "ordinary_repair_labor");
 });
 
 test("pin is admin-only and validates the path id", async () => {
@@ -140,6 +150,30 @@ test("pin is admin-only and validates the path id", async () => {
     locationId: LOCATION_ID,
     pinned: true,
   }, context("admin")), (error) => error.statusCode === 404);
+});
+
+test("tax category edit is admin-only, company scoped, nullable, and version checked", async () => {
+  let command;
+  const dependencies = {
+    findLocation: async () => location,
+    updateTaxCategory: async (input) => { command = input; return { kind: "updated", product: { id: PRODUCT_ID, version: 3, taxCategoryCode: input.taxCategoryCode } }; },
+  };
+  const saved = await changeLaborProductTaxCategory(PRODUCT_ID, {
+    locationId: LOCATION_ID, expectedVersion: 2, taxCategoryCode: "fabrication_labor",
+  }, context("admin"), dependencies);
+  assert.deepEqual(command, { companyId: COMPANY_ID, locationId: LOCATION_ID, productId: PRODUCT_ID, expectedVersion: 2, taxCategoryCode: "fabrication_labor", actorId: "actor-1" });
+  assert.equal(saved.taxCategoryCode, "fabrication_labor");
+  await changeLaborProductTaxCategory(PRODUCT_ID, {
+    locationId: LOCATION_ID, expectedVersion: 3, taxCategoryCode: null,
+  }, context("admin"), dependencies);
+  assert.equal(command.taxCategoryCode, null);
+  await assert.rejects(changeLaborProductTaxCategory(PRODUCT_ID, {
+    locationId: LOCATION_ID, expectedVersion: 2, taxCategoryCode: "ordinary_repair_labor",
+  }, context("office"), dependencies), (error) => error.statusCode === 403);
+  await assert.rejects(changeLaborProductTaxCategory(PRODUCT_ID, {
+    locationId: LOCATION_ID, expectedVersion: 2, taxCategoryCode: "ordinary_repair_labor",
+  }, context("admin"), { ...dependencies, updateTaxCategory: async () => ({ kind: "stale" }) }),
+  (error) => error.statusCode === 409 && error.code === "LABOR_PRODUCT_VERSION_CONFLICT");
 });
 
 test("trusted selection reloads the active record and emits a server snapshot", async () => {

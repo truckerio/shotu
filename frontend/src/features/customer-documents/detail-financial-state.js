@@ -23,7 +23,22 @@ export function detailDiscountIntent(formData = {}, estimate = null) {
   if (!estimate || formData.customerDocumentAdjustmentBaseRevisionId === estimate.id) {
     return formData.customerDocumentAdjustments || empty;
   }
-  return { ...empty, documentDiscount: estimate.snapshot?.discountEvidence?.documentDiscount || null };
+  const evidence = estimate.snapshot?.discountEvidence;
+  const historicalLineDiscounts = (estimate.snapshot?.lines || [])
+    .filter((line) => Number(line.lineDiscount) > 0)
+    .map((line) => ({
+      lineId: line.id,
+      discount: {
+        kind: "fixed",
+        value: String(line.lineDiscount),
+        reason: line.source?.discountReason || "Original Estimate line discount",
+      },
+    }));
+  return {
+    ...empty,
+    lineDiscounts: Array.isArray(evidence?.lineDiscounts) ? evidence.lineDiscounts : historicalLineDiscounts,
+    documentDiscount: evidence?.documentDiscount || null,
+  };
 }
 
 export function detailDiscountIntentForSummary(formData, summary) {

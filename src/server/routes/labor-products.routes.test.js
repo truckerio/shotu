@@ -33,7 +33,7 @@ test("labor routes keep the agreed list, create, and pin envelopes", async () =>
     findLocation: async () => ({ id: LOCATION_ID, company_id: COMPANY_ID }),
     listProducts: async () => [item],
   });
-  assert.deepEqual(list.responses, [{ status: 200, payload: { items: [item], canCreate: true, canPin: true } }]);
+  assert.deepEqual(list.responses, [{ status: 200, payload: { items: [item], canCreate: true, canPin: true, canEditTax: true } }]);
 
   const create = harness("POST", "/api/labor-products", { locationId: LOCATION_ID, name: "Diagnostics" });
   await handleLaborProductsApi(create.req, create.res, create.url, create.helpers, {
@@ -62,5 +62,26 @@ test("labor routes keep the agreed list, create, and pin envelopes", async () =>
     laborProductId: PRODUCT_ID,
     locationId: LOCATION_ID,
     pinned: true,
+  }]);
+});
+
+test("labor PATCH routes reviewed tax category edits through the versioned admin command", async () => {
+  const edit = harness("PATCH", `/api/labor-products/${PRODUCT_ID}`, {
+    locationId: LOCATION_ID, expectedVersion: 2, taxCategoryCode: "ordinary_repair_labor",
+  });
+  await handleLaborProductsApi(edit.req, edit.res, edit.url, edit.helpers, {
+    findLocation: async () => ({ id: LOCATION_ID, company_id: COMPANY_ID }),
+    updateTaxCategory: async (input) => ({ kind: "updated", product: {
+      id: input.productId, version: 3, taxCategoryCode: input.taxCategoryCode,
+    } }),
+  });
+  assert.equal(edit.responses[0].payload.item.taxCategoryCode, "ordinary_repair_labor");
+  assert.deepEqual(edit.events, [{
+    type: "labor_product_tax_category_changed",
+    requestId: "request-1",
+    actorId: "admin-1",
+    laborProductId: PRODUCT_ID,
+    locationId: LOCATION_ID,
+    taxCategoryCode: "ordinary_repair_labor",
   }]);
 });

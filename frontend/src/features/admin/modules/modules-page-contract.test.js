@@ -47,9 +47,9 @@ test("admin shell exposes Modules as a first-class destination", () => {
 });
 
 test("Modules page keeps shared keyboard dropdowns and responsive containment contracts", () => {
-  assert.match(page, /<ContextBreadcrumbs/);
-  assert.match(page, /label: "Modules"/);
-  assert.match(page, /href: "\/\?adminView=modules"/);
+  assert.match(page, /<BackNavigation/);
+  assert.match(page, /Back to Modules<\/BackNavigation>/);
+  assert.match(page, /href="\/\?adminView=modules"/);
   assert.match(page, /isPlainPrimaryActivation\(event\)/);
   assert.match(page, /\.admin-module-card/);
   assert.match(page, /focus\(\{ preventScroll: true \}\)/);

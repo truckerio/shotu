@@ -1,6 +1,8 @@
+import { useEffect } from "react";
 import { Dropdown } from "../../../components/forms/Dropdown.jsx";
 import { Copy01, XClose } from "@untitledui/icons";
-import { NarrativeField } from "../../../components/forms/NarrativeField.jsx";
+import { BusinessAddressField } from "../../../components/forms/BusinessAddressField.jsx";
+import { api } from "../../../lib/api.js";
 import { textEntryProps } from "../../../components/forms/text-entry-policy.js";
 import { Button } from "../../../components/ui/Button.jsx";
 import { Checkbox } from "../../../components/ui/Checkbox.jsx";
@@ -49,6 +51,7 @@ export function AdminLocationDialogs({
   setModal,
   busy,
   error,
+  allLocations = [],
   locationDraft,
   setLocationDraft,
   onCreateLocation,
@@ -64,14 +67,19 @@ export function AdminLocationDialogs({
   inviteUrl,
   onCopyInviteLink,
 }) {
+  const companies = [...new Map(allLocations.map(location => [location.company_id || location.companyId, location.company_name || location.companyName || "Company"])).entries()];
+  const companyId = locationDraft.companyId || companies[0]?.[0] || "";
+  useEffect(() => { if (modal === "location" && companyId && !locationDraft.companyId) setLocationDraft(current => ({ ...current, companyId })); }, [modal, companyId, locationDraft.companyId, setLocationDraft]);
   return (
     <>
       {modal === "location" ? (
         <Modal title="New location" onClose={() => setModal("")}>
           <form className="admin-modal-form" onSubmit={onCreateLocation}>
+            {companies.length > 1 ? <label><span>Company</span><Dropdown aria-label="Location company" value={companyId} disabled={busy} onChange={event => setLocationDraft(current => ({ ...current, companyId: event.target.value }))}>{companies.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</Dropdown></label> : null}
             <label><span>Name</span><input {...textEntryProps("name")} required value={locationDraft.name} onChange={(event) => setLocationDraft((current) => ({ ...current, name: event.target.value }))} /></label>
             <label><span>Type</span><Dropdown value={locationDraft.type} onChange={(event) => setLocationDraft((current) => ({ ...current, type: event.target.value }))}><option value="yard">Yard</option><option value="shop">Shop</option><option value="office">Office</option></Dropdown></label>
-            <label><span>Address</span><NarrativeField singleLine value={locationDraft.address} onChange={(event) => setLocationDraft((current) => ({ ...current, address: event.target.value }))} /></label>
+            <BusinessAddressField value={locationDraft.address} onChange={address => setLocationDraft(current => ({ ...current, address }))} request={api} scope="new-location" disabled={busy} />
+            {error ? <p role="alert">{error}</p> : null}
             <Button variant="primary" type="submit" disabled={busy}>Create location</Button>
           </form>
         </Modal>

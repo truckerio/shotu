@@ -59,7 +59,7 @@ export function OfficeRequestCard({ request, detail, onChanged }) {
               quantity={review.form.quantity}
               uomCode={review.form.uomCode}
               onQuantityChange={(value) => review.update("quantity", value)}
-              onUomCodeChange={review.updateRequestUnit}
+              unitReadOnly
               quantityLabel={t("parts.quantity")}
               unitLabel={t("parts.unit")}
             />

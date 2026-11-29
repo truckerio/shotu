@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { AlertCircle, FileCheck02, Key01, RefreshCw01, Trash01, XClose } from "@untitledui/icons";
 import { PageHeader } from "../../../components/layout/PageHeader.jsx";
 import { Button } from "../../../components/ui/Button.jsx";
-import { ContextBreadcrumbs } from "../../../components/ui/ContextBreadcrumbs.jsx";
+import { BackNavigation } from "../../../components/ui/BackNavigation.jsx";
 import { isPlainPrimaryActivation } from "../../../components/ui/context-navigation.js";
 import { api } from "../../../lib/api.js";
 import { integrationProvider } from "./provider-registry.js";
@@ -91,7 +91,7 @@ export function IntegrationsSettings({ onOpenTemplates, additionalSettings = nul
     setSelectedIntegration(integrationId);
   }
 
-  function followSettingsBreadcrumb(event) {
+  function handleBackToSettings(event) {
     if (!isPlainPrimaryActivation(event)) return;
     event.preventDefault();
     const returnTitle = detailTitle;
@@ -197,14 +197,7 @@ export function IntegrationsSettings({ onOpenTemplates, additionalSettings = nul
       <PageHeader
         title={detailTitle}
         subtitle={detailSubtitle}
-        leading={selectedIntegration ? <ContextBreadcrumbs
-          items={[{
-            label: "Settings",
-            href: "/?adminView=settings&settingsTab=integrations",
-            onClick: followSettingsBreadcrumb,
-          }]}
-          current={detailTitle}
-        /> : null}
+        leading={selectedIntegration ? <BackNavigation href="/?adminView=settings&settingsTab=integrations" onClick={handleBackToSettings}>Back to Settings</BackNavigation> : null}
       />
 
       {!selectedIntegration ? (

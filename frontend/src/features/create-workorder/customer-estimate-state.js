@@ -1,7 +1,7 @@
 import { emptyCustomerDocumentAdjustments } from "../customer-documents/customer-estimate-api.js";
 
 export function customerEstimateActionPending({ busy, draft, draftStatus }) {
-  return Boolean(busy || (draft?.id && draft.status === "active" && ["dirty", "saving"].includes(draftStatus)));
+  return Boolean(busy || ((!draft || draft.status === "active") && ["dirty", "saving"].includes(draftStatus)));
 }
 
 export function customerDocumentAdjustmentsFromForm(value) {

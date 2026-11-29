@@ -100,7 +100,7 @@ try {
   runNode(["src/server/db/migrate.js"], environment);
   runNode(["src/server/db/migrate.js"], environment);
   runNode(
-    ["--test", "scripts/qa/customer-repair-portal.integration.test.js"],
+    ["--test", "scripts/qa/customer-repair-portal.integration.test.js", "scripts/qa/service-estimate-workflow.integration.js"],
     environment,
   );
   if (browserScript) runNode([browserScript], environment);

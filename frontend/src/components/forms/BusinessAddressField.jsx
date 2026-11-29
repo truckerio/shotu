@@ -1,16 +1,17 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { FormField } from "./FormField.jsx";
 import { createGoogleAddressSession, loadGoogleAddressLibrary } from "./google-address-suggestions.js";
 import googleMapsAttribution from "./google-maps-attribution.svg";
 import "./business-address-field.css";
 
-export function BusinessAddressField({ value = "", onChange, request, scope = "", disabled = false }) {
+export function BusinessAddressField({ value = "", onChange, request, scope = "", disabled = false, compact = false }) {
   const [apiKey, setApiKey] = useState("");
   const [query, setQuery] = useState("");
   const [focused, setFocused] = useState(false);
   const [suggestions, setSuggestions] = useState([]);
   const [activeIndex, setActiveIndex] = useState(-1);
   const listId = `business-address-${useId().replaceAll(":", "")}`;
+  const inputRef = useRef(null);
   const initialRequest = useRef(request);
   const generation = useRef(0);
   const session = useRef(null);
@@ -18,6 +19,19 @@ export function BusinessAddressField({ value = "", onChange, request, scope = ""
   const lastValue = useRef(value);
   live.current.value = value;
   live.current.scope = scope;
+
+  useLayoutEffect(() => {
+    if (!compact) return undefined;
+    const resize = () => {
+      const input = inputRef.current;
+      if (!input) return;
+      input.style.height = 'auto';
+      input.style.height = `${Math.max(44, input.scrollHeight + input.offsetHeight - input.clientHeight)}px`;
+    };
+    resize();
+    window.addEventListener('resize', resize);
+    return () => window.removeEventListener('resize', resize);
+  }, [compact, value]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -89,8 +103,8 @@ export function BusinessAddressField({ value = "", onChange, request, scope = ""
     }
   }
 
-  return <FormField label="Business address" hint="Include city, state, and ZIP.">{(accessibility) => <div className="business-address-field">
-    <textarea id={accessibility.id} aria-describedby={accessibility.describedBy} aria-label="Business address" rows="3" value={value} disabled={disabled}
+  return <FormField label="Business address" hint={compact ? "" : "Include city, state, and ZIP."}>{(accessibility) => <div className={`business-address-field${compact ? " is-compact" : ""}`}>
+    <textarea ref={inputRef} placeholder={compact ? "Street, city, state, ZIP" : undefined} id={accessibility.id} aria-describedby={accessibility.describedBy} aria-label="Business address" rows={compact ? 1 : 3} value={value} disabled={disabled}
       role="combobox" aria-autocomplete="list" aria-expanded={Boolean(suggestions.length)} aria-controls={suggestions.length ? listId : undefined} aria-activedescendant={activeIndex >= 0 ? `${listId}-${activeIndex}` : undefined}
       onChange={(event) => edit(event.target.value)} onKeyDown={keyDown}
       onFocus={() => { live.current.focused = true; setFocused(true); }} onBlur={() => { live.current.focused = false; setFocused(false); dismiss(); }} />

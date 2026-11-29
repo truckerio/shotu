@@ -8,6 +8,7 @@ const sourceMigration = readFileSync(new URL("../../db/migrations/078_inventory_
 const reviewedBinMigration = readFileSync(new URL("../../db/migrations/079_inventory_count_reviewed_bin_location.sql", import.meta.url), "utf8");
 const reviewAuditMigration = readFileSync(new URL("../../db/migrations/081_inventory_count_review_audit.sql", import.meta.url), "utf8");
 const positionPrecisionMigration = readFileSync(new URL("../../db/migrations/164_inventory_count_import_position_precision.sql", import.meta.url), "utf8");
+const catalogIdentityMigration = readFileSync(new URL("../../db/migrations/213_catalog_stock_identity_cutover.sql", import.meta.url), "utf8");
 const movementMigration = readFileSync(new URL("../../db/migrations/072_inventory_movement_generic_receipts.sql", import.meta.url), "utf8");
 const authorityAuditMigration = readFileSync(new URL("../../db/migrations/073_inventory_count_authority_audit.sql", import.meta.url), "utf8");
 const repository = readFileSync(new URL("../../db/repositories/inventory-count-imports.repo.js", import.meta.url), "utf8");
@@ -16,6 +17,12 @@ const workspace = readFileSync(new URL("../../../../frontend/src/features/invent
 const panel = readFileSync(new URL("../../../../frontend/src/features/inventory/InventoryCountImportPanel.jsx", import.meta.url), "utf8");
 const operationalTable = readFileSync(new URL("../../../../frontend/src/components/ui/OperationalDataTable.jsx", import.meta.url), "utf8");
 const operationalTableStyles = readFileSync(new URL("../../../../frontend/src/components/ui/operational-data-table.css", import.meta.url), "utf8");
+
+function inventoryCountBalanceUpsert(source) {
+  const match = source.match(/insert into inventory_items \([\s\S]*?\) values \([\s\S]*?\)\s*on conflict \([\s\S]*?\) where catalog_part_id is not null and source_provider = 'local' do nothing\s*returning id/i);
+  assert.ok(match, "count apply must insert through the catalog-scoped local-stock partial index");
+  return match[0].replace(/\s+/g, " ").trim();
+}
 
 test("stock count migration preserves draft evidence and separates it from seller invoices", () => {
   assert.match(migration, /create table inventory_count_imports/i);
@@ -46,7 +53,6 @@ test("stock count apply is scoped, locked, idempotent, classification-aware, and
   assert.match(repository, /pg_advisory_xact_lock/i);
   assert.match(repository, /count-import:\$\{stocktake\.id\}:row:/i);
   assert.match(repository, /source_provider = 'local'/i);
-  assert.match(repository, /\) do nothing\s+returning id/i);
   assert.match(repository, /INVENTORY_COUNT_BATCH_UNIT_LIMIT = 500/i);
   assert.doesNotMatch(repository, /unit_limit_exceeded/i);
   assert.match(repository, /> 100_000_000/i);
@@ -71,6 +77,16 @@ test("stock count apply is scoped, locked, idempotent, classification-aware, and
     .split("export async function deleteExpiredInventoryCountSources")[0];
   assert.doesNotMatch(listSource, /select stocktake\.\*/i);
   assert.doesNotMatch(listSource, /source_ciphertext[^\n]*,/i);
+});
+
+test("count apply targets the catalog-scoped local-stock identity and rejects stale conflict targets", () => {
+  assert.match(catalogIdentityMigration, /create unique index inventory_items_company_location_catalog_uom_uidx[\s\S]*?\(\s*company_id,[\s\S]*?coalesce\(location_id, '00000000-0000-0000-0000-000000000000'::uuid\),[\s\S]*?catalog_part_id,[\s\S]*?uom_code\s*\) where catalog_part_id is not null and source_provider = 'local'/i);
+  assert.match(catalogIdentityMigration, /create unique index inventory_items_company_location_legacy_uom_uidx[\s\S]*?normalized_part_number,[\s\S]*?uom_code\s*\) where catalog_part_id is null or source_provider <> 'local'/i);
+
+  const upsert = inventoryCountBalanceUpsert(repository);
+  assert.match(upsert, /on conflict \( company_id, \(coalesce\(location_id, '00000000-0000-0000-0000-000000000000'::uuid\)\), catalog_part_id, uom_code \) where catalog_part_id is not null and source_provider = 'local' do nothing returning id/i);
+  assert.doesNotMatch(upsert, /on conflict \([\s\S]*?normalized_part_number/i, "a legacy number-based target would collapse distinct catalog parts that share a number");
+  assert.doesNotMatch(upsert, /\) do nothing returning id/i, "a predicate-free target cannot select the local-stock partial index");
 });
 
 test("inventory UI keeps count upload inside Inventory and requires physical confirmation", () => {

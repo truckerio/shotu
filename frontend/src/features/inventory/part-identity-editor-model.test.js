@@ -6,7 +6,7 @@ const draft = (overrides = {}) => ({ description: "Oil filter", partNumber: "LF-
 
 test("part identity payload trims optional metadata and removes blank reference rows", () => {
   assert.deepEqual(partIdentityPayload(draft({ description: " Oil filter ", referenceNumbers: [{ value: " WIX-1 " }, { value: " " }] }), 4), {
-    expectedVersion: 4, description: "Oil filter", partNumber: "LF-1", manufacturer: "Fleet", category: "Filters", barcode: "123", uomCode: "ea", trackingMode: "quantity", referenceNumbers: ["WIX-1"],
+    expectedVersion: 4, description: "Oil filter", partNumber: "LF-1", manufacturer: "Fleet", category: "Filters", taxCategoryCode: null, barcode: "123", uomCode: "ea", trackingMode: "quantity", referenceNumbers: ["WIX-1"],
   });
 });
 

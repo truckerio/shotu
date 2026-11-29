@@ -69,7 +69,6 @@
   min-width: 0;
   padding: 16px;
 }
-.inventory-location-detail-back { display: none; }
 .inventory-location-tree-items {
   display: grid;
 }
@@ -243,35 +242,12 @@
   font-size: 13px;
   font-weight: 700;
 }
-.inventory-location-breadcrumb ol {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px;
+.inventory-location-context {
   margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.inventory-location-breadcrumb li {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-.inventory-location-breadcrumb button {
-  min-height: 30px;
-  padding: 4px 7px;
-  border: 0;
-  border-radius: 5px;
-  color: #475467;
-  background: transparent;
-  font: inherit;
+  color: #667085;
   font-size: 12px;
-  cursor: pointer;
+  overflow-wrap: anywhere;
 }
-.inventory-location-breadcrumb button:hover { background: #f2f4f7; }
-.inventory-location-breadcrumb button[aria-current="location"] { color: #175cd3; font-weight: 700; }
-.inventory-location-breadcrumb button:focus-visible { outline: 3px solid #84caff; }
-.inventory-location-breadcrumb svg { width: 14px; color: #98a2b3; }
 .inventory-location-children {
   overflow: hidden;
   border: 1px solid #e4e7ec;
@@ -449,7 +425,6 @@
     grid-template-columns: minmax(0, 1fr);
   }
   .inventory-location-layout.has-detail .inventory-location-tree { display: none; }
-  .inventory-location-detail-back { display: inline-flex; }
   .inventory-location-tree {
     max-height: 330px;
     overflow: auto;

@@ -12,6 +12,7 @@ import {
   vehicleCompanyId,
   vehicleMileage,
   vehicleModelText,
+  vehicleSupportsLiveLocationRefresh,
   vehiclesForCompany,
 } from "./vehicle-lookup-model.js";
 import {
@@ -52,6 +53,7 @@ export function useVehicleLookupController({
 
   const refreshVehicleLocation = useCallback(async (vehicle = selectedVehicleRef.current) => {
     if (!vehicle?.id) return null;
+    if (!vehicleSupportsLiveLocationRefresh(vehicle)) return null;
     if (Date.now() < locationBackoffUntilRef.current) return null;
     const requestedVehicleId = vehicle.id;
     if (
@@ -123,7 +125,7 @@ export function useVehicleLookupController({
     setUnitLookupQuery(vehiclePatch.unitNo);
     setVehicleLookup({
       loading: false,
-      status: `${vehicle.unit_no || vehicle.name || "Vehicle"} applied from Samsara.`,
+      status: `${vehicle.unit_no || vehicle.name || "Vehicle"} applied${vehicleSupportsLiveLocationRefresh(vehicle) ? " from Samsara" : ""}.`,
       results: [],
     });
     setSelectedVehicle(vehicle);

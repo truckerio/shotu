@@ -1,8 +1,10 @@
 import { FormValidationDialog } from '../../components/forms/FormValidationDialog.jsx';
 import { laborProductSelectionPatch } from "../../components/workorders/labor-product-selector-model.js";
+import { ServicePresetPicker } from "../../components/workorders/ServicePresetPicker.jsx";
 import { OperationalForm } from "../../components/forms/index.js";
 import { WorkorderCreateModuleHost } from "../workorder-modules/WorkorderCreateModuleHost.jsx";
 import { createWorkorderSummaryErrors } from "./create-workorder-validation.js";
+import { createWorkorderUsesQuotation } from "./workorder-draft.js";
 import { interfaceText } from "../../i18n/index.js";
 
 export const CREATE_WORKORDER_FORM_ID = "create-workorder-form";
@@ -63,6 +65,7 @@ export function CreateWorkorderForm({
       : interfaceText(locale, `create.validation.${key}`),
   ]));
   const summaryErrors = createWorkorderSummaryErrors(localizedErrors);
+  const quotation = createWorkorderUsesQuotation(actorRole, form);
   const moduleProps = {
     assignment: { activeSection: mobileSection, assignment, locale, onChange: onAssignmentChange, presentation },
     concern: { activeSection: mobileSection, errors: localizedErrors, form, locale, onChange: onFieldChange, presentation },
@@ -79,6 +82,7 @@ export function CreateWorkorderForm({
       selectedVehicle,
     },
     parts: {
+      assetId: selectedVehicle?.id,
       actorId,
       actorRole,
       discountControl: customerDiscountControl,
@@ -92,7 +96,11 @@ export function CreateWorkorderForm({
       locationId: form.locationId,
       parts: form.parts,
       pricing: createPricing,
+      quotation,
       customerEstimateProjection,
+      servicePresetControl: ["admin", "office"].includes(actorRole)
+        ? <ServicePresetPicker form={form} onFieldChange={onFieldChange} disabled={busy} />
+        : null,
       laborPriceSelection: form.laborPriceSelection,
       laborCustomUnitPrice: form.laborCustomUnitPrice,
       onAdd: onAddPart,
@@ -102,7 +110,10 @@ export function CreateWorkorderForm({
         onFieldChange("laborPriceSelection", value);
         onFieldChange("laborCustomUnitPrice", "");
       },
-      onLaborCustomUnitPriceChange: (value) => onFieldChange("laborCustomUnitPrice", value),
+      onLaborCustomUnitPriceChange: (value) => {
+        if (quotation) onFieldChange("laborPriceSelection", "selling_price");
+        onFieldChange("laborCustomUnitPrice", value);
+      },
       onLaborProductChange: presentation === "one-page" ? (value) => Object.entries(laborProductSelectionPatch(form, value)).forEach(([field, next]) => onFieldChange(field, next)) : undefined,
       onLaborRepairOrderChange: (value) => onFieldChange("workPerformed", value),
       onRemove: onRemovePart,

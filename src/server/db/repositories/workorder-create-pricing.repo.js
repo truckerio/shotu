@@ -63,6 +63,7 @@ function priceEvidence(price) {
 
 export function createPricingFingerprint(input, parts, labor) {
   return createHash("sha256").update(JSON.stringify({
+    ...(input.pricing?.mode === "quotation" ? { mode: "quotation" } : {}),
     companyId: input.companyId, locationId: input.locationId,
     formParts: (input.formData?.parts || []).map((row) => ({ catalogPartId: row.catalogPartId || null,
       quantity: String(row.qty), uomCode: row.uomCode || "ea", purchaseRequested: row.purchaseRequested === true })),
@@ -70,8 +71,14 @@ export function createPricingFingerprint(input, parts, labor) {
     laborProductId: input.formData?.laborProduct?.productId || null,
     laborHours: String(input.formData?.laborHours || ""),
     laborUomCode: input.formData?.laborProduct?.uomCode || "hr",
-    parts: [...parts].sort((a,b) => a.partIndex-b.partIndex).map((row) => ({ partIndex: row.partIndex, price: priceEvidence(row.price) })),
-    labor: priceEvidence(labor?.price),
+    parts: [...parts].sort((a,b) => a.partIndex-b.partIndex).map((row) => ({
+      partIndex: row.partIndex,
+      taxCategoryCode: row.taxCategoryCode || null,
+      price: priceEvidence(row.price),
+      ...(input.pricing?.mode === "quotation" && row.trackingMode === "no_stock" && row.price?.uomCode === "hr"
+        ? { lineType: "labor" } : {}),
+    })),
+    labor: { taxCategoryCode: labor?.taxCategoryCode || null, price: priceEvidence(labor?.price) },
   })).digest("hex");
 }
 
@@ -79,23 +86,29 @@ export async function readCreatePricing(input, transactionClient = null) {
   const client = transactionClient || await getPool().connect();
   try {
     if (!transactionClient) await client.query("begin isolation level repeatable read read only");
+    const quotation = input.pricing?.mode === "quotation";
     const parts = [];
     const depleted = new Map();
     const layerCache = new Map();
     const selections = new Map((input.pricing?.parts || []).map((row) => [row.partIndex, row]));
     const catalogPartIds = [...new Set((input.formData.parts || []).map((row) => row?.catalogPartId).filter(Boolean))];
     const catalogRows = catalogPartIds.length ? (await client.query(
-      `select id,tracking_mode,uom_code from parts_catalog
+      `select id,tracking_mode,uom_code,tax_category_code from parts_catalog
        where company_id=$1 and id=any($2::uuid[])`,
       [input.companyId, catalogPartIds],
     )).rows : [];
     const catalogById = new Map(catalogRows.map((row) => [row.id, row]));
     for (const [partIndex, sourcePart] of (input.formData.parts || []).entries()) {
-      if (!sourcePart.catalogPartId || sourcePart.purchaseRequested) continue;
-      const selected = selections.get(partIndex);
+      if (!sourcePart.catalogPartId || (sourcePart.purchaseRequested && !quotation)) continue;
+      const selected = selections.get(partIndex) || (quotation ? { partIndex, selection: "selling_price" } : null);
       const selection = selected || { partIndex, selection: "batch_cost" };
       const part = input.formData.parts[partIndex];
       const catalog = catalogById.get(part.catalogPartId);
+      if (quotation && !catalog) {
+        const unavailable = { status: "incomplete", price: null, reason: "The catalog part is unavailable. Select an active catalog part." };
+        parts.push({ partIndex, ...unavailable, options: { selling_price: unavailable } });
+        continue;
+      }
       const scope = [input.companyId, input.locationId, part.catalogPartId, part.uomCode || "ea"];
       const policy = (await client.query(`select candidate.* from inventory_part_selling_policy_versions candidate
         where company_id=$1 and catalog_part_id=$3 and (location_id is null or location_id=$2)
@@ -108,7 +121,7 @@ export async function readCreatePricing(input, transactionClient = null) {
         and not candidate.uses_company_default
           and not exists (select 1 from inventory_part_price_versions newer where newer.company_id=candidate.company_id and newer.catalog_part_id=candidate.catalog_part_id and newer.price_kind=candidate.price_kind and newer.location_id is not distinct from candidate.location_id and newer.version>candidate.version)
         order by (location_id is not null) desc,version desc limit 1`, scope.slice(0, 3))).rows[0];
-      if (catalog?.tracking_mode === "no_stock") {
+      if (catalog?.tracking_mode === "no_stock" || quotation) {
         const unitChanged = catalog.uom_code !== (part.uomCode || "ea");
         const noStockPrice = (selection, source, sourceId) => {
           try {
@@ -143,11 +156,12 @@ export async function readCreatePricing(input, transactionClient = null) {
             : { status: "incomplete", price: null, reason: unitChanged ? "No-stock unit changed."
               : "Configure a fixed selling price for this no-stock item." },
         };
-        const selectedOption = selected ? options[selection.selection] : null;
+        const selectedOption = selected && (!quotation || selection.selection === "selling_price") ? options[selection.selection] : null;
         if (!selected) parts.push({ partIndex, status: "unselected", price: null, options });
         else if (selectedOption?.status === "known") parts.push({
           partIndex,
           status: "known",
+          trackingMode: catalog.tracking_mode,
           price: applyCreatePriceOverride(selectedOption.price, selection.customUnitPrice),
           options,
         });
@@ -254,14 +268,23 @@ export async function readCreatePricing(input, transactionClient = null) {
         parts.push({ partIndex, status: selected ? "incomplete" : "unselected", price: null, reason: error.message, options });
       }
     }
+    for (const row of parts) {
+      const catalog = catalogById.get(input.formData.parts[row.partIndex]?.catalogPartId);
+      row.taxCategoryCode = catalog?.tax_category_code || null;
+      row.trackingMode ||= catalog?.tracking_mode;
+    }
     const rates = await readEffectiveLaborPriceSources({ companyId: input.companyId, locationId: input.locationId,
       productId: input.formData?.laborProduct?.productId }, (sql, params) => client.query(sql, params));
     const currentRates = Object.fromEntries(rates.map((row) => [row.price_kind, { id: row.id, version: row.version,
       locationId: row.location_id, amount: row.amount, currency: row.currency, status: row.amount === null ? "unknown" : "known",
       sellingPolicyVersionId: row.selling_policy_version_id || null,
       configuredPriceVersionId: row.configured_price_version_id || null }]));
-    const labor = { status: "incomplete", price: null, currentRates };
-    const selectedRate = rates.find((row) => row.price_kind === input.pricing?.labor?.selection);
+    const labor = { status: "incomplete", price: null, currentRates,
+      taxCategoryCode: rates[0]?.tax_category_code || null };
+    const laborSelection = input.pricing?.labor?.selection;
+    const allowsLaborSelection = !quotation || laborSelection === "selling_price";
+    if (quotation && laborSelection && !allowsLaborSelection) labor.reason = "Select a labor selling rate for this estimate.";
+    const selectedRate = allowsLaborSelection ? rates.find((row) => row.price_kind === laborSelection) : null;
     if (selectedRate?.amount !== null && selectedRate?.currency && Number(input.formData.laborHours) > 0) {
       try {
         const uomCode = selectedRate.product_uom_code || input.formData?.laborProduct?.uomCode || "hr";
@@ -283,7 +306,7 @@ export async function readCreatePricing(input, transactionClient = null) {
       aggregatePartUsages: parts.filter((row) => row.price).map((row) => ({ status: "reserved", effectiveQuantity: input.formData.parts[row.partIndex].qty, price: row.price })),
       laborPrice: labor.price });
     if (!transactionClient) await client.query("commit");
-    return { fingerprint: createPricingFingerprint(input, parts, labor), parts, labor, summary };
+    return { ...(quotation ? { mode: "quotation" } : {}), fingerprint: createPricingFingerprint(input, parts, labor), parts, labor, summary };
   } catch (error) {
     if (!transactionClient) await client.query("rollback").catch(() => {});
     throw error;

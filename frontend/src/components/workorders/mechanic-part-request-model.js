@@ -4,6 +4,7 @@ import {
   normalizeQuantity,
 } from "../../../../shared/units-of-measure.js";
 import { interfaceText } from "../../i18n/index.js";
+import { quantityAfterCatalogSelection } from "./part-requests/catalog-parts-model.js";
 
 export function mechanicPartsActionState(allowedActions = {}) {
   const canRecordUsedPart = allowedActions.recordUsedParts === true;
@@ -29,7 +30,7 @@ export function createMechanicPartRequestDraft() {
 }
 
 export function withManufacturerPartNumber(draft, partNumber) {
-  return { ...draft, catalogPartId: "", partNumber };
+  return { ...clearCompanyCatalogSelection(draft), partNumber };
 }
 
 export function clearCompanyCatalogSelection(draft) {
@@ -37,6 +38,10 @@ export function clearCompanyCatalogSelection(draft) {
     ...draft,
     catalogPartId: "",
     partNumber: draft.catalogPartId ? "" : draft.partNumber,
+    ...(draft.catalogPartId ? {
+      uomCode: DEFAULT_UOM_CODE,
+      quantity: quantityAfterCatalogSelection(draft.quantity, draft.uomCode, DEFAULT_UOM_CODE),
+    } : {}),
   };
 }
 

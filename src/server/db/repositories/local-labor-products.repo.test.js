@@ -8,6 +8,7 @@ import {
   importOdooLaborProducts,
   listLocalLaborProducts,
   setLocalLaborProductPinned,
+  setLocalLaborProductTaxCategory,
 } from "./local-labor-products.repo.js";
 
 const COMPANY_ID = "11111111-1111-4111-8111-111111111111";
@@ -24,14 +25,14 @@ test("catalog list is company scoped, location pinned, searchable, and pinned fi
   }, async (sql, params) => {
     statement = sql;
     values = params;
-    return { rows: [{ id: PRODUCT_ID, name: "Diagnostics", code: "DIAG", description: "Diagnose no-start", pinned: true }] };
+    return { rows: [{ id: PRODUCT_ID, name: "Diagnostics", code: "DIAG", description: "Diagnose no-start", tax_category_code: "ordinary_repair_labor", pinned: true }] };
   });
   assert.match(statement, /product\.company_id = \$1 and product\.active = true/);
   assert.match(statement, /pin\.location_id = \$2/);
   assert.match(statement, /order by coalesce\(pin\.pinned, false\) desc/i);
   assert.deepEqual(values, [COMPANY_ID, LOCATION_ID, "diag", 50]);
   assert.match(statement, /product\.description/);
-  assert.deepEqual(items, [{ id: PRODUCT_ID, name: "Diagnostics", code: "DIAG", description: "Diagnose no-start", uomCode: "hr", pinned: true }]);
+  assert.deepEqual(items, [{ id: PRODUCT_ID, name: "Diagnostics", code: "DIAG", description: "Diagnose no-start", uomCode: "hr", taxCategoryCode: "ordinary_repair_labor", version: 1, pinned: true }]);
 });
 
 test("trusted lookup requires active company product and active location", async () => {
@@ -65,6 +66,24 @@ test("pin mutation derives the tenant from selected active rows", async () => {
   assert.match(statement, /selected\.description/);
   assert.equal(product.pinned, true);
   assert.equal(product.description, "Diagnose no-start");
+});
+
+test("tax category mutation is tenant scoped, CAS guarded, and writes immutable audit evidence", async () => {
+  const calls = [];
+  const result = await setLocalLaborProductTaxCategory({
+    companyId: COMPANY_ID, locationId: LOCATION_ID, productId: PRODUCT_ID,
+    expectedVersion: 2, taxCategoryCode: "ordinary_repair_labor", actorId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+  }, async (sql, params) => {
+    calls.push({ sql, params });
+    if (sql.includes("with previous as")) return { rows: [{ id: PRODUCT_ID, name: "Diagnostics", code: "DIAG", uom_code: "hr", tax_category_code: "ordinary_repair_labor", version: 3, pinned: false }] };
+    return { rows: [] };
+  });
+  assert.equal(result.kind, "updated");
+  assert.equal(result.product.taxCategoryCode, "ordinary_repair_labor");
+  assert.match(calls[0].sql, /product\.company_id=\$1/);
+  assert.match(calls[0].sql, /product\.version=\$4/);
+  assert.match(calls[0].sql, /insert into local_labor_product_tax_events/);
+  assert.equal(calls[0].params[5], "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
 });
 
 test("Odoo labor snapshot copy is tenant-scoped, unit-aware, replay-safe, and rolls back invalid batches", { skip: !runPostgres }, async () => {

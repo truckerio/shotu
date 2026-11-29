@@ -88,13 +88,16 @@ export async function prepareUserWorkorderDraftSubmission(context, draft, pricin
   requireCompanyRole(context, draft.companyId, ["office", "admin"]);
   if (!draft.locationId) throw invalidRequest("Location is required before creating the workorder.");
   await accessibleLocation(context, draft.locationId, dependencies);
-  const pricing = pricingOverride || draft.payload?.pricing;
+  const requestedPricing = pricingOverride || draft.payload?.pricing;
+  const hasQuotedLines=Number(draft.payload?.formData?.laborHours)>0 || (draft.payload?.formData?.parts||[]).some(part=>part.catalogPartId && Number(part.qty)>0);
+  const pricing=requestedPricing?.mode === "quotation" && !hasQuotedLines ? undefined : requestedPricing;
+  if(pricing?.mode === "quotation" && ["internal_fleet","exempt"].includes(draft.authorizationClassification)) throw new AuthError(409,"WORKORDER_QUOTATION_POLICY_INVALID","Use inventory pricing for an internal fleet or exempt Workorder.");
   if (pricing && !["office", "admin"].includes(actor.role)) throw permissionDenied();
   if (pricing && !pricing.expectedFingerprint) {
     throw new AuthError(409, "WORKORDER_PRICING_PREVIEW_REQUIRED", "Refresh the pricing preview before creating this workorder.");
   }
   const prepared = {
-    ...finalCreateInput({ ...draft, payload: { ...draft.payload, ...(pricing ? { pricing } : {}) } }),
+    ...finalCreateInput({ ...draft, payload: { ...draft.payload, pricing } }),
     createdByRole: actor.role,
     pricingActorId: actor.id,
     authorizationClassification: draft.authorizationClassification,

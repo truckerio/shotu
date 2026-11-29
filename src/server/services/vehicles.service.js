@@ -28,12 +28,21 @@ export function hasValidGpsCoordinates(gps) {
   return hasCoordinate(gps?.latitude) && hasCoordinate(gps?.longitude);
 }
 
-export async function refreshVehicleLocation(id, companyIds) {
-  await migrate();
-  const vehicle = await getVehicleById(id, companyIds);
-  if (!vehicle) throw new Error("Vehicle not found.");
+export async function refreshVehicleLocation(id, companyIds, dependencies = {}) {
+  const migrateDatabase = dependencies.migrate || migrate;
+  const getVehicle = dependencies.getVehicleById || getVehicleById;
+  const updateLocation = dependencies.updateVehicleLocation || updateVehicleLocation;
+  const withClient = dependencies.withSamsaraClient || withSamsaraClient;
+  const recordConnectionFailure = dependencies.recordSamsaraConnectionFailure || recordSamsaraConnectionFailure;
+  await migrateDatabase();
+  const vehicle = await getVehicle(id, companyIds);
+  if (!vehicle) {
+    const error = new Error("Vehicle not found.");
+    error.statusCode = 404;
+    throw error;
+  }
   if (vehicle.provider !== "samsara" || !vehicle.provider_vehicle_id) {
-    throw new Error("Live location is only available for Samsara assets.");
+    return vehicle;
   }
 
   const providerId = String(vehicle.provider_vehicle_id);
@@ -41,25 +50,29 @@ export async function refreshVehicleLocation(id, companyIds) {
   const samsaraId = providerId.replace(/^trailer:/, "");
   let body;
   try {
-    ({ result: body } = await withSamsaraClient(
+    ({ result: body } = await withClient(
       (client) => isTrailer
         ? client.listTrailerStats({ trailerIds: [samsaraId], types: ["gps"] })
         : client.listVehicleStats({ vehicleIds: [samsaraId], types: ["gps"] }),
       { companyId: vehicle.company_id },
     ));
   } catch (error) {
-    throw await recordSamsaraConnectionFailure(vehicle.company_id, error);
+    throw await recordConnectionFailure(vehicle.company_id, error);
   }
   const gps = body.data?.[0]?.gps;
   if (!hasValidGpsCoordinates(gps)) {
     throw new Error("Samsara did not return a GPS location for this asset.");
   }
-  const updatedVehicle = await updateVehicleLocation(
+  const updatedVehicle = await updateLocation(
     vehicle.id,
     vehicle.company_id,
     gps,
     gps.time || vehicle.last_seen_at
   );
-  if (!updatedVehicle) throw new Error("Vehicle not found.");
+  if (!updatedVehicle) {
+    const error = new Error("Vehicle not found.");
+    error.statusCode = 404;
+    throw error;
+  }
   return updatedVehicle;
 }

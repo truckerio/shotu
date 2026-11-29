@@ -45,9 +45,11 @@ export function createRoleRouterFormController({
 
   function updateField(field, value) {
     clearCreateErrors(field);
-    setForm((current) => ({ ...current, [field]: value }));
+    const laborChanged = ["workPerformed", "laborProduct", "laborHours"].includes(field);
+    setForm((current) => ({ ...current, [field]: value, ...(laborChanged && current.laborTaxKind ? { laborTaxKind: "" } : {}), ...(laborChanged && current.repairTaxConfirmed ? { repairTaxConfirmed: false } : {}) }));
+    if (laborChanged && (form.laborTaxKind || form.repairTaxConfirmed) && MODULE_OWNED_AUTOSAVE_FIELDS.has(field)) stageOfficeAutosave({ laborTaxKind: "", repairTaxConfirmed: false });
     if (!MODULE_OWNED_AUTOSAVE_FIELDS.has(field)) {
-      stageOfficeAutosave({ [field]: value });
+      stageOfficeAutosave({ [field]: value, ...(laborChanged ? { laborTaxKind: "", repairTaxConfirmed: false } : {}) });
     }
   }
 
@@ -61,6 +63,8 @@ export function createRoleRouterFormController({
     const patch = typeof field === "object" && field ? field : { [field]: value };
     setForm((current) => ({
       ...current,
+      ...(current.partsTaxKind ? { partsTaxKind: "" } : {}),
+      ...(current.repairTaxConfirmed ? { repairTaxConfirmed: false } : {}),
       parts: current.parts.map((part, partIndex) => (partIndex === index ? { ...part, ...patch } : part)),
     }));
   }
@@ -75,18 +79,22 @@ export function createRoleRouterFormController({
         if (blankIndex >= 0) {
           return {
             ...current,
+            ...(current.partsTaxKind ? { partsTaxKind: "" } : {}),
+      ...(current.repairTaxConfirmed ? { repairTaxConfirmed: false } : {}),
             parts: current.parts.map((candidate, index) => index === blankIndex ? nextPart : candidate),
           };
         }
       }
       if (current.parts.length >= 18) return current;
-      return { ...current, parts: [...current.parts, nextPart] };
+      return { ...current, ...(current.partsTaxKind ? { partsTaxKind: "" } : {}), ...(current.repairTaxConfirmed ? { repairTaxConfirmed: false } : {}), parts: [...current.parts, nextPart] };
     });
   }
 
   function removePartRow(index) {
     setForm((current) => ({
       ...current,
+      ...(current.partsTaxKind ? { partsTaxKind: "" } : {}),
+      ...(current.repairTaxConfirmed ? { repairTaxConfirmed: false } : {}),
       parts: current.parts.length <= 1 ? current.parts : current.parts.filter((_, partIndex) => partIndex !== index),
     }));
   }
@@ -94,6 +102,8 @@ export function createRoleRouterFormController({
   function replacePartSerializedUnits(index, selection) {
     setForm((current) => ({
       ...current,
+      ...(current.partsTaxKind ? { partsTaxKind: "" } : {}),
+      ...(current.repairTaxConfirmed ? { repairTaxConfirmed: false } : {}),
       parts: replacePartWithSerializedUnitRows(current.parts, index, selection),
     }));
   }
@@ -101,7 +111,7 @@ export function createRoleRouterFormController({
   function updateActiveUsedParts(parts, options = {}) {
     const saved = options.saved === true;
     setUsedPartsDirty(!saved);
-    setForm((current) => ({ ...current, parts }));
+    setForm((current) => ({ ...current, parts, ...(current.partsTaxKind ? { partsTaxKind: "" } : {}), ...(current.repairTaxConfirmed ? { repairTaxConfirmed: false } : {}) }));
     if (saved && options.workorder) {
       setActiveWorkorder((current) => current ? {
         ...current,
@@ -111,7 +121,8 @@ export function createRoleRouterFormController({
   }
 
   function updateActiveLaborHours(laborHours) {
-    setForm((current) => ({ ...current, laborHours }));
+    setForm((current) => ({ ...current, laborHours, ...(current.laborTaxKind ? { laborTaxKind: "" } : {}), ...(current.repairTaxConfirmed ? { repairTaxConfirmed: false } : {}) }));
+    if (form.laborTaxKind || form.repairTaxConfirmed) stageOfficeAutosave({ laborTaxKind: "", repairTaxConfirmed: false });
   }
 
   async function saveActiveUsedParts(parts) {

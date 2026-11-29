@@ -10,7 +10,20 @@ import {
   normalizeCatalogPart,
   normalizeCatalogResponse,
   repairOrderAfterCatalogSelection,
+  quantityAfterCatalogSelection,
 } from "./catalog-parts-model.js";
+
+test("catalog unit owns quantity interpretation without converting or inventing quantities", () => {
+  assert.equal(quantityAfterCatalogSelection("2.5", "gal", "l"), "");
+  assert.equal(quantityAfterCatalogSelection("2.5", "gal", "pc"), "");
+  assert.equal(quantityAfterCatalogSelection("2.5", "gal", "gal"), "2.5");
+  assert.equal(quantityAfterCatalogSelection("", "pc", "pc"), "");
+  assert.equal(quantityAfterCatalogSelection("2", "pc", "pc"), "2");
+});
+
+test("catalog selection uses the canonical master unit instead of a display preference", () => {
+  assert.equal(normalizeCatalogPart({ id: "part", partNumber: "FILTER", uomCode: "pc", canonicalUomCode: "ea" }).uomCode, "ea");
+});
 
 test("catalog matches inherit their inventory unit when the catalog row omits it", () => {
   assert.equal(normalizeCatalogPart({

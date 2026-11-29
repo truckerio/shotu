@@ -1,3 +1,4 @@
+import { quotationActuals } from '../../modules/customer-documents/quotation-actuals.js';
 import { canonicalFinancialHash } from "../../modules/customer-documents/customer-financial-calculator.js";
 
 function sourceError(code, priceDiagnostic) {
@@ -32,7 +33,7 @@ export async function readLockedWorkorderFinancialSource(input, client) {
 
   const serialized = (await client.query(
     `select usage.id,usage.status,usage.catalog_part_id,usage.uom_code,
-            catalog.part_number,catalog.description,
+            catalog.part_number,catalog.description,catalog.tax_category_code,
             price.id price_snapshot_id,price.selection,price.unit_price,price.quantity price_quantity,
             price.total_price,price.currency,price.selling_policy_version_id,
             price.manual_override,price.base_unit_price
@@ -53,7 +54,7 @@ export async function readLockedWorkorderFinancialSource(input, client) {
   const aggregate = (await client.query(
     `select usage.id,usage.status,usage.catalog_part_id,usage.uom_code,usage.repair_order,
             usage.quantity+usage.adjustment_total effective_quantity,
-            catalog.part_number,catalog.description,
+            catalog.part_number,catalog.description,catalog.tax_category_code,
             price.id price_snapshot_id,price.selection,price.unit_price,price.quantity price_quantity,
             price.total_price,price.currency,price.selling_policy_version_id,
             price.manual_override,price.base_unit_price
@@ -73,7 +74,7 @@ export async function readLockedWorkorderFinancialSource(input, client) {
   )).rows;
 
   const noStockSnapshots = (await client.query(
-    `select snapshot.*,catalog.part_number,catalog.description
+    `select snapshot.*,catalog.part_number,catalog.description,catalog.tax_category_code
        from workorder_part_price_snapshots snapshot
        join parts_catalog catalog
          on catalog.company_id=snapshot.company_id and catalog.id=snapshot.catalog_part_id
@@ -84,7 +85,8 @@ export async function readLockedWorkorderFinancialSource(input, client) {
   )).rows;
 
   const labor = (await client.query(
-    `select snapshot.*,product.name product_name,product.description product_description,product.uom_code product_uom_code
+    `select snapshot.*,product.name product_name,product.description product_description,product.uom_code product_uom_code,
+            product.tax_category_code
        from workorder_labor_price_snapshots snapshot
        join local_labor_products product
          on product.company_id=snapshot.company_id and product.id=snapshot.labor_product_id
@@ -95,6 +97,7 @@ export async function readLockedWorkorderFinancialSource(input, client) {
   )).rows[0] || null;
 
   const formData = workorder.form_data || {};
+
   const missingPrices = [];
   const currentNoStockParts = new Map((Array.isArray(formData.parts) ? formData.parts : [])
     .filter((part) => part?.noStockLineId)
@@ -125,6 +128,7 @@ export async function readLockedWorkorderFinancialSource(input, client) {
   for (const [id, part] of currentNoStockParts) {
     if (!seenNoStockLines.has(id)) missingPrices.push(`Part ${part.partNo || "no-stock"} (line ${id})`);
   }
+  const quoted = quotationActuals(workorder, serialized, aggregate, labor, noStock);
   const expectedLaborHours = Number(formData.laborHours || 0);
   if (expectedLaborHours > 0 && (!labor || Number(labor.hours) !== expectedLaborHours
     || (formData.laborProduct?.productId && labor.labor_product_id !== formData.laborProduct.productId)
@@ -144,13 +148,59 @@ export async function readLockedWorkorderFinancialSource(input, client) {
     }
   }
   if (expectedLaborHours > 0 && labor && !["selling_price", "internal_cost"].includes(labor.selection)) missingPrices.push("Labor");
+  if (!quoted) {
   if (missingPrices.length) {
     const guidance = ["closed", "odoo_entered", "cancelled"].includes(workorder.status)
       ? "This closed historical Workorder cannot be repriced through the normal selection flow."
       : "Save the current lines and select a price source for each listed line.";
     sourceError("CUSTOMER_DOCUMENT_SELLING_PRICE_REQUIRED", `${[...new Set(missingPrices)].join("; ")} requires an exact selected-price snapshot. ${guidance}`);
   }
+  }
   const currentLabor = expectedLaborHours > 0 ? labor : null;
+  const quoteLines = new Map((formData.customerQuote?.snapshot?.lines || []).map((line) => [line.id, line]));
+  const frozenTaxEvidence = (line) => line ? ({
+    taxCategory: line.taxCategory,
+    taxTreatment: line.taxTreatment,
+    taxComponents: line.taxComponents || [],
+    ...(line.source?.transactionContext ? { transactionContext: line.source.transactionContext } : {}),
+    ...(line.source?.taxSetupVersion ? { taxSetupVersion: String(line.source.taxSetupVersion) } : {}),
+    ...(line.source?.taxPolicyVersion ? { taxPolicyVersion: String(line.source.taxPolicyVersion) } : {}),
+  }) : null;
+  const quotedCatalogIds = [...new Set([...quoteLines.values()]
+    .filter((line) => line?.source?.kind === "inventory_part" && line.source.id)
+    .map((line) => line.source.id))];
+  const quotedCatalogCategories = quotedCatalogIds.length ? (await client.query(
+    `select id,tracking_mode,tax_category_code from parts_catalog
+      where company_id=$1 and id=any($2::uuid[])
+      for share`,
+    [input.companyId, quotedCatalogIds],
+  )).rows : [];
+  const quotedLaborCategory = quoted?.labor?.productId ? (await client.query(
+    `select id,tax_category_code from local_labor_products
+      where company_id=$1 and id=$2
+      for share`,
+    [input.companyId, quoted.labor.productId],
+  )).rows[0] : null;
+  const canonicalCatalogById = new Map([
+    ...partRows.map((row) => [row.catalog_part_id, { trackingMode: row.sourceKind === "no_stock_line" ? "no_stock" : null,
+      taxCategoryCode: row.tax_category_code || null }]),
+    ...quotedCatalogCategories.map((row) => [row.id, { trackingMode: row.tracking_mode,
+      taxCategoryCode: row.tax_category_code || null }]),
+  ]);
+  if (quoted) {
+    quoted.parts = quoted.parts.map((row) => {
+      const frozen = frozenTaxEvidence(quoteLines.get(row.quoteLineId));
+      const catalog = canonicalCatalogById.get(row.catalogPartId);
+      return { ...row, trackingMode: catalog?.trackingMode || null,
+        taxCategoryCode: catalog?.taxCategoryCode || null, frozenTaxEvidence: frozen };
+    });
+    if (quoted.labor) {
+      const frozen = frozenTaxEvidence(quoteLines.get("labor"));
+      quoted.labor = { ...quoted.labor,
+        taxCategoryCode: quotedLaborCategory?.tax_category_code || labor?.tax_category_code || null,
+        frozenTaxEvidence: frozen };
+    }
+  }
 
   const pricingEvidence = [
     ...(currentLabor ? [{ kind: "labor", id: currentLabor.id, sourceId: currentLabor.labor_product_id, quantity: asText(currentLabor.hours), unit: currentLabor.uom_code || currentLabor.product_uom_code || "hr", unitPrice: asText(currentLabor.unit_price), total: asText(currentLabor.total_price), currency: currentLabor.currency }] : []),
@@ -192,12 +242,15 @@ export async function readLockedWorkorderFinancialSource(input, client) {
       selection: labor.selection,
       sellingPolicyVersionId: labor.selling_policy_version_id || null,
       manualOverride: labor.manual_override === true,
+      taxCategoryCode: labor.tax_category_code || null,
+      ...(quoted?.labor ? { frozenTaxEvidence: frozenTaxEvidence(quoteLines.get("labor")) } : {}),
     } : null,
     parts: partRows.map((row) => ({
       usageId: row.id,
       sourceKind: row.sourceKind,
       status: row.status,
       catalogPartId: row.catalog_part_id,
+      partNumber: row.part_number || null,
       description: row.repair_order || row.description || row.part_number || "Part",
       quantity: row.quantity,
       unit: row.uom_code || "ea",
@@ -208,7 +261,11 @@ export async function readLockedWorkorderFinancialSource(input, client) {
       totalPrice: asText(row.total_price),
       currency: row.currency,
       manualOverride: row.manual_override === true,
+      taxCategoryCode: row.tax_category_code || null,
+      ...(row.quoteLineId ? { frozenTaxEvidence: frozenTaxEvidence(quoteLines.get(row.quoteLineId)) } : {}),
     })),
     pricingFingerprint,
+    quoteTaxProfileVersionId: formData.customerQuote?.snapshot?.taxProfileVersionId || null,
+    ...(quoted || {}),
   };
 }

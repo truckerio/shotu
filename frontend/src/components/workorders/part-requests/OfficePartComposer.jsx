@@ -6,7 +6,7 @@ import { NarrativeField } from "../../forms/NarrativeField.jsx";
 import { QuantityUnitInput } from "../../forms/QuantityUnitInput.jsx";
 import { textEntryProps } from "../../forms/text-entry-policy.js";
 import { Button } from "../../ui/Button.jsx";
-import { normalizeUomCode } from "../../../../../shared/units-of-measure.js";
+import { DEFAULT_UOM_CODE, normalizeUomCode } from "../../../../../shared/units-of-measure.js";
 import {
   createEmptyPartDraft,
   purchasingLocation,
@@ -16,7 +16,7 @@ import {
 } from "./part-request-model.js";
 import { PartCatalogCombobox } from "./PartCatalogCombobox.jsx";
 import { RepairHistorySuggestions } from "./RepairHistorySuggestions.jsx";
-import { catalogInventoryText } from "./catalog-parts-model.js";
+import { catalogInventoryText, quantityAfterCatalogSelection } from "./catalog-parts-model.js";
 import { formatLocaleNumber } from "../../../i18n/index.js";
 import { interfaceText } from "../../../i18n/index.js";
 import { workorderPartErrorMessage } from "../mechanic-part-request-model.js";
@@ -38,6 +38,11 @@ export function OfficePartComposer({ detail, onChanged }) {
   }
 
   function clearCatalogSelection() {
+    if (selectedPart) setDraft((current) => ({
+      ...current,
+      quantity: quantityAfterCatalogSelection(current.quantity, current.uomCode, DEFAULT_UOM_CODE),
+      uomCode: DEFAULT_UOM_CODE,
+    }));
     setSelectedPart(null);
     if (sourceType === "inventory") setSourceType("unknown");
   }
@@ -50,18 +55,20 @@ export function OfficePartComposer({ detail, onChanged }) {
         method: "POST",
         body: JSON.stringify({ query: draft.query, vehicle: vehicleInput(detail), location: purchasingLocation(detail) }),
       });
+      const uomCode = result.resolutionSource === "company_catalog" ? normalizeUomCode(result.part.uomCode) : DEFAULT_UOM_CODE;
+      const quantity = quantityAfterCatalogSelection(result.part.suggestedQuantity || draft.quantity || 1, draft.uomCode, uomCode);
+      clearCatalogSelection();
       setDraft((current) => ({
         ...current,
         partNumber: result.part.normalizedPartNumber || current.query,
         manufacturer: result.part.manufacturer,
         description: result.part.description,
         category: result.part.category,
-        quantity: result.part.suggestedQuantity || 1,
-        uomCode: normalizeUomCode(result.part.uomCode || current.uomCode),
+        quantity,
+        uomCode,
         fitmentStatus: result.part.fitmentStatus,
         fitmentNotes: result.part.evidenceSummary,
       }));
-      clearCatalogSelection();
       setMessage(result.resolutionSource === "company_catalog"
         ? t("parts.companyPartFilled")
         : result.part.status === "ambiguous"
@@ -144,7 +151,7 @@ export function OfficePartComposer({ detail, onChanged }) {
               manufacturer: part.manufacturer,
               description: part.description,
               category: part.category,
-              quantity: current.quantity || 1,
+              quantity: quantityAfterCatalogSelection(current.quantity, current.uomCode, part.uomCode),
               uomCode: normalizeUomCode(part.uomCode || current.uomCode),
             }));
             setSourceType(part.inventory.available > 0 && part.inventory.itemId ? "inventory" : "unknown");
@@ -168,10 +175,7 @@ export function OfficePartComposer({ detail, onChanged }) {
           quantity={draft.quantity}
           uomCode={draft.uomCode}
           onQuantityChange={(value) => update("quantity", value)}
-          onUomCodeChange={(value) => {
-            update("uomCode", value);
-            clearCatalogSelection();
-          }}
+          unitReadOnly
           quantityLabel={t("parts.quantity")}
           unitLabel={t("parts.unit")}
         />
@@ -202,7 +206,7 @@ export function OfficePartComposer({ detail, onChanged }) {
           </Dropdown>
         </label>
       </div>
-      <Button variant="primary" onClick={addPart} disabled={draft.query.trim().length < 2 || Number(draft.quantity) < 1 || Boolean(busy)}>
+      <Button variant="primary" onClick={addPart} disabled={draft.query.trim().length < 2 || !(Number(draft.quantity) > 0) || Boolean(busy)}>
         {busy === "submit" ? t("parts.planning") : t("parts.savePartPlan")}
       </Button>
       {message ? <p className="part-request-message" role="status">{message}</p> : null}

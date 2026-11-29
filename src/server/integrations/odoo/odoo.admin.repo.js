@@ -1397,6 +1397,7 @@ export async function importOdooInventory(companyId, { products }) {
   const syncMarker = new Date();
   let changed = 0;
   let priced = 0;
+  let ambiguous = 0;
   try {
     await client.query("begin");
     const unitsResult = await client.query(
@@ -1410,8 +1411,6 @@ export async function importOdooInventory(companyId, { products }) {
     }
     for (const product of products) {
       const commercial = odooCommercialSnapshot(product);
-      if ((commercial.internalPrice !== null && commercial.internalCurrency)
-        || (commercial.sellingPrice !== null && commercial.sellingCurrency)) priced += 1;
       const partNumber = String(product.default_code || product.barcode || `ODOO-${product.id}`).trim();
       const normalized = normalizePartNumber(partNumber);
       const unit = unitCodes.get(relationName(product.uom_id).toLowerCase()) || { code: "ea", decimalScale: 0 };
@@ -1425,16 +1424,20 @@ export async function importOdooInventory(companyId, { products }) {
       if (!catalogPartId) {
         await lockCompanyPartIdentity(client, tenantId);
         const existingCatalog = await client.query(
-          `select min(candidate.id::text)::uuid as id from (
+          `select distinct candidate.id from (
              select catalog.id from parts_catalog catalog
              where catalog.company_id=$1 and catalog.normalized_part_number=$2
              union all
              select reference.catalog_part_id as id from part_reference_numbers reference
              where reference.company_id=$1 and reference.normalized_reference_number=$2
            ) candidate
-           having count(distinct candidate.id)=1`,
+           limit 2`,
           [tenantId, normalized],
         );
+        if (existingCatalog.rows.length > 1) {
+          ambiguous += 1;
+          continue;
+        }
         catalogPartId = existingCatalog.rows[0]?.id || null;
       }
       if (!catalogPartId) {
@@ -1496,6 +1499,8 @@ export async function importOdooInventory(companyId, { products }) {
             product.write_date || null],
         );
       }
+      if ((commercial.internalPrice !== null && commercial.internalCurrency)
+        || (commercial.sellingPrice !== null && commercial.sellingCurrency)) priced += 1;
       changed += 1;
     }
     await client.query(
@@ -1508,8 +1513,8 @@ export async function importOdooInventory(companyId, { products }) {
       fetchedCount: products.length,
       changedCount: changed,
       pricedCount: priced,
-      unpricedCount: products.length - priced,
-      skippedUnmappedCount: 0,
+      unpricedCount: changed - priced,
+      skippedUnmappedCount: ambiguous,
     };
   } catch (error) {
     await client.query("rollback").catch(() => {});

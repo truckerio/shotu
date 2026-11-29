@@ -1,0 +1,51 @@
+.service-presets-page {
+  max-width: 65rem;
+}
+
+.service-preset-management,
+.service-preset-editor,
+.service-preset-editor-group {
+  display: grid;
+  gap: 12px;
+  margin-block: 12px;
+  min-width: 0;
+}
+
+.service-preset-management-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.service-preset-management p {
+  margin-block: 0;
+}
+
+.service-preset-field-grid,
+.service-preset-part {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  align-items: end;
+}
+
+.service-preset-editor label,
+.service-preset-field-grid > div {
+  display: grid;
+  gap: 4px;
+}
+
+.service-preset-editor :is(input:not([type]), textarea) {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid #d0d5dd;
+  border-radius: 6px;
+  color: inherit;
+  font: inherit;
+}
+
+.service-preset-editor-group > .button,
+.service-preset-part > .button {
+  justify-self: start;
+}

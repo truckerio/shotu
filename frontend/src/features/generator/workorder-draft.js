@@ -1,8 +1,15 @@
 import { normalizeUomCode } from "../../../../shared/units-of-measure.js";
-import { independentSerializedPartRows } from "../workorder-modules/parts/create-parts-model.js";
+import { independentSerializedPartRows, packedCreatePartRows } from "../workorder-modules/parts/create-parts-model.js";
+
+const AUTHORIZATION_EXCEPTIONS = ["internal_fleet", "exempt"];
 
 function text(value) {
   return String(value || "").trim();
+}
+
+export function createWorkorderUsesQuotation(actorRole, form) {
+  return ["admin", "office"].includes(actorRole) && form.pricingMode !== "inventory"
+    && !AUTHORIZATION_EXCEPTIONS.includes(form.authorizationClassification);
 }
 
 function initialFieldChanged(form, initialForm, field) {
@@ -19,14 +26,20 @@ function partHasExactInventorySource(part) {
   return false;
 }
 
-function filledParts(parts) {
-  return independentSerializedPartRows((Array.isArray(parts) ? parts : [])
-    .filter((part) => text(part?.partNo) || text(part?.qty) || text(part?.repairOrder)))
-    .map((part) => ({
+function allowedPartPriceSelections(part, quotation) {
+  if (quotation) return ["selling_price"];
+  return part.trackingMode === "no_stock" ? ["internal_cost", "selling_price"] : ["batch_cost", "internal_cost", "selling_price"];
+}
+
+function filledParts(parts, quotation) {
+  return packedCreatePartRows(Array.isArray(parts) ? parts : [])
+    .map(({ part }) => ({
       ...(part?.catalogPartId ? { catalogPartId: part.catalogPartId } : {}),
       ...(part?.serializationRequired === true ? { serializationRequired: true } : {}),
       ...(part?.trackingMode ? { trackingMode: part.trackingMode } : {}),
       ...(part?.purchaseRequested === true ? { purchaseRequested: true } : {}),
+      ...(part?.servicePresetSource ? { servicePresetSource: part.servicePresetSource } : {}),
+      ...(part?.quoteLineId ? { quoteLineId: part.quoteLineId } : {}),
       ...(part?.sourcePositionId ? {
         sourcePositionId: part.sourcePositionId,
         sourcePositionPath: text(part.sourcePositionPath),
@@ -35,7 +48,7 @@ function filledParts(parts) {
         serializedUnitIds: [...new Set(part.serializedUnitIds.filter(Boolean))],
         serializedSerialNumbers: [...new Set((part.serializedSerialNumbers || []).filter(Boolean))],
       } : {}),
-      ...((part?.trackingMode === "no_stock" ? ["internal_cost", "selling_price"] : ["batch_cost", "internal_cost", "selling_price"]).includes(part?.priceSelection) ? {
+      ...(allowedPartPriceSelections(part, quotation).includes(part?.priceSelection) ? {
         priceSelection: part.priceSelection,
         ...(text(part.customUnitPrice) ? { customUnitPrice: text(part.customUnitPrice) } : {}),
       } : {}),
@@ -59,10 +72,12 @@ export function buildWorkorderDraftPayload({
     || selectedLocation?.company_id
     || selectedLocation?.companyId
     || "";
-  const parts = filledParts(form.parts);
   const financialRole = ["admin", "office"].includes(actor.role);
+  const quotation = createWorkorderUsesQuotation(actor.role, form);
+  const parts = filledParts(form.parts, quotation);
   const pricingParts = financialRole ? parts.flatMap((part, partIndex) => (
-    partHasExactInventorySource(part) && (part.trackingMode === "no_stock" ? ["internal_cost", "selling_price"] : ["batch_cost", "internal_cost", "selling_price"]).includes(part.priceSelection)
+    (quotation ? Boolean(part.catalogPartId) : partHasExactInventorySource(part))
+      && allowedPartPriceSelections(part, quotation).includes(part.priceSelection)
       ? [{
         partIndex,
         selection: part.priceSelection,
@@ -71,7 +86,7 @@ export function buildWorkorderDraftPayload({
       : []
   )) : [];
   const printableParts = parts.map(({ priceSelection: _priceSelection, customUnitPrice: _customUnitPrice, ...part }) => part);
-  const laborSelection = financialRole && ["internal_cost", "selling_price"].includes(form.laborPriceSelection)
+  const laborSelection = financialRole && (quotation ? ["selling_price"] : ["internal_cost", "selling_price"]).includes(form.laborPriceSelection)
     ? form.laborPriceSelection
     : "";
   const laborCustomUnitPrice = text(form.laborCustomUnitPrice);
@@ -86,15 +101,16 @@ export function buildWorkorderDraftPayload({
     officeNotes: text(form.officeNotes),
     ...(["admin", "office"].includes(actor.role) && form.authorizationClassification ? {
       authorizationClassification: form.authorizationClassification,
-      authorizationExceptionReason: ["internal_fleet", "exempt"].includes(form.authorizationClassification)
+      authorizationExceptionReason: AUTHORIZATION_EXCEPTIONS.includes(form.authorizationClassification)
         ? text(form.authorizationExceptionReason)
         : null,
     } : {}),
     ...(!isMechanicCreate ? {
       mechanicUserIds: [...new Set(mechanicUserIds.filter(Boolean))],
     } : {}),
-    ...(financialRole && (pricingParts.length || laborSelection) ? {
+    ...(financialRole && (quotation || pricingParts.length || laborSelection) ? {
       pricing: {
+        ...(quotation ? { mode: "quotation" } : {}),
         parts: pricingParts,
         ...(laborSelection ? {
           labor: {
@@ -139,7 +155,11 @@ export function buildWorkorderDraftPayload({
       vinNo: text(form.vinNo),
       mechanicConcern: text(form.mechanicConcern),
       laborHours: text(form.laborHours),
+      ...(form.laborTaxKind ? { laborTaxKind: form.laborTaxKind } : {}),
+      ...(form.partsTaxKind ? { partsTaxKind: form.partsTaxKind } : {}),
+      ...(form.repairTaxConfirmed === true ? { repairTaxConfirmed: true } : {}),
       laborProduct: form.laborProduct || null,
+      ...(form.servicePresetApplication ? { servicePresetApplication: form.servicePresetApplication } : {}),
       workPerformed: text(form.workPerformed),
       startTime: text(form.startTime),
       endTime: text(form.endTime),
@@ -181,6 +201,7 @@ export function isMeaningfulWorkorderDraft(payload, initialDates = {}) {
     || text(form.mechanicName)
     || text(form.laborHours)
     || text(form.workPerformed)
+    || Boolean(form.servicePresetApplication)
     || text(form.startTime)
     || text(form.endTime)
     || text(form.managerName)
@@ -229,6 +250,8 @@ export function formValuesFromWorkorderDraft(payload, currentForm) {
     customerContactEmail: saved.customerContactEmail || "",
     mechanicConcern: saved.mechanicConcern || payload?.concern || "",
     workPerformed: saved.workPerformed || "",
+    servicePresetApplication: saved.servicePresetApplication || null,
+    pricingMode: payload?.pricing?.mode === "quotation" || !payload?.pricing ? "quotation" : "inventory",
     laborPriceSelection: ["internal_cost", "selling_price"].includes(payload?.pricing?.labor?.selection)
       ? payload.pricing.labor.selection
       : "",

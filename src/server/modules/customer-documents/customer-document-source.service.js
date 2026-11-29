@@ -4,23 +4,110 @@ import { getUserWorkorderDraft } from "../workorders/workorder-drafts.service.js
 import { readLockedWorkorderFinancialSource } from "../../db/repositories/customer-document-workorder-source.repo.js";
 import { createWorkorderSchema } from "../workorders/workorder.schemas.js";
 import { effectiveCompanyRole } from "../../auth/company-role.js";
+import { canonicalFinancialHash } from "./customer-financial-calculator.js";
 
 const TAXED = new Set(["exclusive", "inclusive"]);
+const TAX_CATEGORIES = new Set(["replacement_part", "ordinary_repair_labor", "fabrication_labor", "core_charge", "shop_supply", "fee", "other_review"]);
+const CATEGORY_RULE = {
+  replacement_part: ["part", "replacement_part"],
+  ordinary_repair_labor: ["labor", "ordinary_repair"],
+  fabrication_labor: ["labor", "fabrication"],
+  core_charge: ["part", "core_charge"],
+  shop_supply: ["part", "shop_supply"],
+  fee: ["part", "fee"],
+};
+const MANUAL_POLICY_CATEGORY = {
+  replacement_part: "part",
+  ordinary_repair_labor: "labor",
+  fabrication_labor: "labor",
+  core_charge: "core_charge",
+  shop_supply: "shop_supply",
+  fee: "fee",
+};
+const LABOR_TAX_CATEGORIES = new Set(["ordinary_repair_labor", "fabrication_labor"]);
+
+function catalogLineType(taxCategoryCode, isNoStock, legacyLineType) {
+  if (!taxCategoryCode) return legacyLineType;
+  if (LABOR_TAX_CATEGORIES.has(taxCategoryCode)) {
+    if (!isNoStock) conflict("CUSTOMER_DOCUMENT_TAX_NOT_CONFIGURED", "A stocked physical part cannot use a labor tax category.");
+    return "labor";
+  }
+  return "part";
+}
 
 function conflict(code, message) {
   throw new AuthError(409, code, message);
 }
 
-function taxEvidence(profile, lineType) {
-  const treatment = profile.lineTaxPolicy?.[lineType];
+function taxCategoryGuidance({ label, owner } = {}) {
+  const item = String(label || (owner === "labor_product" ? "this labor product" : "this item")).trim();
+  return owner === "labor_product"
+    ? `Set the tax category for ${item} in the labor product picker before billing.`
+    : `Set the tax category for ${item} in Inventory before billing.`;
+}
+
+function taxEvidence(profile, taxCategoryCode, frozen = null, legacyLineType = null, guidance = null) {
+  if (frozen) return {
+    taxCategory: frozen.taxCategory,
+    taxTreatment: frozen.taxTreatment,
+    taxComponents: frozen.taxComponents || [],
+  };
+  const locationTax = profile.automaticTax || profile.manualTax;
+  if (taxCategoryCode === "other_review" || (locationTax && !TAX_CATEGORIES.has(taxCategoryCode))) {
+    conflict("CUSTOMER_DOCUMENT_TAX_NOT_CONFIGURED", taxCategoryGuidance(guidance));
+  }
+  const resolvedCategory = taxCategoryCode || legacyLineType;
+  let treatment = profile.lineTaxPolicy?.[MANUAL_POLICY_CATEGORY[taxCategoryCode] || legacyLineType];
+  if (locationTax && (locationTax.state !== "ready" || locationTax.defaultTransactionContext !== "ordinary_retail_repair")) {
+    conflict("CUSTOMER_DOCUMENT_TAX_NOT_CONFIGURED", "Finish this location’s tax setup in Settings → Taxes.");
+  }
+  if (profile.automaticTax) {
+    const auto = profile.automaticTax;
+    const [lineType, kind] = CATEGORY_RULE[taxCategoryCode] || [];
+    const rule = auto.repairRules?.[lineType]?.[kind];
+    treatment = rule === "taxable" ? "exclusive" : rule === "non_taxable" ? "out_of_scope" : null;
+  }
   if (!treatment || treatment === "not_configured") {
-    conflict("CUSTOMER_DOCUMENT_TAX_NOT_CONFIGURED", `Configure customer tax treatment for ${lineType.replaceAll("_", " ")} lines.`);
+    conflict("CUSTOMER_DOCUMENT_TAX_NOT_CONFIGURED", `${taxCategoryGuidance(guidance)} Then finish this location’s tax setup in Settings → Taxes.`);
   }
   return {
-    taxCategory: lineType,
+    taxCategory: resolvedCategory,
     taxTreatment: treatment,
     taxComponents: TAXED.has(treatment) ? profile.taxComponents || [] : [],
   };
+}
+
+function sourceTaxEvidence(profile, taxCategoryCode, frozen = null) {
+  if (frozen) return {
+    taxCategoryCode: TAX_CATEGORIES.has(frozen.taxCategory) ? frozen.taxCategory : null,
+    ...(frozen.transactionContext ? { transactionContext: frozen.transactionContext } : {}),
+    ...(frozen.taxSetupVersion ? { taxSetupVersion: String(frozen.taxSetupVersion) } : {}),
+    ...(frozen.taxPolicyVersion ? { taxPolicyVersion: String(frozen.taxPolicyVersion) } : {}),
+  };
+  if (!profile.automaticTax && !profile.manualTax) return {
+    taxCategoryCode: taxCategoryCode || null,
+    taxPolicyVersion: String(profile.taxProfileVersionId),
+  };
+  if (profile.manualTax) return {
+    taxCategoryCode,
+    transactionContext: profile.manualTax.defaultTransactionContext,
+    taxSetupVersion: String(profile.manualTax.setupVersion),
+    taxPolicyVersion: String(profile.taxProfileVersionId),
+  };
+  return {
+    taxCategoryCode,
+    transactionContext: profile.automaticTax.defaultTransactionContext,
+    taxSetupVersion: String(profile.automaticTax.setupVersion),
+    taxPolicyVersion: String(profile.automaticTax.policyVersion),
+  };
+}
+
+function taxAwareFingerprint(pricingFingerprint, lines) {
+  return canonicalFinancialHash({ pricingFingerprint, taxEvidence: lines.map((line) => ({
+    id: line.id, taxCategory: line.taxCategory, taxCategoryCode: line.source.taxCategoryCode || null, taxTreatment: line.taxTreatment,
+    taxComponents: line.taxComponents, transactionContext: line.source.transactionContext || null,
+    taxSetupVersion: line.source.taxSetupVersion || null, taxPolicyVersion: line.source.taxPolicyVersion || null,
+  })) });
 }
 
 function adjustmentMaps(adjustments) {
@@ -90,7 +177,7 @@ function sourceProjection({ source, formData, concern, pricingFingerprint, lines
       year: null,
     },
     concern: concern || formData.mechanicConcern || "",
-    repairDescription: repairDescription ?? formData.workPerformed ?? "",
+    repairDescription: repairDescription ?? (formData.workPerformed || [formData.servicePresetApplication?.label,formData.servicePresetApplication?.instructions].filter(Boolean).join("\n")),
     terms: profile.documentTerms?.estimate || "",
     authorizationText: profile.authorizationText,
     warrantyText: profile.documentTerms?.warranty || "",
@@ -101,13 +188,20 @@ function sourceProjection({ source, formData, concern, pricingFingerprint, lines
     relatedDocuments: [],
     response: { status: "pending", respondedAt: null, customerName: null },
     financial: {
+      taxRounding:profile.automaticTax?.jurisdiction === "NY" ? "per_rate" : "per_line",
       currency: profile.defaultCurrency,
       basis,
       lines,
       documentDiscount,
     },
     sourceEvidence: { kind: source.kind, id: source.id, version: source.version, pricingFingerprint },
-    discountEvidence: { documentDiscount },
+    discountEvidence: {
+      documentDiscount,
+      ...(lines.some(line => line.lineDiscount) ? {
+        lineDiscounts: lines.filter(line => line.lineDiscount)
+          .map(line => ({ lineId: line.id, discount: line.lineDiscount })),
+      } : {}),
+    },
   };
 }
 
@@ -132,18 +226,20 @@ async function draftFinancialSource(context, source, adjustments, profile, depen
   const pricedParts = new Map(pricing.parts.map((row) => [row.partIndex, row]));
   for (const [index, part] of (input.formData.parts || []).entries()) {
     if (!(part?.partNo || Number(part?.qty) > 0 || part?.repairOrder)) continue;
-    if (!part.catalogPartId || part.purchaseRequested) {
+    if (!part.catalogPartId || (part.purchaseRequested && input.pricing?.mode !== "quotation")) {
       conflict("CUSTOMER_DOCUMENT_SELLING_PRICE_REQUIRED", "Every Estimate part requires an exact inventory source and selected price.");
     }
     const priced = pricedParts.get(index);
     if (priced?.status !== "known" || !["selling_price", "batch_cost", "internal_cost"].includes(priced.price?.selection)
-      || (part.trackingMode === "no_stock" && priced.price.selection === "batch_cost")) {
+      || (priced.trackingMode === "no_stock" && priced.price.selection === "batch_cost")) {
       conflict("CUSTOMER_DOCUMENT_SELLING_PRICE_REQUIRED", "Every Estimate part requires a valid selected price.");
     }
     if (priced.price.currency !== profile.defaultCurrency) conflict("CUSTOMER_DOCUMENT_CURRENCY_MISMATCH", "Estimate prices must use the profile currency.");
+    const lineType = catalogLineType(priced.taxCategoryCode, priced.trackingMode === "no_stock",
+      priced.trackingMode === "no_stock" && priced.price.uomCode === "hr" ? "labor" : "part");
     lines.push({
-      id: `part:${index}`,
-      type: "part",
+      id: part.quoteLineId || `part:${index}`,
+      type: lineType,
       description: part.repairOrder || part.partNo || "Part",
       quantity: String(part.qty),
       unit: part.uomCode || "ea",
@@ -152,9 +248,13 @@ async function draftFinancialSource(context, source, adjustments, profile, depen
       priceBasis: priced.price.selection,
       manualOverride: priced.price.manualOverride === true,
       discountEligible: true,
-      ...taxEvidence(profile, "part"),
+      ...taxEvidence(profile, priced.taxCategoryCode, null, lineType, {
+        label: part.partNo || part.repairOrder || part.catalogPartId,
+        owner: "inventory",
+      }),
       source: {
         kind: "inventory_part",
+        ...sourceTaxEvidence(profile, priced.taxCategoryCode),
         id: part.catalogPartId,
         priceVersionId: priced.price.sellingPolicyVersionId || priced.price.configuredPriceVersionId || priced.price.receiptLineId || null,
         pricingFingerprint: pricing.fingerprint,
@@ -181,8 +281,12 @@ async function draftFinancialSource(context, source, adjustments, profile, depen
       priceBasis: pricing.labor.price.selection,
       manualOverride: pricing.labor.price.manualOverride === true,
       discountEligible: true,
-      ...taxEvidence(profile, "labor"),
+      ...taxEvidence(profile, pricing.labor.taxCategoryCode, null, "labor", {
+        label: input.formData.laborProduct?.name || input.formData.laborProduct?.description || input.formData.laborProduct?.code || input.formData.laborProduct?.productId,
+        owner: "labor_product",
+      }),
       source: {
+        ...sourceTaxEvidence(profile, pricing.labor.taxCategoryCode),
         kind: pricing.labor.price.configuredPriceVersionId ? "inventory_internal_price" : pricing.labor.price.sellingPolicyVersionId ? "inventory_selling_policy" : "labor_rate",
         id: input.formData.laborProduct?.productId || "labor",
         priceVersionId: pricing.labor.price.rateVersionId || pricing.labor.price.sellingPolicyVersionId || pricing.labor.price.configuredPriceVersionId || null,
@@ -192,11 +296,12 @@ async function draftFinancialSource(context, source, adjustments, profile, depen
   }
   if (!lines.length) conflict("CUSTOMER_DOCUMENT_EMPTY_ESTIMATE", "Add priced labor or parts before previewing an Estimate.");
   const adjusted = applyAdjustments(lines, adjustments, context, profile, draft.companyId);
+  const sourceFingerprint = taxAwareFingerprint(pricing.fingerprint, adjusted.lines);
   return sourceProjection({
     source: { kind: "draft", id: draft.id, version: draft.version, assetId: input.assetId },
     formData: input.formData,
     concern: input.concern,
-    pricingFingerprint: pricing.fingerprint,
+    pricingFingerprint: sourceFingerprint,
     ...adjusted,
     profile,
   });
@@ -216,11 +321,18 @@ async function workorderFinancialSource(context, source, adjustments, profile, d
     throw error;
   }
   const { workorder } = actual;
+  const formData = workorder.formData || {};
+  const retainQuotedTax = actual.quoteTaxProfileVersionId != null && profile.taxProfileVersionId != null
+    && String(actual.quoteTaxProfileVersionId) === String(profile.taxProfileVersionId);
   const lines = actual.parts.map((row) => {
     if (row.currency !== profile.defaultCurrency) conflict("CUSTOMER_DOCUMENT_CURRENCY_MISMATCH", "Workorder prices must use the profile currency.");
+    const legacyLineType = row.lineType === "labor" || (row.sourceKind === "no_stock_line" && row.unit === "hr") ? "labor" : "part";
+    const frozenTaxEvidence = retainQuotedTax ? row.frozenTaxEvidence : null;
+    const lineType = frozenTaxEvidence ? legacyLineType
+      : catalogLineType(row.taxCategoryCode, row.trackingMode === "no_stock" || row.sourceKind === "no_stock_line", legacyLineType);
     return {
-      id: `part-usage:${row.usageId}`,
-      type: "part",
+      id: row.quoteLineId || `part-usage:${row.usageId}`,
+      type: lineType,
       description: row.description,
       quantity: row.quantity,
       unit: row.unit,
@@ -229,12 +341,16 @@ async function workorderFinancialSource(context, source, adjustments, profile, d
       priceBasis: row.selection || "selling_price",
       manualOverride: row.manualOverride,
       discountEligible: true,
-      ...taxEvidence(profile, "part"),
-      source: { kind: `workorder_${row.sourceKind}`, id: row.usageId, priceVersionId: row.priceSnapshotId, pricingFingerprint: actual.pricingFingerprint },
+      ...taxEvidence(profile, row.taxCategoryCode, frozenTaxEvidence, lineType, {
+        label: row.partNumber || row.description || row.catalogPartId || row.usageId,
+        owner: "inventory",
+      }),
+      source: { ...sourceTaxEvidence(profile, row.taxCategoryCode, frozenTaxEvidence), kind: `workorder_${row.sourceKind}`, id: row.usageId, priceVersionId: row.priceSnapshotId, pricingFingerprint: actual.pricingFingerprint },
     };
   });
   if (actual.labor) {
     if (actual.labor.currency !== profile.defaultCurrency) conflict("CUSTOMER_DOCUMENT_CURRENCY_MISMATCH", "Workorder prices must use the profile currency.");
+    const frozenTaxEvidence = retainQuotedTax ? actual.labor.frozenTaxEvidence : null;
     lines.unshift({
       id: "labor", type: "labor",
       description: actual.labor.description,
@@ -242,15 +358,18 @@ async function workorderFinancialSource(context, source, adjustments, profile, d
       sourceTotal: actual.labor.totalPrice,
       priceBasis: actual.labor.selection || "selling_price",
       manualOverride: actual.labor.manualOverride, discountEligible: true,
-      ...taxEvidence(profile, "labor"),
-      source: { kind: "workorder_labor", id: actual.labor.productId, priceVersionId: actual.labor.id, pricingFingerprint: actual.pricingFingerprint },
+      ...taxEvidence(profile, actual.labor.taxCategoryCode, frozenTaxEvidence, "labor", {
+        label: actual.labor.description || actual.labor.productId,
+        owner: "labor_product",
+      }),
+      source: { ...sourceTaxEvidence(profile, actual.labor.taxCategoryCode, frozenTaxEvidence), kind: "workorder_labor", id: actual.labor.productId, priceVersionId: actual.labor.id, pricingFingerprint: actual.pricingFingerprint },
     });
   }
   if (!lines.length) conflict("CUSTOMER_DOCUMENT_EMPTY_ESTIMATE", "Add priced labor or parts before previewing an Estimate.");
   // Only the staff summary sets this internal flag to inspect immutable selected
   // prices. Preview and issue still authorize every newly proposed override.
   const adjusted = applyAdjustments(lines, adjustments, context, profile, dependencies.companyId || workorder.companyId, dependencies.readOnlyFinancialSource === true);
-  const formData = workorder.formData || {};
+  const sourceFingerprint = taxAwareFingerprint(actual.pricingFingerprint, adjusted.lines);
   return sourceProjection({
     source: { kind: "workorder", id: workorder.id, version: workorder.progressVersion, assetId: workorder.assetId },
     formData,
@@ -264,7 +383,7 @@ async function workorderFinancialSource(context, source, adjustments, profile, d
       model: workorder.asset?.model || null,
       year: workorder.asset?.year || null,
     },
-    pricingFingerprint: actual.pricingFingerprint,
+    pricingFingerprint: sourceFingerprint,
     documentType: dependencies.documentType || "estimate",
     basis: dependencies.documentType === "invoice" ? "actual" : "estimated",
     ...adjusted,

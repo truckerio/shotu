@@ -1,3 +1,5 @@
+import { query } from "../../db/pool.js";
+import { quotationPricingSummary } from "../customer-documents/quotation-summary.js";
 import { canViewWorkorderPrices } from "../../../../shared/workorder-pricing-access.js";
 import { listCustomers } from "../customers/customer-directory.service.js";
 import { createWorkorderDraft } from "../../db/repositories/workorder-drafts.repo.js";
@@ -53,6 +55,7 @@ import {
   resolveWorkorderModuleDecisions,
 } from "./workorder-module-access.service.js";
 import { projectProtectedWorkorderDetail, workorderInputModules } from "./workorder-module-projection.js";
+import { canReadQuotedWorkorderPrices } from "./quoted-workorder-prices.js";
 import {
   createWorkorderOdooDraft,
   mapWorkorderOdooPart,
@@ -162,9 +165,23 @@ export async function projectLoadedProtectedWorkorderDetail(
   dependencies = {},
 ) {
   const enriched = await withInstalledSerializedParts(detail, decisions, dependencies);
-  if (canViewWorkorderPrices(options.viewerRole)
+  const canReadLaborPrice = canViewWorkorderPrices(options.viewerRole)
     && decisions?.diagnosisRepair
-    && decisions.diagnosisRepair.access !== "hidden") {
+    && decisions.diagnosisRepair.access !== "hidden";
+  const canReadPricingSummary = canReadLaborPrice && decisions?.parts && decisions.parts.access !== "hidden";
+  const canReadQuotePrices = canReadQuotedWorkorderPrices(
+    options.viewerRole, options.canReadCustomerFinancials, decisions?.parts?.access,
+  );
+  let quotation = null;
+  if (detail.workorder.formData?.quotationVersion === 1 && (canReadQuotePrices || canReadPricingSummary)) {
+    const readQuotation = dependencies.readQuotation || readWorkorderQuotation;
+    quotation = await readQuotation({
+      companyId: detail.workorder.companyId,
+      workorderId: detail.workorder.id,
+      locationId: detail.workorder.locationId,
+    });
+  }
+  if (canReadLaborPrice) {
     const readLaborPricing = dependencies.readLaborPricing || readWorkorderLaborPricing;
     const labor = (detail.workorder.formData?.laborProduct?.productId
       || Number(detail.workorder.formData?.laborHours) > 0) ? await readLaborPricing({
@@ -179,11 +196,22 @@ export async function projectLoadedProtectedWorkorderDetail(
       && (labor.laborPrice.uomCode || "hr") === (detail.workorder.formData?.laborProduct?.uomCode || "hr")
       ? labor.laborPrice : null;
     enriched.currentLaborRates = labor.currentLaborRates;
-    if (decisions?.parts && decisions.parts.access !== "hidden") {
-      enriched.workorderPricing = workorderPricingSummary({ ...enriched, laborPrice: enriched.laborPrice });
+    if (canReadPricingSummary) {
+      const quotationSummary = quotationPricingSummary({ customerQuote: quotation });
+      enriched.workorderPricing = quotationSummary || workorderPricingSummary({ ...enriched, laborPrice: enriched.laborPrice });
     }
   }
-  return projectProtectedWorkorderDetail(enriched, decisions, options);
+  return projectProtectedWorkorderDetail(enriched, decisions, { ...options, quotation });
+}
+
+async function readWorkorderQuotation({ companyId, workorderId, locationId }) {
+  const { rows: [row] } = await query(
+    `select form_data->'customerQuote' as quotation
+       from operational_workorders
+      where company_id=$1 and id=$2 and location_id=$3`,
+    [companyId, workorderId, locationId],
+  );
+  return row?.quotation || null;
 }
 
 export async function protectedWorkorderDetail(context, workorderId, dependencies = {}) {

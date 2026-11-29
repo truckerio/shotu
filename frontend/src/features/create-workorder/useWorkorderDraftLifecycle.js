@@ -53,7 +53,7 @@ export function useWorkorderDraftLifecycle({
     && canManageDrafts
     && isMeaningfulWorkorderDraft(payload, initialBaseline.current);
   const draft = useDraftForm({
-    value: payload,
+    value: resumedDraft?.status === "submitted" ? resumedDraft.payload : payload,
     meaningful,
     draft: resumedDraft,
     createDraft: createWorkorderDraft,
@@ -178,7 +178,13 @@ export function useWorkorderDraftLifecycle({
   }, [loadDraftWorkspace]);
 
   return {
-    draft,
+    draft: {
+      ...draft,
+      clearSubmittedDraft() {
+        draft.reset(null);
+        setResumedDraft(null);
+      },
+    },
     draftLeaveBusy,
     draftLeaveOpen,
     draftWorkspaceState,

@@ -66,3 +66,19 @@ test("hydrated blank rows, numeric quantities and transient UI state do not mark
   }
   assert.equal(detailFinancialSourceDirty({ ...form, customerDocumentAdjustments: intent(fixed) }, saved), false);
 });
+
+test("a replacement Estimate retains exact saved line discounts and legacy monetary amounts", () => {
+  const lineDiscount = { lineId: "part:0", discount: { kind: "percentage", value: "5", reason: "Fleet discount" } };
+  const snapshot = {
+    discountEvidence: { documentDiscount: fixed, lineDiscounts: [lineDiscount] },
+    lines: [{ id: "part:0", lineDiscount: "4.00", source: { discountReason: "Fleet discount" } }],
+  };
+  assert.deepEqual(detailDiscountIntent({}, { id: "issued", snapshot }), {
+    lineDiscounts: [lineDiscount], documentDiscount: fixed, overrideReasons: [],
+  });
+  assert.deepEqual(detailDiscountIntent({}, {
+    id: "issued", snapshot: { ...snapshot, discountEvidence: { documentDiscount: fixed } },
+  }).lineDiscounts, [
+    { lineId: "part:0", discount: { kind: "fixed", value: "4.00", reason: "Fleet discount" } },
+  ]);
+});

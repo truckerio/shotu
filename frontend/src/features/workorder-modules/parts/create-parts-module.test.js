@@ -45,7 +45,7 @@ test("compact summaries preserve edit, quantity, repair, and focus behavior", ()
   assert.match(source, /setEditingPartIndex\(index\)/);
   assert.match(source, /summaryRefs\.current\[targetIndex\]/);
   assert.match(source, /querySelector\(`\[data-part-editor-index=/);
-  assert.match(source, /invalidCreatePartIndex\(parts\)/);
+  assert.match(source, /invalidCreatePartIndex\(parts, \{ requiresExactStock: !quotation \}\)/);
   assert.match(source, /invalidIndex >= 0\) \{\s*setLaborOpen\(false\);\s*setEditingPartIndex\(invalidIndex\);/s);
   assert.match(source, /onClick=\{\(\) => \{\s*setLaborOpen\(false\);\s*setEditingPartIndex\(index\);/s);
   assert.match(source, /setEditingPartIndex\(-1\);\s*setLaborOpen\(true\);/s);
@@ -82,14 +82,14 @@ test("desktop retains the existing create Parts grid", () => {
 
 test("serialized parent selection opens one shared nested dropdown and derives quantity from selected units", () => {
   assert.match(source, /onOpenSerialPicker\(index\)/);
-  assert.match(source, /onSelectedValueOpen=\{part\.catalogPartId \? \(\) => onOpenSerialPicker\(index\) : undefined\}/);
+  assert.match(source, /onSelectedValueOpen=\{part\.catalogPartId && part\.trackingMode !== "no_stock" \? \(\) => onOpenSerialPicker\(index\) : undefined\}/);
   assert.match(source, /onSelectedValueClose=\{\(\) => onOpenSerialPicker\(-1\)\}/);
-  assert.match(source, /selectedValueOpen=\{serialPickerIndex === index\}/);
+  assert.match(source, /selectedValueOpen=\{part\.trackingMode !== "no_stock" && serialPickerIndex === index\}/);
   assert.doesNotMatch(source, /Choose serial numbers|Select at least one exact serial number/);
   assert.doesNotMatch(css, /create-serial-selection/);
   assert.match(source, /<CreateSerializedUnitPicker[\s\S]*open=\{active\}/);
-  assert.match(source, /quantityReadOnly=\{createPartRequiresSerializedUnits\(part\)\}/);
-  assert.match(source, /unitReadOnly=\{createPartRequiresSerializedUnits\(part\) \|\| part\.trackingMode === "no_stock"\}/);
+  assert.match(source, /quantityReadOnly=\{!quotation && createPartRequiresSerializedUnits\(part\)\}/);
+  assert.match(source, /quantityReadOnly=\{!quotation && createPartRequiresSerializedUnits\(part\)\}\s+unitReadOnly/);
   assert.match(serializedPicker, /serializedSelectionPatch\(units, selectedIdsRef\.current\)/);
   assert.match(serializedPicker, /setSelectedIds\(new Set\(nextIds\)\)/);
   assert.match(serializedPicker, /setUnits\(\[\]\);[\s\S]*setLoading\(true\)/);
@@ -166,12 +166,13 @@ test("request and scan actions align with the visible Parts heading", () => {
   assert.match(css, /@media \(max-width: 700px\)[\s\S]*?\.create-parts-header-actions\s*\{[^}]*grid-template-columns:\s*repeat\(2, minmax\(0, 1fr\)\) auto/s);
 });
 
-test("Add line remains below numbered rows and pricing totals remain at the section bottom", () => {
+test("Add part remains below numbered rows and pricing totals remain at the section bottom", () => {
   const tableEnd = source.indexOf("</WorkorderPartsEntryTable>");
-  const addLine = source.indexOf('t("create.parts.add")', tableEnd);
+  const addPart = source.indexOf('t("parts.addPart")', tableEnd);
+  const actionsEnd = source.indexOf("</WorkorderPartsActions>", tableEnd);
   const pricingFooter = source.lastIndexOf("<WorkorderPricingFooter");
-  assert.ok(tableEnd >= 0 && addLine > tableEnd);
-  assert.ok(pricingFooter > addLine);
+  assert.ok(tableEnd >= 0 && addPart > tableEnd && addPart < actionsEnd);
+  assert.ok(pricingFooter > addPart);
   assert.doesNotMatch(source, /<WorkorderPartsActions className="create-parts-actions">\s*\{requestPartButton\}/s);
 });
 
@@ -190,12 +191,12 @@ test("office and admin Create Parts expose controlled server-preview pricing in 
   assert.match(source, /<CreateLaborPriceCell/);
   assert.match(source, /<CreatePartPriceCell/);
   assert.match(source, /selection=\{part\.priceSelection\}/);
-  assert.match(source, /eligible=\{partHasExactInventorySource\(part\)\}/);
+  assert.match(source, /eligible=\{quotation \? Boolean\(part\.catalogPartId\) : partHasExactInventorySource\(part\)\}/);
   assert.match(source, /part\.trackingMode === "no_stock"/);
   assert.match(source, /if \(part\.trackingMode === "no_stock"\) return null/);
   assert.match(source, /purchaseRequested:true,[^}]*priceSelection:""/);
   assert.match(source, /onChange=\{\(selection\) => onChange\(index, \{ priceSelection: selection, customUnitPrice: "" \}\)\}/);
-  assert.match(source, /onCustomUnitPriceChange=\{\(customUnitPrice\) => onChange\(index, \{ customUnitPrice \}\)\}/);
+  assert.match(source, /onCustomUnitPriceChange=\{\(customUnitPrice\) => onChange\(index, quotation \? \{ priceSelection: "selling_price", customUnitPrice \} : \{ customUnitPrice \}\)\}/);
   assert.match(priceCell, /<PriceSourceDropdown/);
   assert.match(priceCell, /<PartRatesDialog/);
   assert.match(priceCell, /<LaborRatesDialog/);
@@ -217,7 +218,7 @@ test("office and admin Create Parts expose controlled server-preview pricing in 
   assert.match(css, /\.dropdown-select-popover\.create-price-source-popover\s*\{[^}]*min-width:\s*min\(240px, calc\(100vw - 32px\)\)[^}]*width:\s*min\(240px, calc\(100vw - 32px\)\)/s);
   assert.match(css, /@media \(max-width: 700px\)[\s\S]*?\.create-inline-price-control\s*\{[^}]*min-height:\s*44px/s);
 });
-test("pricing footer separates the grand total and leaves space below Add line", () => {
+test("pricing footer separates the grand total and leaves space below Add part", () => {
   assert.match(pricingFooter, /label="Total" value=\{view\.total\} placeholder=\{view\.total === "—"\} total/);
   assert.match(pricingFooterCss, /\.workorder-pricing-footer-row strong\.is-placeholder\s*\{\s*font-weight: 400;/);
   assert.match(css, /\.create-parts-actions\s*\{[^}]*padding-bottom: 16px;/s);

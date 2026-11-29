@@ -38,3 +38,11 @@ test("workorder form data accepts a current customer-document revision marker or
     customerDocumentAdjustmentBaseRevisionId: "not-a-revision-id",
   }));
 });
+
+
+test("repair classifications can be cleared without losing the explicit confirmation state", () => {
+  const form = workorderFormDataSchema.parse({ laborTaxKind: null, partsTaxKind: null, repairTaxConfirmed: false });
+  assert.equal(form.laborTaxKind, null);
+  assert.equal(form.partsTaxKind, null);
+  assert.equal(form.repairTaxConfirmed, false);
+});

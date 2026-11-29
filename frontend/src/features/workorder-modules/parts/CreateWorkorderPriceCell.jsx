@@ -17,7 +17,7 @@ function inputPriceValue(customUnitPrice, selectedPrice) {
   return selectedPrice && Number.isFinite(numeric) ? numeric.toFixed(2) : "";
 }
 
-function InlinePriceControl({ customUnitPrice = "", onCustomUnitPriceChange, onSelectionChange, selectedPrice, selection, options, includeBatch, onSetRates }) {
+function InlinePriceControl({ customUnitPrice = "", onCustomUnitPriceChange, onSelectionChange, selectedPrice, selection, options, includeBatch, includeInternal, onSetRates }) {
   return <>
     <div className="create-inline-price-control">
       <span aria-hidden="true">{currencyPrefix(selectedPrice)}</span>
@@ -25,7 +25,7 @@ function InlinePriceControl({ customUnitPrice = "", onCustomUnitPriceChange, onS
         value={inputPriceValue(customUnitPrice, selectedPrice)} onFocus={(event) => event.currentTarget.select()}
         onChange={(event) => onCustomUnitPriceChange?.(event.target.value)} />
       <PriceSourceDropdown className="create-price-source-menu" popoverClassName="create-price-source-popover workorder-price-source-popover"
-        value={selection} options={options} includeBatch={includeBatch} onChange={(event) => onSelectionChange(event.target.value)} onSetRates={onSetRates} />
+        value={selection} options={options} includeBatch={includeBatch} includeInternal={includeInternal} onChange={(event) => onSelectionChange(event.target.value)} onSetRates={onSetRates} />
     </div>
     {customUnitPrice && !validCustomPrice(customUnitPrice) ? <small role="alert">Enter a price with up to four decimal places.</small> : null}
   </>;
@@ -33,7 +33,7 @@ function InlinePriceControl({ customUnitPrice = "", onCustomUnitPriceChange, onS
 
 export function CreatePartPriceCell({
   customUnitPrice = "", eligible = false, selection = "", trackingMode, preview, previewStatus, onChange, onCustomUnitPriceChange,
-  catalogPartId, partLabel, locationId, uomCode, onRatesSaved,
+  catalogPartId, partLabel, locationId, uomCode, onRatesSaved, quotation = false,
 }) {
   const [ratesOpen, setRatesOpen] = useState(false);
   if (!eligible && !catalogPartId) return <div className="create-workorder-price-cell create-price-unavailable">
@@ -43,8 +43,8 @@ export function CreatePartPriceCell({
   const options = eligible && !stale ? preview?.options || {} : {};
   const selectedPrice = preview?.status === "known" ? preview.price : null;
   return <div className="create-workorder-price-cell">
-    <InlinePriceControl customUnitPrice={customUnitPrice} options={options} includeBatch={trackingMode !== "no_stock"}
-      onCustomUnitPriceChange={onCustomUnitPriceChange} onSelectionChange={onChange} selectedPrice={selectedPrice} selection={selection}
+    <InlinePriceControl customUnitPrice={customUnitPrice} options={options} includeBatch={!quotation && trackingMode !== "no_stock"} includeInternal={!quotation}
+      onCustomUnitPriceChange={onCustomUnitPriceChange} onSelectionChange={onChange} selectedPrice={selectedPrice} selection={selection || (quotation && selectedPrice ? "selling_price" : "")}
       onSetRates={catalogPartId && locationId ? () => setRatesOpen(true) : undefined} />
     {ratesOpen ? <PartRatesDialog open onClose={() => setRatesOpen(false)} catalogPartId={catalogPartId} partLabel={partLabel} locationId={locationId} uomCode={uomCode} onSaved={onRatesSaved} /> : null}
     {selection && stale ? <small role="status">Updating price…</small> : null}
@@ -54,7 +54,7 @@ export function CreatePartPriceCell({
 
 export function CreateLaborPriceCell({
   customUnitPrice = "", selection = "", preview, previewStatus, onChange, onCustomUnitPriceChange,
-  productId, locationId, uomCode = "hr", laborLabel, onRatesSaved,
+  productId, locationId, uomCode = "hr", laborLabel, onRatesSaved, quotation = false,
 }) {
   const [ratesOpen, setRatesOpen] = useState(false);
   const currentRates = preview?.currentRates || {};
@@ -65,8 +65,8 @@ export function CreateLaborPriceCell({
   }]));
   const selectedPrice = preview?.status === "known" ? preview.price : null;
   return <div className="create-workorder-price-cell create-labor-price-cell">
-    <InlinePriceControl customUnitPrice={customUnitPrice} options={options} includeBatch={false}
-      onCustomUnitPriceChange={onCustomUnitPriceChange} onSelectionChange={onChange} selectedPrice={selectedPrice} selection={selection}
+    <InlinePriceControl customUnitPrice={customUnitPrice} options={options} includeBatch={false} includeInternal={!quotation}
+      onCustomUnitPriceChange={onCustomUnitPriceChange} onSelectionChange={onChange} selectedPrice={selectedPrice} selection={selection || (quotation && selectedPrice ? "selling_price" : "")}
       onSetRates={productId && locationId ? () => setRatesOpen(true) : undefined} />
     {ratesOpen ? <LaborRatesDialog open onClose={() => setRatesOpen(false)} productId={productId} locationId={locationId} uomCode={uomCode}
       subjectLabel={laborLabel} rates={currentRates} onSaved={onRatesSaved} /> : null}

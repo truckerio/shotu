@@ -5,7 +5,7 @@ import { PageHeader } from "../../../components/layout/PageHeader.jsx";
 import { Button } from "../../../components/ui/Button.jsx";
 import { CheckpointCollection } from "../../../components/ui/CheckpointCollection.jsx";
 import { Checkbox } from "../../../components/ui/Checkbox.jsx";
-import { ContextBreadcrumbs } from "../../../components/ui/ContextBreadcrumbs.jsx";
+import { BackNavigation } from "../../../components/ui/BackNavigation.jsx";
 import { isPlainPrimaryActivation } from "../../../components/ui/context-navigation.js";
 import { useClientCheckpointPages } from "../../../components/ui/useClientCheckpointPages.js";
 import { ProductModuleAccessPanel } from "./ProductModuleAccessPanel.jsx";
@@ -214,7 +214,7 @@ function ModuleManager({
   useEffect(() => titleRef.current?.focus(), [module.key]);
   const scopeLabel = scopeType === "company" ? "Company default" : detail.location.name;
 
-  function followModulesBreadcrumb(event) {
+  function handleBackToModules(event) {
     if (!isPlainPrimaryActivation(event)) return;
     event.preventDefault();
     onBack();
@@ -228,14 +228,7 @@ function ModuleManager({
   return (
     <section className="admin-module-manager" aria-labelledby="admin-module-manager-title">
       <header className="admin-module-manager-header">
-        <ContextBreadcrumbs
-          items={[{
-            label: "Modules",
-            href: "/?adminView=modules",
-            onClick: followModulesBreadcrumb,
-          }]}
-          current={module.label}
-        />
+        <BackNavigation href="/?adminView=modules" onClick={handleBackToModules}>Back to Modules</BackNavigation>
         <div className="admin-module-manager-heading-row">
           <div className="admin-module-manager-identity">
             <span className="admin-module-card-icon" aria-hidden="true"><Shield03 /></span>

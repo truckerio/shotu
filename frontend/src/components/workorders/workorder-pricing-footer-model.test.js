@@ -57,3 +57,9 @@ test("messages are caller-controlled and do not reinterpret server pricing statu
   assert.equal(workorderPricingFooterPresentation({ status: "incomplete", missingCount: 2 }, null, "Updating prices…").message, "Updating prices…");
   assert.equal(workorderPricingFooterPresentation({ status: "incomplete", missingCount: 2 }).message, "");
 });
+
+
+test("a stored quotation summary labels its amounts as estimated",()=>{
+  const view=workorderPricingFooterPresentation({status:"complete",basis:"estimated",currency:"USD",partsTotal:"80",laborTotal:"100",grandTotal:"180"});
+  assert.equal(view.message,"Estimated parts & labor");
+});

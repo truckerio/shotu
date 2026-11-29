@@ -8,9 +8,9 @@ import { eligibleTaxProfiles, taxCreationErrors, taxRequestKey } from './tax-set
 const blankTax = () => ({ name: '', jurisdiction: '', reason: '', components: [{ name: '', rate: '', compound: false }] });
 const key = () => globalThis.crypto?.randomUUID?.() || `tax-${Date.now()}-${Math.random()}`;
 
-export function TaxProfileSetup({ companyId, currency, selectedId, onSelect, onAvailabilityChange, onBusyChange }) {
+export function TaxProfileSetup({ companyId, currency, selectedId, onSelect, onAvailabilityChange, onBusyChange, creationOnly = false }) {
   const [load, setLoad] = useState({ scope: '', status: 'loading', profiles: [] });
-  const [creating, setCreating] = useState(false);
+  const [creating, setCreating] = useState(creationOnly);
   const [reload, setReload] = useState(0);
   const [saving, setSaving] = useState(false);
   const [draft, setDraft] = useState(blankTax);
@@ -23,13 +23,13 @@ export function TaxProfileSetup({ companyId, currency, selectedId, onSelect, onA
   useEffect(() => {
     let active = true;
     setLoad({ scope, status: 'loading', profiles: [] });
-    setCreating(false); setSaving(false); setDraft(blankTax()); setError(''); setAttempted(false);
+    setCreating(creationOnly); setSaving(false); setDraft(blankTax()); setError(''); setAttempted(false);
     if (!companyId) return () => { active = false; };
     api(`/api/office/inventory/tax-profiles?${new URLSearchParams({ companyId })}`)
       .then(({ profiles }) => { if (active) setLoad({ scope, status: 'ready', profiles: Array.isArray(profiles) ? profiles : [] }); })
       .catch((reason) => { if (active) setLoad({ scope, status: 'error', profiles: [], error: reason.message || 'Tax profiles could not be loaded.' }); });
     return () => { active = false; };
-  }, [companyId, currency, reload]);
+  }, [companyId, currency, reload, creationOnly]);
   const ready = load.scope === scope && load.status === 'ready';
   const profiles = ready ? eligibleTaxProfiles(load.profiles, companyId, currency) : [];
   const selected = profiles.some((profile) => profile.current.id === selectedId);
@@ -51,16 +51,16 @@ export function TaxProfileSetup({ companyId, currency, selectedId, onSelect, onA
       const profile = result.profile;
       if (!eligibleTaxProfiles([profile], companyId, currency).length) throw new Error('The created tax profile is unavailable for this company and currency.');
       setLoad((current) => current.scope === requestScope ? { ...current, profiles: [...current.profiles, profile] } : current);
-      pendingRequest.current = null; onSelect(profile.current.id); setCreating(false); setDraft(blankTax()); setAttempted(false);
+      pendingRequest.current = null; onSelect(profile.current.id); setCreating(creationOnly); setDraft(blankTax()); setAttempted(false);
     } catch (reason) { if (mounted.current) setError(reason.message || 'Tax profile could not be created.'); }
     finally { if (mounted.current) { setSaving(false); onBusyChange(false); } }
   }
   return <>
-    <label>Tax profile<Dropdown aria-label="Tax profile" value={selected ? selectedId : ''} disabled={!ready || saving} onChange={(event) => onSelect(event.target.value)}><option value="">Select an active {currency} tax profile</option>{profiles.map((profile) => <option key={profile.current.id} value={profile.current.id}>{profile.current.name} · {profile.current.jurisdiction}</option>)}</Dropdown></label>
-    {!ready ? <p role={load.status === 'error' && load.scope === scope ? 'alert' : 'status'}>{load.scope === scope && load.status === 'error' ? load.error : 'Loading tax profiles…'}</p> : !profiles.length ? <p>No active tax profiles are available for {currency}. Create one to continue.</p> : selectedId && !selected ? <p role="status">The saved tax profile is unavailable for this company and currency. Select a current active profile.</p> : null}
+    {!creationOnly ? <label>Tax profile<Dropdown aria-label="Tax profile" value={selected ? selectedId : ''} disabled={!ready || saving} onChange={(event) => onSelect(event.target.value)}><option value="">Select an active {currency} tax profile</option>{profiles.map((profile) => <option key={profile.current.id} value={profile.current.id}>{profile.current.name} · {profile.current.jurisdiction}</option>)}</Dropdown></label> : null}
+    {!ready ? <p role={load.status === 'error' && load.scope === scope ? 'alert' : 'status'}>{load.scope === scope && load.status === 'error' ? load.error : 'Loading tax profiles…'}</p> : !creationOnly && !profiles.length ? <p>No active tax profiles are available for {currency}. Create one to continue.</p> : !creationOnly && selectedId && !selected ? <p role="status">The saved tax profile is unavailable for this company and currency. Select a current active profile.</p> : null}
     {load.scope === scope && load.status === 'error' ? <Button type="button" onClick={() => setReload((value) => value + 1)}>Retry loading tax profiles</Button> : null}
     {!/^[A-Z]{3}$/.test(currency) ? <p role="alert">Enter a three-letter currency in advanced pricing settings.</p> : null}
-    {ready && !creating ? <Button type="button" onClick={() => { onAvailabilityChange(false, selectedId); setCreating(true); }}>Create tax profile</Button> : null}
+    {ready && !creating && !creationOnly ? <Button type="button" onClick={() => { onAvailabilityChange(false, selectedId); setCreating(true); }}>Create tax profile</Button> : null}
     {creating ? <section aria-label="New tax profile" className="commercial-tax-creation">
       <h3>New tax profile</h3><p>Currency: {currency}</p>
       <fieldset disabled={saving} className="commercial-tax-fields"><legend>Tax profile details</legend>
@@ -77,7 +77,7 @@ export function TaxProfileSetup({ companyId, currency, selectedId, onSelect, onA
       </fieldset>
       {attempted && errors.length ? <ul role="alert">{errors.map((item) => <li key={item}>{item}</li>)}</ul> : null}
       {error ? <p role="alert">{error}</p> : null}
-      <div className="commercial-tax-actions"><Button type="button" disabled={saving} onClick={save}>{saving ? 'Saving…' : 'Save tax profile'}</Button><Button type="button" disabled={saving} onClick={() => { pendingRequest.current = null; setCreating(false); setError(''); setAttempted(false); }}>Cancel tax profile</Button></div>
+      <div className="commercial-tax-actions"><Button type="button" disabled={saving} onClick={save}>{saving ? 'Saving…' : 'Save tax profile'}</Button>{!creationOnly ? <Button type="button" disabled={saving} onClick={() => { pendingRequest.current = null; setCreating(false); setError(''); setAttempted(false); }}>Cancel tax profile</Button> : null}</div>
     </section> : null}
   </>;
 }

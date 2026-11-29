@@ -20,6 +20,7 @@ import { CustomerDocumentDiscountEditor } from "../customer-documents/CustomerDo
 import { DocumentsPanel } from "../customer-documents/DocumentsPanel.jsx";
 import {
   customerDocumentAdjustmentsFromForm,
+  customerEstimateActionPending,
   customerEstimateErrorMessage,
   customerEstimateSourceKey,
   isCurrentCustomerEstimateRequest,
@@ -76,6 +77,7 @@ export function CreateWorkorderPage({
   discardDraftAndLeave,
   openOfficeWorkspace,
   openActiveUnitWorkorder,
+  openActivatedWorkorder,
   reloadOfficeLocations,
   removePartRow,
   replacePartSerializedUnits,
@@ -112,6 +114,8 @@ export function CreateWorkorderPage({
   ));
   const [customerProjection, setCustomerProjection] = useState(null);
   const [customerRevisionId, setCustomerRevisionId] = useState("");
+  const [replacementEstimate, setReplacementEstimate] = useState(null);
+  const [activatedWorkorderId, setActivatedWorkorderId] = useState("");
   const [customerLink, setCustomerLink] = useState("");
   const [customerDocumentBusy, setCustomerDocumentBusy] = useState(false);
   const [customerActivationBusy, setCustomerActivationBusy] = useState(false);
@@ -122,14 +126,18 @@ export function CreateWorkorderPage({
   const [deliveryEmail, setDeliveryEmail] = useState("");
   const [deliveryState, setDeliveryState] = useState({ busy: false, status: "" });
   const [customerDirectory, setCustomerDirectory] = useState({ customers: [], loading: false, error: "" });
+  const issuedDraftVersionRef = useRef(null);
   const issueKeyRef = useRef("");
+  const activationKeyRef = useRef(null);
+  const activationInFlightRef = useRef(false);
+  const openedSubmittedWorkorderRef = useRef("");
   const grantKeyRef = useRef("");
   const grantExpiresAtRef = useRef("");
   const deliveryKeyRef = useRef("");
   const recoveredDraftRef = useRef("");
   const customerEstimateRequestRef = useRef(0);
   const customerEstimateSourceRef = useRef("");
-  const customerEstimateWasPreviewedRef = useRef(false);
+  const customerEstimatePreviewRequestedRef = useRef(false);
   const refreshCustomerEstimateRef = useRef(false);
   const lastDraftIdRef = useRef("");
   const mobileScrollRef = useRef(null);
@@ -165,11 +173,15 @@ export function CreateWorkorderPage({
     [selectedVehicle?.tag_names, selectedVehicle?.tagNames],
   );
   const savedDraft = workorderDraft?.draft;
+  const linkedWorkorderId = activatedWorkorderId || savedDraft?.submittedWorkorderId || "";
   const customerSourceReady = ["office", "admin"].includes(actor.role)
     && Boolean(customerDocumentCompanyId && form.locationId && savedDraft?.id)
     && Number.isInteger(savedDraft?.version) && savedDraft.version > 0
     && savedDraft.status === "active"
     && workorderDraft.status === "saved" && !workorderDraft.hasUnsyncedChanges;
+  const estimateCanActivate = !linkedWorkorderId && customerSourceReady && Boolean(customerRevisionId)
+    && issuedDraftVersionRef.current === savedDraft?.version
+    && customerProjection?.response?.status === "accepted" && customerProjection?.eligibility?.canActivate;
   const customerAdjustments = useMemo(
     () => customerDocumentAdjustmentsFromForm(form.customerDocumentAdjustments),
     [form.customerDocumentAdjustments],
@@ -192,19 +204,23 @@ export function CreateWorkorderPage({
     customerEstimateRequestRef.current += 1;
     setCustomerDocumentBusy(false);
     const switchedDraft = priorDraftId !== nextDraftId;
-    refreshCustomerEstimateRef.current ||= Boolean(customerEstimateWasPreviewedRef.current && !customerRevisionId && !switchedDraft);
+    refreshCustomerEstimateRef.current ||= Boolean(customerEstimatePreviewRequestedRef.current && (!customerRevisionId || replacementEstimate) && !switchedDraft);
     if (switchedDraft) {
+      setReplacementEstimate(null);
+      setActivatedWorkorderId("");
+      issuedDraftVersionRef.current = null;
+      activationKeyRef.current = null;
       recoveredDraftRef.current = "";
-      customerEstimateWasPreviewedRef.current = false;
+      customerEstimatePreviewRequestedRef.current = false;
       refreshCustomerEstimateRef.current = false;
       setCustomerRevisionId(""); setCustomerProjection(null); setCustomerLink(""); setCustomerGrant({ id: "", rawToken: "" }); setDeliveryState({ busy: false, status: "" }); setGrantRecoveryRequired(false);
       issueKeyRef.current = ""; grantKeyRef.current = ""; grantExpiresAtRef.current = ""; deliveryKeyRef.current = "";
-    } else if (!customerRevisionId) {
-      customerEstimateWasPreviewedRef.current = false;
+    } else if (!customerRevisionId || replacementEstimate) {
+      customerEstimatePreviewRequestedRef.current = false;
       setCustomerProjection(null); setCustomerLink(""); setCustomerGrant({ id: "", rawToken: "" }); setDeliveryState({ busy: false, status: "" });
       issueKeyRef.current = ""; grantKeyRef.current = ""; grantExpiresAtRef.current = ""; deliveryKeyRef.current = "";
     }
-  }, [customerEstimateKey, customerRevisionId, customerSourceReady, savedDraft?.id]);
+  }, [customerEstimateKey, customerRevisionId, customerSourceReady, replacementEstimate, savedDraft?.id]);
 
   useEffect(() => {
     if (!directoryAvailable) { setCustomerDirectory({ customers: [], loading: false, error: "" }); return undefined; }
@@ -241,10 +257,14 @@ export function CreateWorkorderPage({
       if (!isCurrentCustomerEstimateRequest(requestKey, customerEstimateSourceRef.current)) return false;
       const revisionId = result.revision?.id;
       if (!revisionId) throw new Error("The saved Estimate could not be recovered.");
-      if (!recoveredEstimateMatchesSavedDraft({ revision: result.revision, draft: savedDraft, adjustments: customerAdjustments })) {
+      if (result.revision.workorderId) {
+        setActivatedWorkorderId(result.revision.workorderId);
+      } else if (result.projection.response?.status !== "voided" && !recoveredEstimateMatchesSavedDraft({ revision: result.revision, draft: savedDraft, adjustments: customerAdjustments })) {
         throw new Error("The saved draft changed since issued estimate. The issued Estimate remains unchanged; preview the current draft before issuing a new Estimate.");
       }
-      setCustomerRevisionId(revisionId); setCustomerProjection(result.projection); setCustomerLink(""); setCustomerGrant({ id: "", rawToken: "" }); setDeliveryState({ busy: false, status: "" }); setGrantRecoveryRequired(true);
+      issuedDraftVersionRef.current = Number(result.revision.snapshot?.sourceEvidence?.version);
+      setCustomerRevisionId(revisionId); setCustomerProjection(result.projection); setCustomerLink(""); setCustomerGrant({ id: "", rawToken: "" }); setDeliveryState({ busy: false, status: "" });
+      setGrantRecoveryRequired(!result.revision.workorderId && result.projection.response?.status !== "voided");
       if (open) setCustomerPreviewOpen(true);
       return true;
     } catch (error) {
@@ -252,16 +272,6 @@ export function CreateWorkorderPage({
       throw error;
     }
   }
-
-  useEffect(() => {
-    if (!customerSourceReady || recoveredDraftRef.current === savedDraft.id) return;
-    let active = true;
-    recoveredDraftRef.current = savedDraft.id;
-    recoverCurrentDraftEstimate({ requestKey: customerEstimateKey }).catch((error) => {
-      if (active) setCustomerDocumentError(customerEstimateErrorMessage(error, "The saved Estimate could not be verified. Issuance is unavailable until it can be checked."));
-    });
-    return () => { active = false; };
-  }, [customerDocumentCompanyId, customerEstimateKey, customerSourceReady, form.locationId, savedDraft?.id]);
 
   useEffect(() => {
     if (!customerSourceReady) { setMaximumOfficeDiscount(null); return; }
@@ -281,25 +291,28 @@ export function CreateWorkorderPage({
     }
   }
 
-  async function previewCustomerEstimate({ open = true } = {}) {
+  async function previewCustomerEstimate({ open = true, predecessor = replacementEstimate } = {}) {
     if (open) setCustomerPreviewOpen(true);
+    if (linkedWorkorderId) return;
     if (!customerSourceReady) {
-      setCustomerDocumentError("Save a current draft with a configured commercial profile before previewing an Estimate.");
+      if (customerEstimateActionPending({ draft: savedDraft, draftStatus: workorderDraft?.status })) {
+        refreshCustomerEstimateRef.current = true;
+        setCustomerDocumentError("");
+      } else {
+        setCustomerDocumentError("Save the draft before previewing an Estimate.");
+      }
       return;
     }
     const requestKey = customerEstimateKey;
     const requestId = ++customerEstimateRequestRef.current;
     setCustomerDocumentBusy(true); setCustomerDocumentError("");
     try {
-      if (customerRevisionId) {
-        if (open) setCustomerPreviewOpen(true);
-        return;
-      }
-      if (await recoverCurrentDraftEstimate({ open, requestKey })) return;
+      if (customerRevisionId && !predecessor) return;
+      customerEstimatePreviewRequestedRef.current = true;
+      if (!predecessor && await recoverCurrentDraftEstimate({ open, requestKey })) return;
       const projection = await previewDraftEstimate({ companyId: customerDocumentCompanyId, locationId: form.locationId, draftId: savedDraft.id, expectedVersion: savedDraft.version, adjustments: customerAdjustments });
       if (requestId !== customerEstimateRequestRef.current || !isCurrentCustomerEstimateRequest(requestKey, customerEstimateSourceRef.current)) return;
-      customerEstimateWasPreviewedRef.current = true;
-      setCustomerProjection(projection); setCustomerRevisionId(""); setCustomerLink(""); setCustomerGrant({ id: "", rawToken: "" }); setDeliveryState({ busy: false, status: "" }); setGrantRecoveryRequired(false); issueKeyRef.current = ""; grantKeyRef.current = ""; grantExpiresAtRef.current = ""; deliveryKeyRef.current = ""; if (open) setCustomerPreviewOpen(true);
+      setCustomerProjection(projection); if (!predecessor) setCustomerRevisionId(""); setCustomerLink(""); setCustomerGrant({ id: "", rawToken: "" }); setDeliveryState({ busy: false, status: "" }); setGrantRecoveryRequired(false); issueKeyRef.current = ""; grantKeyRef.current = ""; grantExpiresAtRef.current = ""; deliveryKeyRef.current = ""; if (open) setCustomerPreviewOpen(true);
     } catch (error) {
       if (requestId === customerEstimateRequestRef.current && isCurrentCustomerEstimateRequest(requestKey, customerEstimateSourceRef.current)) setCustomerDocumentError(customerEstimateErrorMessage(error, "The Estimate preview could not be validated."));
     } finally {
@@ -308,16 +321,39 @@ export function CreateWorkorderPage({
   }
 
   useEffect(() => {
-    if (!customerSourceReady || customerRevisionId || !refreshCustomerEstimateRef.current) return;
+    if (!customerSourceReady || recoveredDraftRef.current === savedDraft.id) return;
+    recoveredDraftRef.current = savedDraft.id;
+    if (customerPreviewOpen) {
+      refreshCustomerEstimateRef.current = false;
+      previewCustomerEstimate({ open: false });
+      return;
+    }
+    let active = true;
+    recoverCurrentDraftEstimate({ requestKey: customerEstimateKey }).catch((error) => {
+      if (active) setCustomerDocumentError(customerEstimateErrorMessage(error, "The saved Estimate could not be verified. Issuance is unavailable until it can be checked."));
+    });
+    return () => { active = false; };
+  }, [customerDocumentCompanyId, customerEstimateKey, customerPreviewOpen, customerSourceReady, form.locationId, savedDraft?.id]);
+
+  useEffect(() => {
+    if (!customerSourceReady || (customerRevisionId && !replacementEstimate) || !refreshCustomerEstimateRef.current) return;
     refreshCustomerEstimateRef.current = false;
     previewCustomerEstimate({ open: false });
-  }, [customerEstimateKey, customerRevisionId, customerSourceReady]);
+  }, [customerEstimateKey, customerRevisionId, customerSourceReady, replacementEstimate]);
 
   async function refreshCustomerRevision(revisionId = customerRevisionId) {
     if (!revisionId) return;
     setCustomerDocumentBusy(true); setCustomerDocumentError("");
-    try { const result = await readCustomerRevision(revisionId); setCustomerProjection(result.projection); }
-    catch (error) { setCustomerDocumentError(error.message || "The Estimate status could not be refreshed."); }
+    try {
+      const result = await readCustomerRevision(revisionId);
+      issuedDraftVersionRef.current = Number(result.revision.snapshot?.sourceEvidence?.version);
+      setCustomerProjection(result.projection);
+      if (result.revision.workorderId) setActivatedWorkorderId(result.revision.workorderId);
+      if (result.projection.response?.status === "voided") {
+        setCustomerLink("");
+        setGrantRecoveryRequired(false);
+      }
+    } catch (error) { setCustomerDocumentError(error.message || "The Estimate status could not be refreshed."); }
     finally { setCustomerDocumentBusy(false); }
   }
 
@@ -351,18 +387,28 @@ export function CreateWorkorderPage({
     }
   }
 
+  async function previewReplacementEstimate() {
+    if (!customerRevisionId || !customerProjection?.documentId || customerProjection.response?.status !== "voided") return;
+    const predecessor = { id: customerRevisionId, documentId: customerProjection.documentId };
+    setReplacementEstimate(predecessor);
+    await previewCustomerEstimate({ predecessor });
+  }
+
   async function issueCustomerEstimate() {
-    if (!customerSourceReady || !customerProjection?.financialFingerprint) return;
+    if (!customerSourceReady || linkedWorkorderId || !customerProjection?.financialFingerprint
+      || (customerRevisionId && !replacementEstimate)) return;
     setCustomerDocumentBusy(true); setCustomerDocumentError("");
     try {
-      if (!customerRevisionId && await recoverCurrentDraftEstimate({ open: true })) return;
+      if (!replacementEstimate && await recoverCurrentDraftEstimate({ open: true })) return;
       issueKeyRef.current ||= customerDocumentCommandKey("estimate-issue");
-      const issued = customerRevisionId ? null : await issueDraftEstimate({ companyId: customerDocumentCompanyId, locationId: form.locationId, draftId: savedDraft.id, expectedVersion: savedDraft.version, projection: customerProjection, adjustments: customerAdjustments, recipient: { customerId: form.customerAccountId || null, contactId: form.customerContactId || null, name: selectedDirectoryContact?.name || form.customerContactName || form.customerCompanyName || null, company: form.customerCompanyName || null, email: selectedDirectoryContact?.email || form.customerContactEmail || null, phone: selectedDirectoryContact?.phone || null }, idempotencyKey: issueKeyRef.current });
-      const revisionId = customerRevisionId || issued?.revision?.id || issued?.id;
+      const issued = await issueDraftEstimate({ predecessor: replacementEstimate, companyId: customerDocumentCompanyId, locationId: form.locationId, draftId: savedDraft.id, expectedVersion: savedDraft.version, projection: customerProjection, adjustments: customerAdjustments, recipient: { customerId: form.customerAccountId || null, contactId: form.customerContactId || null, name: selectedDirectoryContact?.name || form.customerContactName || form.customerCompanyName || null, company: form.customerCompanyName || null, email: selectedDirectoryContact?.email || form.customerContactEmail || null, phone: selectedDirectoryContact?.phone || null }, idempotencyKey: issueKeyRef.current });
+      const revisionId = issued?.revision?.id || issued?.id;
       if (!revisionId) throw new Error("The issued Estimate did not include a revision identifier.");
       setCustomerRevisionId(revisionId);
-      await createCustomerGrant(false, revisionId);
+      setReplacementEstimate(null);
+      setGrantRecoveryRequired(true);
       await refreshCustomerRevision(revisionId);
+      await createCustomerGrant(false, revisionId);
     } catch (error) { setCustomerDocumentError(error.message || "The Estimate could not be issued."); }
     finally { setCustomerDocumentBusy(false); }
   }
@@ -379,12 +425,55 @@ export function CreateWorkorderPage({
     catch { setCustomerDocumentError("Copy failed. Select and copy the customer link from the address bar."); }
   }
 
+  async function openCreatedWorkorder(workorderId) {
+    setActivatedWorkorderId(workorderId);
+    setCustomerDocumentError("");
+    try {
+      if (await openActivatedWorkorder?.(workorderId)) {
+        workorderDraft.clearSubmittedDraft();
+        return;
+      }
+    } catch {
+      // The Workorder is already committed; retry only opening its details.
+    }
+    setCustomerDocumentError("Workorder created. Open it again to view the details.");
+  }
+
+  useEffect(() => {
+    const submitted = savedDraft?.submittedWorkorderId;
+    if (savedDraft?.status !== "submitted" || !submitted || openedSubmittedWorkorderRef.current === submitted) return;
+    openedSubmittedWorkorderRef.current = submitted;
+    setCustomerPreviewOpen(true);
+    openCreatedWorkorder(submitted);
+  }, [savedDraft?.status, savedDraft?.submittedWorkorderId]);
+
   async function activateCustomerEstimate() {
-    if (!customerSourceReady || !customerRevisionId || customerProjection?.response?.status !== "accepted" || !customerProjection?.eligibility?.canActivate) return;
-    setCustomerActivationBusy(true); setCustomerDocumentError("");
-    try { await activateAcceptedEstimate({ companyId: customerDocumentCompanyId, locationId: form.locationId, revisionId: customerRevisionId, expectedDraftVersion: savedDraft.version }); await refreshCustomerRevision(customerRevisionId); }
-    catch (error) { setCustomerDocumentError(error.message || "The accepted Estimate could not be activated."); }
-    finally { setCustomerActivationBusy(false); }
+    if (!estimateCanActivate || activationInFlightRef.current) return;
+    activationInFlightRef.current = true;
+    setCustomerActivationBusy(true);
+    setCustomerDocumentError("");
+    const keyScope = `${savedDraft.id}:${savedDraft.version}:${customerRevisionId}`;
+    if (activationKeyRef.current?.scope !== keyScope) {
+      activationKeyRef.current = { scope: keyScope, idempotencyKey: customerDocumentCommandKey("estimate-activate") };
+    }
+    try {
+      const result = await activateAcceptedEstimate({
+        companyId: customerDocumentCompanyId, locationId: form.locationId,
+        revisionId: customerRevisionId, expectedDraftVersion: savedDraft.version,
+        idempotencyKey: activationKeyRef.current.idempotencyKey,
+      });
+      if (!result.workorderId) throw new Error("The activation response did not include a Workorder identifier.");
+      await openCreatedWorkorder(result.workorderId);
+    } catch (error) {
+      // A lost response can follow a committed activation. Recover the linked
+      // Workorder before allowing another activation attempt.
+      const recovered = await readCustomerRevision(customerRevisionId).catch(() => null);
+      if (recovered?.revision?.workorderId) await openCreatedWorkorder(recovered.revision.workorderId);
+      else setCustomerDocumentError(error.message || "The accepted Estimate could not be activated.");
+    } finally {
+      activationInFlightRef.current = false;
+      setCustomerActivationBusy(false);
+    }
   }
 
   const customerDocumentAction = !isMechanicCreate ? <PreviewToggle
@@ -497,7 +586,7 @@ export function CreateWorkorderPage({
             activeSection={activeSection}
             assignment={assignment}
             backLabel={backLabel}
-            canCreate={canCreate}
+            canCreate={canCreate && !linkedWorkorderId}
             createLabel={mechanicCustomerIntake ? t("create.sendToOffice") : undefined}
             canSaveDraft={["admin", "office"].includes(actor.role)}
             controlRef={formRef}
@@ -518,22 +607,28 @@ export function CreateWorkorderPage({
               open={customerPreviewOpen}
               onClose={() => setCustomerPreviewOpen(false)}
             >
-              {customerDocumentBusy && !customerProjection ? <p role="status">Preparing document…</p> : null}
+              {!customerProjection && !linkedWorkorderId && (customerDocumentBusy || customerEstimateActionPending({
+                draft: savedDraft, draftStatus: workorderDraft?.status,
+              })) ? <p role="status">Preparing document…</p> : null}
+              {linkedWorkorderId && !customerProjection ? <button className="button primary" type="button" onClick={() => openCreatedWorkorder(linkedWorkorderId)}>Open Workorder</button> : null}
               {customerDocumentError ? <p role="alert">{customerDocumentError}</p> : null}
               {customerProjection ? <>
-                {authorizationClassification === "approval_not_required" ? <p role="status">This Estimate is created with the Workorder; manual issuance is not required.</p> : null}
+                {authorizationClassification === "approval_not_required" ? <p role="status">Sending is optional. You can create the Workorder without customer approval.</p> : null}
                 <CustomerDocumentReview
                   projection={customerProjection}
-                  issueAvailable={authorizationClassification === "required_external_customer"
-                    && customerSourceReady && !customerRevisionId && Boolean(customerProjection.financialFingerprint)}
-                  onIssue={authorizationClassification === "required_external_customer" ? issueCustomerEstimate : undefined}
+                  issueAvailable={customerSourceReady && !linkedWorkorderId && Boolean(customerProjection.financialFingerprint)}
+                  onIssue={!linkedWorkorderId && ["required_external_customer", "approval_not_required"].includes(authorizationClassification)
+                    && (!customerRevisionId || replacementEstimate) ? issueCustomerEstimate : undefined}
+                  issueLabel={replacementEstimate ? "Issue replacement Estimate" : "Issue Estimate"}
                   issueBusy={customerDocumentBusy}
+                  onReplaceEstimate={!replacementEstimate && !linkedWorkorderId && customerProjection.response?.status === "voided" ? previewReplacementEstimate : undefined}
                   shareLink={customerLink}
                   onCopyLink={copyCustomerLink}
                   onCreateReplacementGrant={grantRecoveryRequired ? createReplacementCustomerGrant : undefined}
-                  onRefreshResponse={() => refreshCustomerRevision()}
+                  onRefreshResponse={!replacementEstimate ? () => refreshCustomerRevision() : undefined}
+                  onOpenWorkorder={linkedWorkorderId ? () => openCreatedWorkorder(linkedWorkorderId) : undefined}
                   onActivate={activateCustomerEstimate}
-                  activateAvailable={customerSourceReady && Boolean(customerRevisionId) && customerProjection.response?.status === "accepted" && customerProjection.eligibility?.canActivate}
+                  activateAvailable={estimateCanActivate}
                   activationBusy={customerActivationBusy}
                   delivery={customerLink && customerGrant.id ? <CustomerEstimateDelivery
                     email={deliveryEmail}

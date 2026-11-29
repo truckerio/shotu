@@ -201,14 +201,14 @@ export function InvoiceExtractionWorkspace({ embedded = false, availableLocation
     onUploadOpenChange?.(open);
   }
 
-  const reviewBreadcrumbLabel = String(draft?.invoiceNumber?.value || run?.fileName || "Invoice review").trim();
+  const reviewContextLabel = String(draft?.invoiceNumber?.value || run?.fileName || "Invoice review").trim();
 
   useEffect(() => {
     onContextChange?.(draft ? {
-      label: reviewBreadcrumbLabel,
+      label: reviewContextLabel,
       onBack: clearBatch,
     } : null);
-  }, [Boolean(draft), busy, onContextChange, reviewBreadcrumbLabel, reviewDirty, run?.status]);
+  }, [Boolean(draft), busy, onContextChange, reviewContextLabel, reviewDirty, run?.status]);
 
   useEffect(() => () => onContextChange?.(null), [onContextChange]);
 

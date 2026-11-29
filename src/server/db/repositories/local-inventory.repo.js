@@ -5,7 +5,7 @@ import { getPool, query } from "../pool.js";
 import { createReceiptLabelBatch, loadReceiptLabelBatch } from "./inventory-labels.repo.js";
 import { placeAggregateInventoryReceipt, placeSerializedInventoryReceipt } from "./inventory-positions.repo.js";
 import { recordAggregateCostLayerPosition, recordAggregateReceiptCostLayer } from "./inventory-aggregate-cost-layers.repo.js";
-import { assertPrimaryPartIdentityAvailable } from "./parts-catalog-edit.repo.js";
+import { assertPrimaryPartIdentityAvailable, findUnambiguousCatalogPart } from "./parts-catalog-edit.repo.js";
 import { normalizePartNumber } from "../../modules/parts/part.constants.js";
 import {
   inspectInventoryAuthority,
@@ -321,12 +321,12 @@ export async function postLocalInventoryReceipt({
       const line=lines[0];
       if(purchaseLine.tracking_mode!==line.trackingMode){await client.query('rollback');return {kind:'catalog_changed'};}
       const normalized=normalizePartNumber(purchaseLine.part_number);
-      await client.query('select pg_advisory_xact_lock(hashtext($1))',[`purchase-part:${source.company_id}:${normalized}`]);
-      let part=(await client.query('select * from parts_catalog where company_id=$1 and normalized_part_number=$2 for update',[source.company_id,normalized])).rows[0];
+      let part = purchaseLine.catalog_part_id
+        ? (await client.query("select * from parts_catalog where company_id=$1 and id=$2 for update", [source.company_id, purchaseLine.catalog_part_id])).rows[0]
+        : await findUnambiguousCatalogPart(client, source.company_id, normalized);
       if(!part){
         await assertPrimaryPartIdentityAvailable(client,source.company_id,normalized);
-        part=(await client.query(`insert into parts_catalog(company_id,part_number,normalized_part_number,description,uom_code,tracking_mode) values($1,$2,$3,$4,$5,$6) on conflict(company_id,normalized_part_number) do nothing returning *`,[source.company_id,purchaseLine.part_number,normalized,purchaseLine.description,purchaseLine.uom_code,line.trackingMode])).rows[0];
-        if(!part)part=(await client.query('select * from parts_catalog where company_id=$1 and normalized_part_number=$2 for update',[source.company_id,normalized])).rows[0];
+        part=(await client.query(`insert into parts_catalog(company_id,part_number,normalized_part_number,description,uom_code,tracking_mode) values($1,$2,$3,$4,$5,$6) returning *`,[source.company_id,purchaseLine.part_number,normalized,purchaseLine.description,purchaseLine.uom_code,line.trackingMode])).rows[0];
       }
       if(!part||part.uom_code!==line.uomCode||part.tracking_mode!==line.trackingMode||(purchaseLine.catalog_part_id&&purchaseLine.catalog_part_id!==part.id)){await client.query('rollback');return {kind:'catalog_changed'};}
       line.catalogPartId=part.id;line.expectedPartVersion=part.version;
@@ -356,11 +356,16 @@ export async function postLocalInventoryReceipt({
         effectiveLine = { ...line, normalizedPartNumber: selected.normalized_part_number, partNumber: selected.part_number, description: line.description || selected.description };
       } else {
         await assertPrimaryPartIdentityAvailable(client, source.company_id, line.normalizedPartNumber);
+        const existing = await findUnambiguousCatalogPart(client, source.company_id, line.normalizedPartNumber);
+        if (existing && existing.uom_code !== line.uomCode) {
+          await client.query("rollback");
+          return { kind: "catalog_changed" };
+        }
         const catalog = await client.query(
           `insert into parts_catalog (
-             company_id, normalized_part_number, part_number, description, uom_code, updated_at
-           ) values ($1, $2, $3, $4, $5, now())
-           on conflict (company_id, normalized_part_number) do update
+             company_id, normalized_part_number, part_number, description, uom_code, updated_at, id
+           ) values ($1, $2, $3, $4, $5, now(), coalesce($6, gen_random_uuid()))
+           on conflict (id) do update
            set part_number = case when btrim(parts_catalog.part_number) = '' then excluded.part_number else parts_catalog.part_number end,
                description = case when btrim(parts_catalog.description) = '' then excluded.description else parts_catalog.description end,
                version = parts_catalog.version + case when
@@ -371,7 +376,7 @@ export async function postLocalInventoryReceipt({
                  ) then 1 else 0 end,
                updated_at = now()
            returning id`,
-          [source.company_id, line.normalizedPartNumber, line.partNumber, line.description, line.uomCode],
+          [source.company_id, line.normalizedPartNumber, line.partNumber, line.description, line.uomCode, existing?.id || null],
         );
         catalogPartId = catalog.rows[0].id;
       }
@@ -638,10 +643,10 @@ export async function postLocalInventoryReceipt({
          on conflict (
            company_id,
            (coalesce(location_id, '00000000-0000-0000-0000-000000000000'::uuid)),
-           normalized_part_number,
+           catalog_part_id,
            uom_code
-         ) do update set
-           catalog_part_id = excluded.catalog_part_id,
+         ) where catalog_part_id is not null and source_provider = 'local' do update set
+           normalized_part_number = excluded.normalized_part_number,
            part_number = excluded.part_number,
            description = excluded.description,
            quantity_on_hand = case
@@ -824,6 +829,7 @@ export async function postLocalInventoryReceipt({
     return { kind: "posted", receipt };
   } catch (error) {
     await client.query("rollback").catch(() => {});
+    if (error?.code === "PART_CATALOG_IDENTITY_CONFLICT") return { kind: "catalog_changed" };
     if (error?.code === "INVENTORY_AUTHORITY_CONFLICT") return { kind: "authority_conflict" };
     if (error?.code === "INVENTORY_RECEIPT_POSITION_INVALID") return { kind: "target_position_invalid" };
     if (error?.code === "23505" && error?.constraint === "inventory_serialized_units_company_id_serial_number_key") return { kind: "serial_conflict" };
@@ -937,7 +943,7 @@ export async function listLocalInvoiceHistory({ companyIds, adminCompanyIds = []
   };
 }
 
-export async function listLocalInventoryStock({ companyIds, catalogPartId = null, locationIds = [], isAdmin = false, locationId = null, scope = "all", availability = "all", sort = "available_desc", queryText = "", limit = 100, offset = 0 }) {
+export async function listLocalInventoryStock({ companyIds, catalogPartId = null, configurationKey = null, locationIds = [], isAdmin = false, locationId = null, scope = "all", availability = "all", sort = "available_desc", queryText = "", limit = 100, offset = 0 }) {
   const search = `%${String(queryText || "").trim().toLocaleLowerCase("en-US").replaceAll("%", "\\%").replaceAll("_", "\\_")}%`;
   const normalizedReferencePrefix = `${normalizePartNumber(queryText)}%`;
   const result = await query(
@@ -1027,6 +1033,12 @@ export async function listLocalInventoryStock({ companyIds, catalogPartId = null
        ) selling_policy on true
        where catalog.company_id = any($1::uuid[])
          and ($12::uuid is null or catalog.id = $12)
+         and ($13::text is null or exists (
+           select 1 from active_part_vehicle_compatibility fit
+           where fit.company_id=catalog.company_id
+             and fit.catalog_part_id=catalog.id
+             and fit.configuration_key=$13
+         ))
          and ($3::boolean or catalog_location.id = any($2::uuid[]))
          and ($4::uuid is null or catalog_location.id = $4)
          and (($8 = 'master' and exists (
@@ -1083,6 +1095,12 @@ export async function listLocalInventoryStock({ companyIds, catalogPartId = null
      limit $6 offset $7
      )
      select paged.*, details.odoo_name, details.reference_numbers, details.source_provider,
+            coalesce((
+              select jsonb_agg(jsonb_build_object('id', fit.configuration_key, 'label', fit.label) order by fit.label)
+              from active_part_vehicle_compatibility fit join parts_catalog part
+                on part.company_id=fit.company_id and part.id=fit.catalog_part_id
+              where part.company_id=paged.company_id and part.id=paged.catalog_part_id
+            ), '[]'::jsonb) as compatibility,
             details.provider_managed, details.locations
      from paged
      cross join lateral (
@@ -1155,7 +1173,7 @@ export async function listLocalInventoryStock({ companyIds, catalogPartId = null
        case when $10 = 'locations_desc' then paged.location_count end desc,
        case when $10 in ('available_desc', 'low_stock_first', 'reserved_desc', 'locations_desc') then paged.quantity_available end desc,
        lower(paged.part_number), paged.catalog_part_id`,
-    [companyIds, locationIds, isAdmin, locationId, search, limit, offset, scope, availability, sort, normalizedReferencePrefix, catalogPartId],
+    [companyIds, locationIds, isAdmin, locationId, search, limit, offset, scope, availability, sort, normalizedReferencePrefix, catalogPartId, configurationKey],
   );
   const items = result.rows.map((row) => ({
     companyId: row.company_id,
@@ -1168,6 +1186,7 @@ export async function listLocalInventoryStock({ companyIds, catalogPartId = null
     barcode: row.barcode || "",
     version: Number(row.version || 1),
     referenceNumbers: row.reference_numbers || [],
+    compatibility: row.compatibility || [],
     providerManaged: row.provider_managed === true,
     uomLocked: row.uom_locked_at !== null,
     trackingMode: row.tracking_mode || null,

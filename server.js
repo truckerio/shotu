@@ -1,3 +1,4 @@
+import { startLocationTaxRefresh, stopLocationTaxRefresh } from "./src/server/modules/location-tax/location-tax-refresh.worker.js";
 import { createServer } from "node:http";
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -53,6 +54,7 @@ import { handleInventoryReuseApi } from "./src/server/routes/inventory-reuse.rou
 import { handleInspectionsApi } from "./src/server/routes/inspections.routes.js";
 import { handleProductModulesApi } from "./src/server/routes/product-modules.routes.js";
 import { handleInspectionTemplatesApi } from "./src/server/routes/inspection-templates.routes.js";
+import { handleServicePresetsApi } from "./src/server/routes/service-presets.routes.js";
 import { handleLaborProductsApi } from "./src/server/routes/labor-products.routes.js";
 import { handleActivityApi } from "./src/server/routes/activity.routes.js";
 import { handleCustomerDocumentExportApi } from "./src/server/routes/customer-document-export.routes.js";
@@ -769,6 +771,7 @@ async function handleApi(req, res) {
 
   if (await handleAdminApi(req, res, url, helpers)) return;
   if (await handleProductModulesApi(req, res, url, helpers)) return;
+  if (await handleServicePresetsApi(req, res, url, helpers)) return;
   if (await handleInspectionTemplatesApi(req, res, url, helpers)) return;
   if (await handleKioskApi(req, res, url, helpers)) return;
   if (await handleConfigApi(req, res, url, helpers)) return;
@@ -992,6 +995,7 @@ server.listen(port, process.env.HOST || "0.0.0.0", () => {
   startIntegrationWorker();
   startSamsaraAutoSync();
   startInvoiceRetention();
+  startLocationTaxRefresh();
   startInventoryCountRetention();
   startInvoiceExtractionWorker();
   startGlobalLayoutLearningWorker();
@@ -1004,6 +1008,7 @@ installGracefulShutdown(server, {
     stopSamsaraAutoSync();
     stopIntegrationWorker();
     stopInvoiceRetention();
+    stopLocationTaxRefresh();
     stopInventoryCountRetention();
     stopInvoiceExtractionWorker();
     stopGlobalLayoutLearningWorker();

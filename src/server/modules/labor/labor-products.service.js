@@ -10,6 +10,7 @@ import {
   findActiveLocalLaborProduct,
   listLocalLaborProducts,
   setLocalLaborProductPinned,
+  setLocalLaborProductTaxCategory,
 } from "../../db/repositories/local-labor-products.repo.js";
 import {
   createLaborProductSchema,
@@ -17,6 +18,7 @@ import {
   pinLaborProductSchema,
   laborProductRatesSchema,
   laborProductRateRevisionSchema,
+  updateLaborProductTaxCategorySchema,
 } from "./labor-products.schemas.js";
 import { appendLaborRateVersion } from "../../db/repositories/workorder-labor-pricing.repo.js";
 import { readEffectiveLaborPriceSources } from "../../db/repositories/workorder-labor-price-sources.repo.js";
@@ -27,6 +29,7 @@ function capabilities(context, role = context?.actor?.role) {
   return {
     canCreate: ["office", "admin"].includes(role),
     canPin: role === "admin",
+    canEditTax: role === "admin",
   };
 }
 
@@ -64,6 +67,7 @@ export async function addLaborProduct(input, context, dependencies = {}) {
   const parsed = createLaborProductSchema.parse(input);
   const { location, role } = await authorizedLocation(context, parsed.locationId, dependencies);
   if (!["office", "admin"].includes(role)) throw permissionDenied();
+  if (parsed.taxCategoryCode && role !== "admin") throw permissionDenied();
   const create = dependencies.createProduct || createLocalLaborProduct;
   const result = await create({
     companyId: location.company_id,
@@ -71,11 +75,33 @@ export async function addLaborProduct(input, context, dependencies = {}) {
     code: parsed.code,
     description: parsed.description,
     uomCode: parsed.uomCode,
+    taxCategoryCode: parsed.taxCategoryCode,
     actorId: context.actor.id,
   });
   if (result.kind === "duplicate") {
     throw new AuthError(409, "LABOR_PRODUCT_DUPLICATE", "That labor name or code already exists.");
   }
+  return result.product;
+}
+
+export async function changeLaborProductTaxCategory(productId, input, context, dependencies = {}) {
+  requireActor(context);
+  const parsedProductId = z.string().uuid().safeParse(productId);
+  if (!parsedProductId.success) throw resourceNotFound("Labor product");
+  const parsed = updateLaborProductTaxCategorySchema.parse(input);
+  const { location, role } = await authorizedLocation(context, parsed.locationId, dependencies);
+  if (role !== "admin") throw permissionDenied();
+  const update = dependencies.updateTaxCategory || setLocalLaborProductTaxCategory;
+  const result = await update({
+    companyId: location.company_id,
+    locationId: location.id,
+    productId: parsedProductId.data,
+    expectedVersion: parsed.expectedVersion,
+    taxCategoryCode: parsed.taxCategoryCode,
+    actorId: context.actor.id,
+  });
+  if (result.kind === "not_found") throw resourceNotFound("Labor product");
+  if (result.kind === "stale") throw new AuthError(409, "LABOR_PRODUCT_VERSION_CONFLICT", "This labor product changed. Refresh and try again.");
   return result.product;
 }
 

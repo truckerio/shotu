@@ -107,6 +107,7 @@ test("customer-document adjustment intent is projected only to permitted Office 
       formData: {
         mechanicConcern: "Inspect brakes",
         customerDocumentAdjustments,
+        laborTaxKind: "ordinary_repair", partsTaxKind: "replacement_parts", repairTaxConfirmed: true,
         customerDocumentAdjustmentBaseRevisionId: "22222222-2222-4222-8222-222222222222",
       },
     },
@@ -119,6 +120,9 @@ test("customer-document adjustment intent is projected only to permitted Office 
       canReadCustomerFinancials: true,
       canWriteCustomerFinancials: viewerRole === "admin",
     });
+    assert.equal(projected.workorder.formData.laborTaxKind, "ordinary_repair");
+    assert.equal(projected.workorder.formData.partsTaxKind, "replacement_parts");
+    assert.equal(projected.workorder.formData.repairTaxConfirmed, true);
     assert.deepEqual(projected.workorder.formData.customerDocumentAdjustments, customerDocumentAdjustments);
     assert.equal(
       projected.workorder.formData.customerDocumentAdjustmentBaseRevisionId,
@@ -136,6 +140,9 @@ test("customer-document adjustment intent is projected only to permitted Office 
     { viewerRole: "surveillance", canReadCustomerFinancials: true },
   ]) {
     const projected = projectProtectedWorkorderDetail(detail, decisions, options);
+    assert.equal(Object.hasOwn(projected.workorder.formData, "laborTaxKind"), false);
+    assert.equal(Object.hasOwn(projected.workorder.formData, "partsTaxKind"), false);
+    assert.equal(Object.hasOwn(projected.workorder.formData, "repairTaxConfirmed"), false);
     assert.equal(Object.hasOwn(projected.workorder.formData, "customerDocumentAdjustments"), false);
     assert.equal(Object.hasOwn(projected.workorder.formData, "customerDocumentAdjustmentBaseRevisionId"), false);
     if (["office", "admin"].includes(options.viewerRole)) {
@@ -321,4 +328,41 @@ test("hidden Concern does not leak through new or legacy Activity entries", () =
   assert.equal(JSON.parse(projected.timeline[0].new_value).diagnosis, "Visible diagnosis");
   const visible = projectProtectedWorkorderDetail(detail, { activity: { access: "read" }, concern: { access: "read" } });
   assert.deepEqual(visible.timeline, detail.timeline);
+});
+
+test('visible Parts exposes tax classifications only to financially authorized office staff', () => {
+  const detail = { workorder: { id: 'wo-1', companyId: 'company-1', formData: {
+    parts: [], laborTaxKind: 'ordinary_repair', partsTaxKind: 'replacement_parts', repairTaxConfirmed: true,
+    customerDocumentAdjustments: { lineDiscounts: [] },
+  } } };
+  const decisions = { concern: { access: 'hidden' }, parts: { access: 'read' } };
+  for (const viewerRole of ['office', 'admin']) {
+    const result = projectProtectedWorkorderDetail(detail, decisions, { viewerRole, canReadCustomerFinancials: true });
+    for (const data of [result.workorder.formData, result.modules.parts.data.formData]) {
+      assert.equal(data.laborTaxKind, 'ordinary_repair');
+      assert.equal(data.partsTaxKind, 'replacement_parts');
+      assert.equal(data.repairTaxConfirmed, true);
+      assert.equal(Object.hasOwn(data, 'customerDocumentAdjustments'), false);
+    }
+  }
+  for (const options of [{ viewerRole: 'office', canReadCustomerFinancials: false }, { viewerRole: 'mechanic', canReadCustomerFinancials: true }]) {
+    const result = projectProtectedWorkorderDetail(detail, decisions, options);
+    for (const data of [result.workorder.formData, result.modules.parts.data.formData]) {
+      for (const key of ['laborTaxKind', 'partsTaxKind', 'repairTaxConfirmed']) assert.equal(Object.hasOwn(data, key), false);
+    }
+  }
+});
+
+test("customer identity follows Unit visibility and update ownership", () => {
+  const formData={customerAccountId:"11111111-1111-4111-8111-111111111111",customerContactId:"22222222-2222-4222-8222-222222222222",customerEmail:"private@example.com",customerPhone:"555-0100"};
+  for (const viewerRole of ["office","admin","mechanic"]) {
+    const visible=projectProtectedWorkorderDetail({workorder:{id:"wo",formData}},{unit:{access:"read"}},{viewerRole});
+    assert.equal(visible.workorder.formData.customerAccountId,formData.customerAccountId);
+    assert.equal(visible.modules.unit.data.formData.customerContactId,formData.customerContactId);
+    assert.equal(Object.hasOwn(visible.workorder.formData,"customerEmail"),false);
+    assert.equal(Object.hasOwn(visible.workorder.formData,"customerPhone"),false);
+    const hidden=projectProtectedWorkorderDetail({workorder:{id:"wo",formData}},{unit:{access:"hidden"}},{viewerRole});
+    assert.deepEqual(hidden.workorder.formData,{});
+  }
+  assert.deepEqual(workorderInputModules({formData:{customerAccountId:formData.customerAccountId,customerContactId:formData.customerContactId}}),["unit"]);
 });

@@ -2,12 +2,17 @@ import { getUnitDefinition } from "../../../../shared/units-of-measure.js";
 
 export const MAX_REFERENCE_NUMBERS = 20;
 
+export function partCompatibilityStamp(part) {
+  return (part?.compatibility || []).map(({ id }) => id).sort().join(",");
+}
+
 export function hasRefreshedPartIdentityVersion(item, pending) {
   return Boolean(
     item
     && pending
     && item.catalogPartId === pending.catalogPartId
-    && String(item.version) !== String(pending.version),
+    && (String(item.version) !== String(pending.version)
+      || (pending.compatibilityStamp !== undefined && partCompatibilityStamp(item) !== pending.compatibilityStamp)),
   );
 }
 
@@ -56,6 +61,7 @@ export function createPartIdentityDraft(part = {}) {
     partNumber: String(part.partNumber || ""),
     manufacturer: String(part.manufacturer || ""),
     category: String(part.category || ""),
+    taxCategoryCode: String(part.taxCategoryCode || ""),
     barcode: String(part.barcode || ""),
     uomCode,
     trackingMode: part.catalogPartId && persistedTrackingMode
@@ -101,6 +107,7 @@ export function partIdentityPayload(draft, expectedVersion) {
     partNumber: text(draft.partNumber),
     manufacturer: text(draft.manufacturer),
     category: text(draft.category),
+    taxCategoryCode: text(draft.taxCategoryCode) || null,
     barcode: text(draft.barcode),
     uomCode: text(draft.uomCode),
     trackingMode: text(draft.trackingMode),

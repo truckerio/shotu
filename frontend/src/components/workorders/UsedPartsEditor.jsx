@@ -46,6 +46,8 @@ import {
 import { WorkorderPartsEntryTable } from "./WorkorderPartsEntryTable.jsx";
 import { WorkorderPartPriceCell } from "./WorkorderPartPriceCell.jsx";
 import { LaborPriceCell } from "./LaborPriceCell.jsx";
+import { WorkorderEstimatePriceCell } from "./WorkorderEstimatePriceCell.jsx";
+import { quotedLaborRate, quotedPartRate, quotedPriceContext } from "./quoted-workorder-prices.js";
 import { WorkorderPricingSummary } from "./WorkorderPricingSummary.jsx";
 
 export function UsedPartsEditor({
@@ -185,12 +187,17 @@ export function UsedPartsEditor({
   const hasTablePartRows = activeSerializedParts.length > 0 || recordedManualParts.length > 0 || aggregatePartUsages.length > 0;
   const onePage = presentation === "one-page";
   const canViewPrices = canViewWorkorderPrices(role);
+  const quote = canViewPrices ? quotedPriceContext(detail) : null;
+  const savedForm = detail?.workorder?.formData || {};
+  const savedPartsWithQuoteIdentity = quote && Array.isArray(savedForm.parts) ? savedForm.parts : [];
+  const quoteLineByNoStockId = new Map(savedPartsWithQuoteIdentity
+    .filter((part) => part?.noStockLineId && part?.quoteLineId)
+    .map((part) => [part.noStockLineId, part.quoteLineId]));
   const laborUomCode = laborProduct?.uomCode === "ea" ? "ea" : "hr";
   const laborQuantityLabel = laborUomCode === "ea" ? "Service quantity" : t("parts.laborHours");
   const laborPrice = detail?.modules?.diagnosisRepair?.data?.laborPrice || detail?.laborPrice || null;
   const currentLaborRates = detail?.modules?.diagnosisRepair?.data?.currentLaborRates || detail?.currentLaborRates || {};
   const workorderPricing = detail?.workorderPricing || detail?.modules?.parts?.data?.workorderPricing || null;
-  const savedForm = detail?.workorder?.formData || {};
   const ratesForProduct = String(savedForm.laborProduct?.productId || "") === String(laborProduct?.productId || "")
     ? currentLaborRates : {};
   const laborDraftChanged = Number(savedForm.laborHours || 0) !== Number(laborHours || 0)
@@ -235,6 +242,7 @@ export function UsedPartsEditor({
   function renderSerializedPartRow(part, index, ordinal = index + 2, compact = false, nested = false) {
     const members = part.memberParts || [part];
     const grouped = !nested && members.length > 1;
+    const estimateRate = quotedPartRate(quote, part);
     const groupKey = `${part.catalogPartId}:${part.uomCode}`;
     const expanded = grouped && expandedSerializedGroups.has(groupKey);
     const canAddUnits = !nested && partsEditable && Boolean(serializedParts && part.catalogPartId);
@@ -319,7 +327,8 @@ export function UsedPartsEditor({
             ) : <span className="used-part-pending-repair">{t("parts.repairAfterInstalled")}</span>}
           </div>
           {!compact ? <span className="used-part-pickup-empty" aria-hidden="true"></span> : null}
-          {canViewPrices ? grouped ? <span className="used-part-group-price">{t("parts.pricePerSerial")}</span> : <WorkorderPartPriceCell compact={compact} workorderId={detail.workorder.id} usageKind="serialized" usageId={part.usageId} catalogPartId={part.catalogPartId} partLabel={part.partNo} locationId={effectiveLocationId} uomCode={part.uomCode} price={part.price} quantity={part.qty} onChanged={onChanged} disabled={!partsEditable} /> : null}
+          {estimateRate ? <WorkorderEstimatePriceCell rate={estimateRate} compact={compact} costAllocations={grouped ? undefined : part.price?.allocations} />
+            : canViewPrices ? grouped ? <span className="used-part-group-price">{t("parts.pricePerSerial")}</span> : <WorkorderPartPriceCell compact={compact} workorderId={detail.workorder.id} usageKind="serialized" usageId={part.usageId} catalogPartId={part.catalogPartId} partLabel={part.partNo} locationId={effectiveLocationId} uomCode={part.uomCode} price={part.price} quantity={part.qty} onChanged={onChanged} disabled={!partsEditable} /> : null}
           <div className="used-part-serialized-actions">
             {!grouped ? <PartRowActions label={`More actions for ${part.partNo}`} disabled={rowBusy} actions={[
               actions.returnUnused && { id: "return", label: t("parts.returnUnused"), onAction: () => serializedParts.finalize(usage, "returned") },
@@ -337,6 +346,8 @@ export function UsedPartsEditor({
   function renderRecordedPartRow(part, index, ordinal, compact = false) {
     const partNumber = part.partNo || t("parts.partNumberNotRecorded");
     const quantity = formatQuantityUnit(part.qty, part.uomCode);
+    const price = noStockPriceByLineId.get(part.noStockLineId) || null;
+    const estimateRate = part.noStockLineId ? quotedPartRate(quote, { ...part, quoteLineId: quoteLineByNoStockId.get(part.noStockLineId) }) : null;
     return (
       <WorkorderPartsRow
         className="used-part-recorded-row"
@@ -348,14 +359,26 @@ export function UsedPartsEditor({
         <div className="used-part-field used-part-recorded-value"><span className="used-part-cell-label">{t("parts.quantityUnit")}</span><strong>{quantity}</strong></div>
         <div className="used-part-field used-part-recorded-repair"><span className="used-part-cell-label">{t("parts.repairOrder")}</span>{part.repairOrder || <span aria-hidden="true">—</span>}</div>
         {!compact ? <span className="used-part-pickup-empty" aria-hidden="true"></span> : null}
-        {canViewPrices ? part.trackingMode === "no_stock" && part.noStockLineId
-          ? <WorkorderPartPriceCell compact={compact} workorderId={detail.workorder.id} usageKind="no_stock" noStockLineId={part.noStockLineId} catalogPartId={part.catalogPartId} partLabel={part.partNo} locationId={effectiveLocationId} uomCode={part.uomCode} price={noStockPriceByLineId.get(part.noStockLineId) || null} quantity={part.qty} onChanged={onChanged} disabled={!partsEditable} />
+        {estimateRate ? <WorkorderEstimatePriceCell rate={estimateRate} compact={compact} costAllocations={price?.allocations} />
+          : canViewPrices ? part.trackingMode === "no_stock" && part.noStockLineId
+          ? <WorkorderPartPriceCell compact={compact} workorderId={detail.workorder.id} usageKind="no_stock" noStockLineId={part.noStockLineId} catalogPartId={part.catalogPartId} partLabel={part.partNo} locationId={effectiveLocationId} uomCode={part.uomCode} price={price} quantity={part.qty} onChanged={onChanged} disabled={!partsEditable} />
           : <span className="used-part-price-unavailable">Price unavailable · not linked to inventory</span> : null}
         {partsEditable && part.trackingMode === "no_stock" && part.noStockLineId
           ? <IconButton icon={Trash01} tone="danger" label={`${t("parts.removePartRow")}: ${partNumber}`} onClick={() => { setMessage(""); setRemovalTarget({ part }); }} disabled={savingNoStock || !onSave} />
           : <span className="used-part-recorded-status" aria-hidden="true"></span>}
       </WorkorderPartsRow>
     );
+  }
+
+  function renderLaborPrice({ compact = false, disabled = !laborEditable } = {}) {
+    if (!canViewPrices) return null;
+    const productId = laborProduct?.productId;
+    if (quote && !productId && !laborHours) return <span aria-hidden="true"></span>;
+    const quotedLaborProductId = productId || (Number(laborHours) > 0 ? "labor" : null);
+    const estimateRate = quotedLaborRate(quote, quotedLaborProductId, laborUomCode);
+    if (estimateRate) return <WorkorderEstimatePriceCell rate={estimateRate} compact={compact} labor />;
+    return <LaborPriceCell compact={compact} workorderId={detail.workorder.id} locationId={effectiveLocationId} productId={productId} hours={laborHours}
+      uomCode={laborUomCode} price={laborPrice} currentRates={ratesForProduct} onChanged={onChanged} disabled={disabled} />;
   }
 
   function renderReadonlyLaborRow() {
@@ -365,7 +388,7 @@ export function UsedPartsEditor({
         <div className="used-part-field"><strong className="used-part-labor-name">{laborProductLabel(laborProduct)}</strong></div>
         <div className="used-part-field used-part-recorded-value"><strong>{laborHours ? formatQuantityUnit(laborHours, laborUomCode) : "—"}</strong></div>
         <div className="used-part-field used-part-recorded-repair">{laborRepairOrder || <span aria-hidden="true">—</span>}</div>
-        {canViewPrices ? <LaborPriceCell workorderId={detail.workorder.id} locationId={effectiveLocationId} productId={laborProduct?.productId} hours={laborHours} uomCode={laborUomCode} price={laborPrice} currentRates={ratesForProduct} onChanged={onChanged} disabled /> : <span aria-hidden="true"></span>}
+        {renderLaborPrice({ disabled: true }) || <span aria-hidden="true"></span>}
       </WorkorderPartsRow>
     );
   }
@@ -728,7 +751,7 @@ export function UsedPartsEditor({
             {renderPartsColumnHead()}
             {activeSerializedParts.map((part, index) => renderSerializedPartRow(part, index, index + (hasLabor ? 2 : 1)))}
             {savedParts.map((part, index) => renderRecordedPartRow(part, index, index + activeSerializedParts.length + (hasLabor ? 2 : 1)))}
-            <AggregatePartUsageRows actorId={actorId} workorderId={detail.workorder.id} usages={aggregatePartUsages} role={role} editable={partsEditable} showPrice={canViewPrices} locale={locale} onChanged={onChanged} startOrdinal={activeSerializedParts.length + savedParts.length + (hasLabor ? 2 : 1)} />
+            <AggregatePartUsageRows actorId={actorId} workorderId={detail.workorder.id} usages={aggregatePartUsages} role={role} editable={partsEditable} showPrice={canViewPrices} quote={quote} locale={locale} onChanged={onChanged} startOrdinal={activeSerializedParts.length + savedParts.length + (hasLabor ? 2 : 1)} />
           </WorkorderPartsTable> : null}
           {!activeSerializedParts.length && !savedParts.length && !aggregatePartUsages.length ? <p className="used-parts-empty">{t("parts.noUsedPartsRecorded")}</p> : null}
           {serializedHistory}
@@ -766,12 +789,12 @@ export function UsedPartsEditor({
               </div>}
             laborQuantity={<QuantityUnitInput id="workorder-labor-hours" quantity={laborHours} uomCode={laborUomCode} onValueChange={({ quantity }) => onLaborHoursChange(quantity)} quantityLabel={laborQuantityLabel} unitLabel={t("parts.unit")} disabled={laborControlsDisabled} unitReadOnly compact max={9999} />}
             laborRepair={<div className="used-part-field used-part-repair"><NarrativeField locale={locale} singleLine value={laborRepairOrder} onChange={(event) => onLaborRepairOrderChange(event.target.value)} aria-label={t("parts.repairOrderWorkPerformed")} placeholder={t("parts.repairOrderWorkPerformed")} disabled={laborControlsDisabled} /></div>}
-            laborPrice={canViewPrices ? <LaborPriceCell compact workorderId={detail.workorder.id} locationId={effectiveLocationId} productId={laborProduct?.productId} hours={laborHours} uomCode={laborUomCode} price={laborPrice} currentRates={ratesForProduct} onChanged={onChanged} disabled={!laborEditable} /> : null}
+            laborPrice={renderLaborPrice({ compact: true })}
             laborAction={<IconButton icon={Trash01} tone="danger" label="Remove labor selection" onClick={() => onLaborProductChange?.(null)} disabled={!laborEditable || !onLaborProductChange || !laborProduct} />}
           >
             {activeSerializedParts.map((part, index) => renderSerializedPartRow(part, index, index + 2, true))}
             {recordedManualParts.map((part, index) => renderRecordedPartRow(part, index, index + activeSerializedParts.length + 2, true))}
-            <AggregatePartUsageRows compact actorId={actorId} workorderId={detail.workorder.id} usages={aggregatePartUsages} role={role} editable={partsEditable} showPrice={canViewPrices} locale={locale} onChanged={onChanged} startOrdinal={activeSerializedParts.length + recordedManualParts.length + 2} />
+            <AggregatePartUsageRows compact actorId={actorId} workorderId={detail.workorder.id} usages={aggregatePartUsages} role={role} editable={partsEditable} showPrice={canViewPrices} quote={quote} locale={locale} onChanged={onChanged} startOrdinal={activeSerializedParts.length + recordedManualParts.length + 2} />
             {partsEditable ? visibleDraftRows.map((draft, index) => renderDraftPartRow(draft, index, recordedPartCount + index + 2)) : null}
           </WorkorderPartsEntryTable>
           {partsEditable ? <WorkorderPartsActions className="used-parts-actions">
@@ -832,7 +855,7 @@ export function UsedPartsEditor({
                 disabled={!laborEditable || laborRepairOrderDisabled}
               />
             </div>
-            {canViewPrices ? <LaborPriceCell workorderId={detail.workorder.id} locationId={effectiveLocationId} productId={laborProduct?.productId} hours={laborHours} uomCode={laborUomCode} price={laborPrice} currentRates={ratesForProduct} onChanged={onChanged} disabled={!laborEditable} /> : null}
+            {renderLaborPrice()}
             <IconButton icon={Trash01} tone="danger" label="Remove labor selection" onClick={() => onLaborProductChange?.(null)} disabled={!laborEditable || !onLaborProductChange || !laborProduct} />
           </WorkorderPartsRow>
         </WorkorderPartsTable>
@@ -848,7 +871,7 @@ export function UsedPartsEditor({
           {renderPartsColumnHead()}
           {activeSerializedParts.map((part, index) => renderSerializedPartRow(part, index, index + 2))}
           {recordedManualParts.map((part, index) => renderRecordedPartRow(part, index, index + activeSerializedParts.length + 2))}
-          <AggregatePartUsageRows actorId={actorId} workorderId={detail.workorder.id} usages={aggregatePartUsages} role={role} editable={partsEditable} showPrice={canViewPrices} locale={locale} onChanged={onChanged} startOrdinal={activeSerializedParts.length + recordedManualParts.length + 2} />
+          <AggregatePartUsageRows actorId={actorId} workorderId={detail.workorder.id} usages={aggregatePartUsages} role={role} editable={partsEditable} showPrice={canViewPrices} quote={quote} locale={locale} onChanged={onChanged} startOrdinal={activeSerializedParts.length + recordedManualParts.length + 2} />
           {partsEditable && intakeOpen ? <WorkorderPartsRow id="workorder-part-intake-row" className="used-part-intake-row" ref={intakeRowRef}>
             <strong>{activeSerializedParts.length + recordedManualParts.length + aggregatePartUsages.length + 2}</strong>
             <div className="create-part-identity-field used-parts-manual-picker">

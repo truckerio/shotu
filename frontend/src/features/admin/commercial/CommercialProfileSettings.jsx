@@ -142,7 +142,7 @@ export function CommercialProfileSettings({ locations = [], initialShopIdentity 
         </form>
         <aside aria-label="Document preview">
           <header className="commercial-profile-card-heading"><h2>Document preview</h2><span>Sample Estimate</span></header>
-          <div className="commercial-profile-preview-scroll" role="region" aria-label="Preview document" tabIndex={0}><CustomerDocumentRenderer projection={projection} compact /></div>
+          <div className="commercial-profile-preview-scroll" role="region" aria-label="Preview document" tabIndex={0}><CustomerDocumentRenderer projection={projection} /></div>
         </aside>
       </div>
     </section>

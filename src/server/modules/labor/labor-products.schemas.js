@@ -1,5 +1,9 @@
 import { z } from "zod";
 
+export const laborTaxCategoryCodeSchema = z.enum([
+  "ordinary_repair_labor", "fabrication_labor", "other_review",
+]).nullable();
+
 export const laborProductListSchema = z.object({
   locationId: z.string().uuid(),
   q: z.string().trim().max(200).optional().default(""),
@@ -11,6 +15,13 @@ export const createLaborProductSchema = z.object({
   code: z.string().trim().max(100).optional().default(""),
   description: z.string().trim().max(2000).optional().default(""),
   uomCode: z.enum(["hr", "ea"]).optional().default("hr"),
+  taxCategoryCode: laborTaxCategoryCodeSchema.optional().default(null),
+}).strict();
+
+export const updateLaborProductTaxCategorySchema = z.object({
+  locationId: z.string().uuid(),
+  expectedVersion: z.number().int().min(1),
+  taxCategoryCode: laborTaxCategoryCodeSchema,
 }).strict();
 
 export const pinLaborProductSchema = z.object({

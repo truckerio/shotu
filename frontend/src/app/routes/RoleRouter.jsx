@@ -488,7 +488,7 @@ export function RoleRouter({ actor }) {
         workorderCountLabel, workorderDraft, draftLeaveBusy, draftLeaveOpen, createPricing,
         addPartRow, applyVehicle, createOfficeWorkorder, discardDraftAndLeave,
         jumpToPreview, openActiveUnitWorkorder, openFullscreenPreview, openOfficeWorkspace, reloadOfficeLocations: loadCreateLocations,
-        removePartRow, replacePartSerializedUnits, saveDraftAndLeave, selectOfficeLocation, setCreateAssignment,
+        openActivatedWorkorder: openOfficeWorkorder, removePartRow, replacePartSerializedUnits, saveDraftAndLeave, selectOfficeLocation, setCreateAssignment,
         setDraftLeaveOpen, setFullscreenPageIndex, setFullscreenZoom, setPreviewFullscreen,
         setPrintMenuOpen, setPrintState, updateField, updatePart,
         updateUnitNumber: (value) => { updateUnitLookupQuery(value); updateField("unitNo", value); },
