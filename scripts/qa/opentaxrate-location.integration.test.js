@@ -70,6 +70,9 @@ test("automatic location tax binds a verified address and preserves commercial a
     assert.equal(rows.find((row) => row.id === ca.id).saved.name,'Automatic CA tax');
     assert.equal(Number(caSetup.taxRate), 8.75);
     assert.ok(requests.some((url) => url.pathname === "/v1/rate" && url.searchParams.get("state") === "CA"));
+    // Seed the result of the Settings preview/apply confirmation; the browser
+    // setup suite covers the user interaction and authorization boundary.
+    await pool.query("update location_tax_setups set default_transaction_context='ordinary_retail_repair' where company_id=$1 and location_id=$2", [f.companyId, ca.id]);
     const profile = await getCustomerDocumentProfileForScope({ companyId: f.companyId, locationId: ca.id });
     assert.equal(profile.id, commercial.id);
     const publishedIdentity=(await pool.query("select shop_identity from customer_document_profile_versions where id=$1",[commercial.id])).rows[0].shop_identity;
@@ -88,16 +91,24 @@ test("automatic location tax binds a verified address and preserves commercial a
         parts: [{ catalogPartId: randomUUID(), partNo: "P1", qty: "1", uomCode: "ea", repairOrder: "Part" }],
       } } };
     const price = { selection: "selling_price", unitPrice: "100", totalPrice: "100", currency: "USD" };
+    const pricing = { fingerprint: "a".repeat(64),
+      parts: [{ partIndex: 0, status: "known", taxCategoryCode: "replacement_part", price }],
+      labor: { status: "known", taxCategoryCode: "ordinary_repair_labor", price } };
     const source = (activeProfile=profile) => buildCustomerDocumentSource(ctx, { kind: "draft", id: saved.id, expectedVersion: 1 },
       { lineDiscounts: [], documentDiscount: null, overrideReasons: [] }, activeProfile,
-      { getDraft: async () => saved, readCreatePricing: async () => ({ fingerprint: "a".repeat(64),
-        parts: [{ partIndex: 0, status: "known", price }], labor: { status: "known", price } }) });
+      { getDraft: async () => saved, readCreatePricing: async () => pricing });
     const projection = buildCustomerDocumentProjection(await source()).projection;
     assert.equal(projection.lines[0].taxTreatment, "out_of_scope");
     assert.equal(projection.lines[1].taxTreatment, "exclusive");
     assert.equal(projection.totals.tax, "8.75");
     saved.payload.formData.laborTaxKind = "fabrication";
+    assert.equal(buildCustomerDocumentProjection(await source()).projection.totals.tax, "8.75", "Saved item categories own tax treatment, not legacy job selectors");
+    pricing.labor.taxCategoryCode = "fabrication_labor";
     await assert.rejects(source(), { code: "CUSTOMER_DOCUMENT_TAX_NOT_CONFIGURED" });
+    pricing.labor.taxCategoryCode = "ordinary_repair_labor";
+    pricing.parts[0].taxCategoryCode = null;
+    await assert.rejects(source(), { code: "CUSTOMER_DOCUMENT_TAX_NOT_CONFIGURED" });
+    pricing.parts[0].taxCategoryCode = "replacement_part";
 
     const retry = { expectedVersion: caSetup.version, idempotencyKey: randomUUID(), customerBilling: true, mode: "automatic" };
     const refreshed = await saveLocationTax(ctx, ca.id, retry);
