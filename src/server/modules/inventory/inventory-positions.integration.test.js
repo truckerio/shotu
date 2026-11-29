@@ -18,6 +18,17 @@ async function applyPositionCountCorrection(input,dependencies={}){
   }
   return applyReadyPositionCountCorrection({...input,expectedVersion:count?.version??input.expectedVersion},dependencies);
 }
+async function seedCountCost({companyId,locationId,catalogPartId,uomCode,placements,unitCost="10",receivedAt="2026-01-01T00:00:00Z"}){
+  const quantity=placements.reduce((sum,row)=>sum+Number(row.quantity),0);
+  const layer=(await query(`insert into inventory_aggregate_cost_layers(
+    company_id,location_id,catalog_part_id,source_kind,received_quantity,quantity_on_hand,uom_code,unit_cost,currency,cost_source,received_at)
+    values($1,$2,$3,'reconciliation',$4,$4,$5,$6,'USD','fixture',$7) returning id`,
+  [companyId,locationId,catalogPartId,quantity,uomCode,unitCost,receivedAt])).rows[0];
+  for(const placement of placements)await query(`insert into inventory_aggregate_cost_layer_positions(
+    company_id,cost_layer_id,location_id,position_id,quantity_on_hand) values($1,$2,$3,$4,$5)`,
+  [companyId,layer.id,locationId,placement.positionId,placement.quantity]);
+  return layer.id;
+}
 
 test("real PostgreSQL conserves moves and applies a watermark-safe aggregate count",{skip:!run},async()=>{
   const suffix=randomUUID().replaceAll("-","");const actorId=randomUUID(),companyId=randomUUID(),locationId=randomUUID(),partId=randomUUID();
@@ -87,7 +98,7 @@ test("real PostgreSQL conserves moves and applies a watermark-safe aggregate cou
     const invalid=await moveInventoryStock({...scope,partId,move:{fromPositionId:sourceId,toPositionId:bin.position.id,quantity:.5,expectedSourceVersion:2,expectedDestinationVersion:2,idempotencyKey:`fraction-${suffix}`,reason:"Invalid fraction"}});
     assert.equal(invalid.kind,"unsupported_uom");
   }finally{
-    for(const table of ["inventory_position_count_commands","inventory_position_count_unit_snapshots","inventory_position_count_lines","inventory_position_count_sessions","inventory_position_movements","inventory_position_operations","inventory_aggregate_usage_position_allocations","inventory_aggregate_cost_layer_positions","inventory_aggregate_cost_layers","inventory_position_balances","inventory_position_admin_commands","inventory_position_reconciliation_exceptions","inventory_positions","inventory_stock_movements","inventory_items","parts_catalog","locations","companies"])
+    for(const table of ["inventory_position_count_commands","inventory_position_count_cost_allocations","inventory_position_count_unit_snapshots","inventory_position_count_lines","inventory_position_count_sessions","inventory_position_movements","inventory_position_operations","inventory_aggregate_usage_position_allocations","inventory_aggregate_cost_layer_positions","inventory_aggregate_cost_layers","inventory_position_balances","inventory_position_admin_commands","inventory_position_reconciliation_exceptions","inventory_positions","inventory_stock_movements","inventory_items","parts_catalog","locations","companies"])
       await query(`delete from ${table} where company_id=$1`,[companyId]).catch(()=>{});
     await query("delete from user_profiles where id=$1",[actorId]).catch(()=>{});
   }
@@ -114,6 +125,8 @@ test("a selective count ignores unselected SKU movement, changes only the observ
       await setup.query(`insert into inventory_position_balances(company_id,location_id,position_id,inventory_item_id,catalog_part_id,uom_code,quantity)
         values($1,$2,$3,$4,$5,'ea',6),($1,$2,$6,$4,$5,'ea',4),($1,$2,$3,$7,$8,'ea',8),($1,$2,$6,$7,$8,'ea',2)`,
       [companyId,locationId,sourceId,itemByPart.get(partA),partA,bin.position.id,itemByPart.get(partB),partB]);await setup.query("commit");}finally{setup.release();}
+    await seedCountCost({companyId,locationId,catalogPartId:partA,uomCode:"ea",placements:[{positionId:sourceId,quantity:6},{positionId:bin.position.id,quantity:4}]});
+    await seedCountCost({companyId,locationId,catalogPartId:partB,uomCode:"ea",placements:[{positionId:sourceId,quantity:8},{positionId:bin.position.id,quantity:2}]});
     const count=await createPositionCount({...scope,positionId:bin.position.id,idempotencyKey:`count-${suffix}`});
     assert.equal(count.count.lines.length,2);
     const line=count.count.lines.find((entry)=>entry.partId===partA);
@@ -151,7 +164,7 @@ test("a selective count ignores unselected SKU movement, changes only the observ
     assert.ok(publicState.reconciliationReasons.includes("active_legacy_allocation"));
     assert.ok(publicState.positions.every((position)=>position.available===0));
   }finally{
-    for(const table of ["inventory_position_count_commands","inventory_position_count_unit_snapshots","inventory_position_count_lines","inventory_position_count_sessions","inventory_position_movements","inventory_position_operations","inventory_aggregate_usage_position_allocations","inventory_position_balances","inventory_position_admin_commands","inventory_position_reconciliation_exceptions","inventory_positions","part_allocations","workorder_part_requests","inventory_stock_movements","inventory_items","operational_workorders","assets","parts_catalog","locations","companies"])
+    for(const table of ["inventory_position_count_commands","inventory_position_count_cost_allocations","inventory_position_count_unit_snapshots","inventory_position_count_lines","inventory_position_count_sessions","inventory_position_movements","inventory_position_operations","inventory_aggregate_usage_position_allocations","inventory_aggregate_cost_layer_positions","inventory_aggregate_cost_layers","inventory_position_balances","inventory_position_admin_commands","inventory_position_reconciliation_exceptions","inventory_positions","part_allocations","workorder_part_requests","inventory_stock_movements","inventory_items","operational_workorders","assets","parts_catalog","locations","companies"])
       await query(`delete from ${table} where company_id=$1`,[companyId]).catch(()=>{});
     await query("delete from user_profiles where id=$1",[actorId]).catch(()=>{});
   }
@@ -173,6 +186,7 @@ test("count apply and a same-position move serialize without deadlock or double 
     try{await setup.query("begin");sourceId=await ensureSystemInventoryPosition(setup,{companyId,locationId,systemKey:"unassigned"});
       await setup.query(`insert into inventory_position_balances(company_id,location_id,position_id,inventory_item_id,catalog_part_id,uom_code,quantity)
         values($1,$2,$3,$4,$5,'ea',6),($1,$2,$6,$4,$5,'ea',4)`,[companyId,locationId,sourceId,item.rows[0].id,partId,bin.position.id]);await setup.query("commit");}finally{setup.release();}
+    await seedCountCost({companyId,locationId,catalogPartId:partId,uomCode:"ea",placements:[{positionId:sourceId,quantity:6},{positionId:bin.position.id,quantity:4}]});
     const count=await createPositionCount({...scope,positionId:bin.position.id,idempotencyKey:`count-${suffix}`});const line=count.count.lines[0];
     await savePositionCountObservation({...scope,countId:count.count.id,lineId:line.id,expectedVersion:line.version,observedQuantity:3,idempotencyKey:`observe-${suffix}`});
     const refreshed=await getPositionCount({...scope,countId:count.count.id});
@@ -190,7 +204,7 @@ test("count apply and a same-position move serialize without deadlock or double 
     const accounted=await query(`select quantity_on_hand::text total from inventory_items where id=$1`,[item.rows[0].id]);
     assert.equal(physical.rows[0].total,accounted.rows[0].total);
   }finally{
-    for(const table of ["inventory_position_count_commands","inventory_position_count_unit_snapshots","inventory_position_count_lines","inventory_position_count_sessions","inventory_position_movements","inventory_position_operations","inventory_aggregate_usage_position_allocations","inventory_position_balances","inventory_position_admin_commands","inventory_position_reconciliation_exceptions","inventory_positions","inventory_stock_movements","inventory_items","parts_catalog","locations","companies"])
+    for(const table of ["inventory_position_count_commands","inventory_position_count_cost_allocations","inventory_position_count_unit_snapshots","inventory_position_count_lines","inventory_position_count_sessions","inventory_position_movements","inventory_position_operations","inventory_aggregate_usage_position_allocations","inventory_aggregate_cost_layer_positions","inventory_aggregate_cost_layers","inventory_position_balances","inventory_position_admin_commands","inventory_position_reconciliation_exceptions","inventory_positions","inventory_stock_movements","inventory_items","parts_catalog","locations","companies"])
       await query(`delete from ${table} where company_id=$1`,[companyId]).catch(()=>{});
     await query("delete from user_profiles where id=$1",[actorId]).catch(()=>{});
   }
@@ -241,6 +255,7 @@ test("count locks serialize new-SKU receipts and exact returns, and exact writer
       await setup.query("update inventory_serialized_units set current_position_id=$3 where company_id=$1 and id=$2",[companyId,unitIds[1],receivingId]);
       await setup.query("commit");
     }finally{setup.release();}
+    await seedCountCost({companyId,locationId,catalogPartId:aggregatePartId,uomCode:"ea",placements:[{positionId:unassignedId,quantity:4}]});
 
     const firstCount=await createPositionCount({...scope,positionId:unassignedId,idempotencyKey:`count-new-${suffix}`});
     const firstLine=firstCount.count.lines[0];
@@ -264,6 +279,7 @@ test("count locks serialize new-SKU receipts and exact returns, and exact writer
     assert.equal((await firstApply).kind,"applied");
     const newItemId=await receiptWrite;
     assert.equal((await query("select quantity from inventory_position_balances where company_id=$1 and position_id=$2 and inventory_item_id=$3",[companyId,unassignedId,newItemId])).rows[0].quantity,"2.000");
+    await seedCountCost({companyId,locationId,catalogPartId:newPartId,uomCode:"ea",placements:[{positionId:unassignedId,quantity:2}],receivedAt:"2026-01-02T00:00:00Z"});
 
     const secondCount=await createPositionCount({...scope,positionId:unassignedId,idempotencyKey:`count-return-${suffix}`});
     for(const [index,line] of secondCount.count.lines.entries())await savePositionCountObservation({...scope,countId:secondCount.count.id,lineId:line.id,expectedVersion:line.version,observedQuantity:index===0?Math.max(0,line.expectedQuantity-1):line.expectedQuantity,idempotencyKey:`observe-return-${line.id}`});
@@ -302,7 +318,7 @@ test("count locks serialize new-SKU receipts and exact returns, and exact writer
     assert.ok(finalUnits.rows.every((unit)=>unit.current_position_id===unassignedId));
   }finally{
     releaseApply?.resolve();
-    for(const table of ["inventory_position_count_commands","inventory_position_count_unit_snapshots","inventory_position_count_lines","inventory_position_count_sessions","inventory_position_movements","inventory_position_operations","inventory_aggregate_usage_position_allocations","inventory_position_balances","inventory_position_admin_commands","inventory_position_reconciliation_exceptions","inventory_positions","inventory_unit_events","inventory_serialized_units","inventory_receipt_lines","inventory_receipts","inventory_stock_movements","inventory_items","invoice_extraction_runs","parts_catalog","locations","companies"])
+    for(const table of ["inventory_position_count_commands","inventory_position_count_cost_allocations","inventory_position_count_unit_snapshots","inventory_position_count_lines","inventory_position_count_sessions","inventory_position_movements","inventory_position_operations","inventory_aggregate_usage_position_allocations","inventory_aggregate_cost_layer_positions","inventory_aggregate_cost_layers","inventory_position_balances","inventory_position_admin_commands","inventory_position_reconciliation_exceptions","inventory_positions","inventory_unit_events","inventory_serialized_units","inventory_receipt_lines","inventory_receipts","inventory_stock_movements","inventory_items","invoice_extraction_runs","parts_catalog","locations","companies"])
       await query(`delete from ${table} where company_id=$1`,[companyId]).catch(()=>{});
     await query("delete from user_profiles where id=$1",[actorId]).catch(()=>{});
   }
@@ -366,7 +382,7 @@ test("serialized position counts require exact identities and reject stale custo
     assert.equal((await applyPositionCountCorrection({...scope,isAdmin:true,countId:restarted.count.id,expectedVersion:version,idempotencyKey:`serial-apply-${suffix}`,reason:"Exact serial count"})).kind,"applied");
     const applied=await getPositionCount({...scope,countId:restarted.count.id});assert.equal(applied.status,"applied");assert.match(applied.applyReason,/Physical count (verified|correction)/);
   }finally{
-    for(const table of ["inventory_position_count_commands","inventory_position_count_unit_snapshots","inventory_position_count_lines","inventory_position_count_sessions","inventory_position_movements","inventory_position_operations","inventory_position_balances","inventory_positions","inventory_unit_events","inventory_serialized_units","inventory_receipt_lines","inventory_receipts","inventory_stock_movements","inventory_items","invoice_extraction_runs","parts_catalog","locations","companies"])
+    for(const table of ["inventory_position_count_commands","inventory_position_count_cost_allocations","inventory_position_count_unit_snapshots","inventory_position_count_lines","inventory_position_count_sessions","inventory_position_movements","inventory_position_operations","inventory_position_balances","inventory_positions","inventory_unit_events","inventory_serialized_units","inventory_receipt_lines","inventory_receipts","inventory_stock_movements","inventory_items","invoice_extraction_runs","parts_catalog","locations","companies"])
       await query(`delete from ${table} where company_id=$1`,[companyId]).catch(()=>{});
     for(const table of ["inventory_unit_events","inventory_serialized_units","inventory_receipt_lines","inventory_receipts","inventory_stock_movements","inventory_items","invoice_extraction_runs","parts_catalog","locations","companies"])
       await query(`delete from ${table} where company_id=$1`,[otherCompanyId]).catch(()=>{});
@@ -436,7 +452,7 @@ test("a serialized identity arriving after count start commits a restartable rec
     assert.equal(restarted.kind,"created");assert.equal(restarted.count.serialGroups[0].expectedCount,2);
     assert.equal((await getPositionCount({...scope,countId:started.count.id})).status,"superseded");
   }finally{
-    for(const table of ["inventory_position_count_commands","inventory_position_count_unit_snapshots","inventory_position_count_lines","inventory_position_count_sessions","inventory_position_movements","inventory_position_operations","inventory_position_balances","inventory_positions","inventory_unit_events","inventory_serialized_units","inventory_receipt_lines","inventory_receipts","inventory_stock_movements","inventory_items","invoice_extraction_runs","parts_catalog","locations","companies"])
+    for(const table of ["inventory_position_count_commands","inventory_position_count_cost_allocations","inventory_position_count_unit_snapshots","inventory_position_count_lines","inventory_position_count_sessions","inventory_position_movements","inventory_position_operations","inventory_position_balances","inventory_positions","inventory_unit_events","inventory_serialized_units","inventory_receipt_lines","inventory_receipts","inventory_stock_movements","inventory_items","invoice_extraction_runs","parts_catalog","locations","companies"])
       await query(`delete from ${table} where company_id=$1`,[companyId]).catch(()=>{});
     await query("delete from user_profiles where id=$1",[actorId]).catch(()=>{});
   }
@@ -457,6 +473,8 @@ test("count observations enforce whole quantity and measured UOM precision",{ski
     const ids=new Map(items.rows.map((row)=>[row.catalog_part_id,row.id]));const position=await insertInventoryPosition({...scope,parentId:null,code:"PRECISION",name:"Precision",kind:"bin",usage:"storage",canStore:true,isPickable:true,idempotencyKey:`precision-bin-${suffix}`});
     await query(`insert into inventory_position_balances(company_id,location_id,position_id,inventory_item_id,catalog_part_id,uom_code,quantity) values
       ($1,$2,$3,$4,$5,'ea',2),($1,$2,$3,$6,$7,'l',2)`,[companyId,locationId,position.position.id,ids.get(quantityPart),quantityPart,ids.get(measuredPart),measuredPart]);
+    await seedCountCost({companyId,locationId,catalogPartId:quantityPart,uomCode:"ea",placements:[{positionId:position.position.id,quantity:2}]});
+    await seedCountCost({companyId,locationId,catalogPartId:measuredPart,uomCode:"l",placements:[{positionId:position.position.id,quantity:2}]});
     const count=await createPositionCount({...scope,positionId:position.position.id,idempotencyKey:`precision-count-${suffix}`});const byPart=new Map(count.count.lines.map((line)=>[line.partId,line]));
     const whole=byPart.get(quantityPart),measured=byPart.get(measuredPart);
     assert.equal((await savePositionCountObservation({...scope,countId:count.count.id,lineId:whole.id,expectedVersion:whole.version,observedQuantity:1.5,idempotencyKey:`whole-bad-${suffix}`})).kind,"unsupported_uom");
@@ -470,7 +488,7 @@ test("count observations enforce whole quantity and measured UOM precision",{ski
     assert.equal((await getPositionCount({...scope,countId:count.count.id})).status,"ready");
     assert.equal((await applyPositionCountCorrection(applyInput)).kind,"applied");
   }finally{
-    for(const table of ["inventory_position_count_commands","inventory_position_count_unit_snapshots","inventory_position_count_lines","inventory_position_count_sessions","inventory_position_movements","inventory_position_operations","inventory_position_balances","inventory_positions","inventory_stock_movements","inventory_items","parts_catalog","locations","companies"])
+    for(const table of ["inventory_position_count_commands","inventory_position_count_cost_allocations","inventory_position_count_unit_snapshots","inventory_position_count_lines","inventory_position_count_sessions","inventory_position_movements","inventory_position_operations","inventory_aggregate_cost_layer_positions","inventory_aggregate_cost_layers","inventory_position_balances","inventory_positions","inventory_stock_movements","inventory_items","parts_catalog","locations","companies"])
       await query(`delete from ${table} where company_id=$1`,[companyId]).catch(()=>{});
     await query("delete from user_profiles where id=$1",[actorId]).catch(()=>{});
   }
@@ -514,7 +532,7 @@ test("a multi-item count releases partial locks when a receipt owns the inverse 
     assert.deepEqual(totals.rows.map((row)=>[row.quantity_on_hand,row.quantity]),[["2.000","2.000"],["3.000","3.000"]]);
   }finally{
     if(writer){await writer.query("rollback").catch(()=>{});writer.release();}
-    for(const table of ["inventory_position_count_commands","inventory_position_count_unit_snapshots","inventory_position_count_lines","inventory_position_count_sessions","inventory_position_movements","inventory_position_operations","inventory_aggregate_usage_position_allocations","inventory_position_balances","inventory_position_admin_commands","inventory_position_reconciliation_exceptions","inventory_positions","inventory_stock_movements","inventory_items","parts_catalog","locations","companies"])
+    for(const table of ["inventory_position_count_commands","inventory_position_count_cost_allocations","inventory_position_count_unit_snapshots","inventory_position_count_lines","inventory_position_count_sessions","inventory_position_movements","inventory_position_operations","inventory_aggregate_usage_position_allocations","inventory_position_balances","inventory_position_admin_commands","inventory_position_reconciliation_exceptions","inventory_positions","inventory_stock_movements","inventory_items","parts_catalog","locations","companies"])
       await query(`delete from ${table} where company_id=$1`,[companyId]).catch(()=>{});
     await query("delete from user_profiles where id=$1",[actorId]).catch(()=>{});
   }
@@ -565,7 +583,7 @@ test("a position-busy count releases its counted item so the receipt can finish"
   }finally{
     releaseCount?.resolve();
     if(writer){await writer.query("rollback").catch(()=>{});writer.release();}
-    for(const table of ["inventory_position_count_commands","inventory_position_count_unit_snapshots","inventory_position_count_lines","inventory_position_count_sessions","inventory_position_movements","inventory_position_operations","inventory_aggregate_usage_position_allocations","inventory_position_balances","inventory_position_admin_commands","inventory_position_reconciliation_exceptions","inventory_positions","inventory_stock_movements","inventory_items","parts_catalog","locations","companies"])
+    for(const table of ["inventory_position_count_commands","inventory_position_count_cost_allocations","inventory_position_count_unit_snapshots","inventory_position_count_lines","inventory_position_count_sessions","inventory_position_movements","inventory_position_operations","inventory_aggregate_usage_position_allocations","inventory_position_balances","inventory_position_admin_commands","inventory_position_reconciliation_exceptions","inventory_positions","inventory_stock_movements","inventory_items","parts_catalog","locations","companies"])
       await query(`delete from ${table} where company_id=$1`,[companyId]).catch(()=>{});
     await query("delete from user_profiles where id=$1",[actorId]).catch(()=>{});
   }
@@ -597,7 +615,7 @@ test("a found aggregate part applies as a count adjustment without fabricating p
       where item.company_id=$1 and item.catalog_part_id=$2`,[companyId,partId,positionId]);
     assert.deepEqual(ledger.rows[0],{quantity_on_hand:"3.000",quantity:"3.000",receipt_count:0,purchase_count:0,adjustment_count:1});
   }finally{
-    for(const table of ["inventory_position_count_commands","inventory_position_count_unit_snapshots","inventory_position_count_lines","inventory_position_count_sessions","inventory_position_movements","inventory_position_operations","inventory_aggregate_usage_position_allocations","inventory_position_balances","inventory_position_admin_commands","inventory_position_reconciliation_exceptions","inventory_positions","inventory_stock_movements","inventory_items","parts_catalog","locations","companies"])
+    for(const table of ["inventory_position_count_commands","inventory_position_count_cost_allocations","inventory_position_count_unit_snapshots","inventory_position_count_lines","inventory_position_count_sessions","inventory_position_movements","inventory_position_operations","inventory_aggregate_usage_position_allocations","inventory_position_balances","inventory_position_admin_commands","inventory_position_reconciliation_exceptions","inventory_positions","inventory_stock_movements","inventory_items","parts_catalog","locations","companies"])
       await query(`delete from ${table} where company_id=$1`,[companyId]).catch(()=>{});
     await query("delete from user_profiles where id=$1",[actorId]).catch(()=>{});
   }

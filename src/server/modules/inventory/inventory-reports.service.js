@@ -131,7 +131,11 @@ export async function getInventoryReports(params, context, dependencies = {}) {
       from inventory_reuse_cases where company_id=$1 and location_id=$2`, [location.company_id, locationId]);
     const custodyRows = await client.query(`select c.id,c.status,c.created_at,c.updated_at,c.completed_at,
       greatest(0,extract(epoch from (coalesce(c.completed_at,now())-c.created_at)))::bigint as age_seconds,
-      line.part_number,line.description,unit.serial_number,
+      coalesce(line.part_number,takeoff_part.part_number) as part_number,
+      coalesce(line.description,takeoff_part.description) as description,
+      coalesce(unit.serial_number,takeoff.serial_number) as serial_number,
+      coalesce(line.uom_code,takeoff.uom_code) as uom_code,
+      coalesce(takeoff.quantity,1) as quantity,
       c.asset_id,asset.unit_no,
       c.original_workorder_id,original_workorder.serial as original_workorder_serial,
       c.removal_workorder_id,removal_workorder.serial as removal_workorder_serial,
@@ -141,12 +145,16 @@ export async function getInventoryReports(params, context, dependencies = {}) {
       line.currency,line.unit_cost,line.cost_source,
       location.name as location_name,position.id as position_id,position.code as position_code,
       position.name as position_name,position_path.path as position_path,
-      unit.custody_holder_type,unit.custody_bin_location,unit.custody_external_reference,
+      coalesce(unit.custody_holder_type,takeoff.custody_holder_type) as custody_holder_type,
+      coalesce(unit.custody_bin_location,takeoff.custody_bin_location) as custody_bin_location,
+      coalesce(unit.custody_external_reference,takeoff.custody_external_reference) as custody_external_reference,
       c.intended_route,c.final_route,c.external_reference,c.disposition_occurred_on
       from inventory_reuse_cases c
-      join inventory_serialized_units unit on unit.company_id=c.company_id and unit.id=c.unit_id
-      join inventory_receipt_lines line on line.company_id=unit.company_id and line.id=unit.receipt_line_id
-      join inventory_receipts receipt on receipt.company_id=unit.company_id and receipt.id=unit.receipt_id
+      left join inventory_serialized_units unit on unit.company_id=c.company_id and unit.id=c.unit_id
+      left join inventory_receipt_lines line on line.company_id=unit.company_id and line.id=unit.receipt_line_id
+      left join inventory_receipts receipt on receipt.company_id=unit.company_id and receipt.id=unit.receipt_id
+      left join inventory_reuse_takeoff_items takeoff on takeoff.company_id=c.company_id and takeoff.id=c.takeoff_item_id
+      left join parts_catalog takeoff_part on takeoff_part.company_id=takeoff.company_id and takeoff_part.id=takeoff.catalog_part_id
       join assets asset on asset.company_id=c.company_id and asset.id=c.asset_id
       join operational_workorders original_workorder on original_workorder.company_id=c.company_id and original_workorder.id=c.original_workorder_id
       left join operational_workorders removal_workorder on removal_workorder.company_id=c.company_id and removal_workorder.id=c.removal_workorder_id

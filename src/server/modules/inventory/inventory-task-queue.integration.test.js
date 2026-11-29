@@ -297,7 +297,7 @@ test('custody assignment serializes behind the canonical case transition without
  try{
   await configureInventoryReuse({...base,actorId:fixture.adminId,kind:'grant',userId:fixture.receiverId,capabilities:['receive','route'],reason:'Task assignment concurrency QA'});
   const removed=(await mutateInventoryReuse(command('remove',fixture.removerId,{usageId:fixture.usageId,reason:'Concurrency QA removal'}))).case;
-  const received=(await mutateInventoryReuse(command('receive',fixture.receiverId,{caseId:removed.id,evidence:'Exact unit received for concurrency QA',expectedVersion:removed.caseVersion}))).case;
+  const received=(await mutateInventoryReuse(command('receive',fixture.receiverId,{caseId:removed.id,exactUnitId:fixture.unitId,evidence:'Exact unit received for concurrency QA',expectedVersion:removed.caseVersion}))).case;
   const task=await readInventoryTask({...base,actorId:fixture.receiverId,actorRole:'office',sourceType:'removed_part_custody',sourceId:received.id});
   assert.equal(task.capability,'route');
 
@@ -328,6 +328,59 @@ test('custody assignment serializes behind the canonical case transition without
   await query('delete from inventory_task_assignment_commands where company_id=$1',[fixture.companyId]);
   await query('delete from inventory_task_assignment_events where company_id=$1',[fixture.companyId]);
   await query('delete from inventory_task_assignments where company_id=$1',[fixture.companyId]);
+  await fixture.cleanup();
+ }
+});
+
+test('nonserialized quantity and measured take-offs remain actionable custody tasks through receive and release', {skip:!enabled}, async()=>{
+ const fixture=await createInventoryReuseFixture({installed:false});
+ const base={companyId:fixture.companyId,locationId:fixture.locationId};
+ const partIds={quantity:randomUUID(),measured:randomUUID()};
+ const command=(action,actorId,extra={})=>({...base,action,capability:action==='legacy_track'?'remove':action,actorId,idempotencyKey:randomUUID(),requestHash:reuseDigest(randomUUID()),...extra});
+ const read=(actorId,actorRole,sourceId,companyId=fixture.companyId)=>readInventoryTask({companyId,locationId:fixture.locationId,actorId,actorRole,sourceType:'removed_part_custody',sourceId});
+ const queue=(actorId)=>listInventoryTaskQueue({companyIds:[fixture.companyId],locationIds:[fixture.locationId],actorId,sourceType:'removed_part_custody',page:1,view:'my_work'});
+ try{
+  for(const [kind,partId] of Object.entries(partIds)) await query(`insert into parts_catalog(id,company_id,normalized_part_number,part_number,description,uom_code,tracking_mode)
+    values($1,$2,$3,$4,$5,$6,$7)`,[partId,fixture.companyId,`QUEUE-${kind}-${fixture.suffix}`,`QUEUE-${kind.toUpperCase()}-${fixture.suffix}`,`${kind} queue take-off` ,kind==='measured'?'gal':'ea',kind==='measured'?'measured_bulk':'quantity']);
+  await configureInventoryReuse({...base,actorId:fixture.adminId,kind:'grant',userId:fixture.adminId,capabilities:['remove','receive','release'],reason:'Queue take-off QA'});
+  await configureInventoryReuse({...base,actorId:fixture.adminId,kind:'grant',userId:fixture.receiverId,capabilities:['receive'],reason:'Queue take-off QA'});
+  for(const partId of Object.values(partIds)) await configureInventoryReuse({...base,actorId:fixture.adminId,kind:'policy',catalogPartId:partId,reuseAllowed:true,repairAllowed:false,coreReturnAllowed:false,scrapAllowed:true,evidence:'Queue take-off QA'});
+  const removed={};
+  for(const [kind,partId] of Object.entries(partIds)) removed[kind]=(await mutateInventoryReuse(command('legacy_track',fixture.adminId,{assetId:fixture.assetId,catalogPartId:partId,removalWorkorderId:fixture.workorderId,quantity:kind==='measured'?0.625:undefined,reason:`Removed ${kind} queue part`,ownership:'company',ownershipEvidence:'Fleet-owned component',intendedRoute:'inspect_for_reuse'}))).case;
+
+  for(const actor of [{id:fixture.adminId,role:'admin'},{id:fixture.receiverId,role:'office'}]){
+   const tasks=await queue(actor.id);
+   assert.deepEqual(new Set(tasks.items.map((item)=>item.sourceId)),new Set(Object.values(removed).map((item)=>item.id)),`${actor.role} sees both nonserialized custody tasks`);
+   for(const [kind,item] of Object.entries(removed)){
+    const task=tasks.items.find((entry)=>entry.sourceId===item.id);
+    assert.equal(task.sourceLabel,`QUEUE-${kind.toUpperCase()}-${fixture.suffix}`,'the nonserialized identity truthfully falls back to its catalog part label');
+    const href=new URL(task.deepLink,'http://inventory.test').searchParams;
+    assert.equal(href.get('reuseCaseId'),item.id);
+    assert.equal(href.get('taskLocation'),fixture.locationId);
+    assert.equal((await read(actor.id,actor.role,item.id))?.sourceId,item.id);
+   }
+  }
+  assert.equal((await queue(fixture.removerId)).items.length,0,'a user without the matching custody capability cannot list take-off tasks');
+  assert.equal(await read(fixture.removerId,'office',removed.quantity.id),null,'a user without the matching custody capability cannot read a take-off task');
+  assert.equal(await read(fixture.adminId,'admin',removed.quantity.id,randomUUID()),null,'a different tenant cannot read the custody task');
+
+  for(const item of Object.values(removed)) await mutateInventoryReuse(command('receive',fixture.receiverId,{caseId:item.id,exactUnitId:item.identityId,evidence:'Physical take-off received',expectedVersion:item.caseVersion}));
+  assert.equal((await queue(fixture.receiverId)).items.length,0,'receive-only staff lose custody work after the case requires release');
+  for(const item of Object.values(removed)) assert.equal(await read(fixture.receiverId,'office',item.id),null);
+  const adminAfterReceive=await queue(fixture.adminId);
+  assert.deepEqual(new Set(adminAfterReceive.items.map((item)=>item.sourceId)),new Set(Object.values(removed).map((item)=>item.id)));
+  for(const item of Object.values(removed)){
+   const task=adminAfterReceive.items.find((entry)=>entry.sourceId===item.id);
+   assert.equal(task.capability,'release');
+   const released=(await mutateInventoryReuse(command('release',fixture.adminId,{caseId:item.id,decision:'release',inspectionEvidence:'Serviceable take-off',reason:'Return nonserialized take-off to stock',targetPositionId:fixture.storagePositionId,expectedVersion:Number(task.sourceVersion)}))).case;
+   assert.equal(released.status,'released');
+  }
+  for(const actor of [{id:fixture.adminId,role:'admin'},{id:fixture.receiverId,role:'office'}]){
+   assert.equal((await queue(actor.id)).items.length,0,'released custody work leaves the queue');
+   for(const item of Object.values(removed)) assert.equal(await read(actor.id,actor.role,item.id),null);
+  }
+ }finally{
+  for(const table of ['inventory_reuse_takeoff_events','inventory_aggregate_cost_layer_positions','inventory_aggregate_cost_layers','inventory_position_reconciliation_exceptions','inventory_position_balances','inventory_reuse_operations','inventory_reuse_audit_events','inventory_reuse_repairs','inventory_reuse_cases','inventory_reuse_catalog_policies','inventory_stock_movements','inventory_reuse_takeoff_items']) await query(`delete from ${table} where company_id=$1`,[fixture.companyId]);
   await fixture.cleanup();
  }
 });

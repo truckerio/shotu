@@ -5,11 +5,14 @@ import { chromium } from "playwright";
 
 const name = `inventory-stock-task-state-${randomUUID()}.html`;
 const file = new URL(`../../frontend/${name}`, import.meta.url);
+const baseUrl = process.env.INVENTORY_UI_BROWSER_BASE_URL || "http://127.0.0.1:5174";
 const partId = randomUUID();
 const actorId = randomUUID();
+const companyId = randomUUID();
 const locations = [
-  { id: randomUUID(), name: "Shop A" },
-  { id: randomUUID(), name: "Shop B" },
+  { id: randomUUID(), name: "Shop A", companyId },
+  { id: randomUUID(), name: "Shop B", companyId },
+  { id: randomUUID(), name: "Other company shop", companyId: randomUUID() },
 ];
 
 await writeFile(file, `<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1" /></head><body><div id="root"></div><script type="module">
@@ -47,7 +50,7 @@ try {
         await listbox.waitFor({state:'hidden'});
       }
       await context.route("**/api/office/inventory/catalog**", (route) => route.fulfill({ json: { items: [{ id: partId, partNumber: "TRANSFER-PART", description: "Transfer part", uomCode: "ea", trackingMode: "quantity" }] } }));
-      await context.route("**/api/office/inventory/stock-tasks/snapshot?*", (route) => route.fulfill({ json: { revision: "1", quantity_on_hand: 5, quantity_reserved: 0, tracking_mode: "quantity", uom_code: "ea" } }));
+      await context.route("**/api/office/inventory/stock-tasks/snapshot?*", (route) => route.fulfill({ json: { revision: "1", quantity_on_hand: 5, quantity_reserved: 0, tracking_mode: "quantity", uom_code: "ea", positions: [{ positionId: "source-bin", code: "Source bin", availableQuantity: 5 }] } }));
       await context.route(/\/api\/office\/inventory\/stock-tasks\?/, async (route) => {
         const source = new URL(route.request().url()).searchParams.get("locationId");
         if (source === locations[1].id) await new Promise((resolve) => setTimeout(resolve, 300));
@@ -62,7 +65,7 @@ try {
       page.setDefaultTimeout(5000);
       const errors = [];
       page.on("pageerror", (error) => errors.push(error.message));
-      await page.goto(`http://127.0.0.1:5174/${name}`);
+      await page.goto(`${baseUrl}/${name}`);
 
       await page.getByRole("heading", { name: "Block damaged unit", exact: false }).waitFor();
       await page.getByRole("button", { name: "Close", exact: true }).click();
@@ -81,9 +84,14 @@ try {
       await partInput.pressSequentially("TRANSFER",{delay:30});
       try { await page.getByRole("option", { name: /TRANSFER-PART/ }).click(); }
       catch(error) { await page.screenshot({path:'/tmp/inventory-task-failure.png'});console.log(await page.locator('body').innerText());throw error; }
-      await page.getByText(/Usable stock: 5 ea; reserved: 0\./).waitFor();
+      await page.locator("form.inventory-transfer-dispatch").getByText("Available", { exact: true }).waitFor();
       const transferSource = page.locator(".inventory-workflow-toolbar .dropdown-select-trigger").first();
       const destination = page.locator(".inventory-workflow-form .dropdown-select-trigger").last();
+      await destination.click();
+      const destinationOptions = page.locator('.dropdown-select-listbox [role="option"]');
+      await destinationOptions.first().waitFor();
+      assert.equal(await destinationOptions.filter({ hasText: "Other company shop" }).count(), 0, "a transfer can only offer shops in the source company");
+      await page.keyboard.press('Escape');
       await chooseDropdown(page, destination, 'Shop B');
       await page.getByRole("button", { name: "Close", exact: true }).click();
       await chooseDropdown(page, transferSource, 'Shop B');
@@ -91,12 +99,13 @@ try {
       const reselectedPart = page.getByRole("combobox", { name: "Part number or description" });
       await reselectedPart.pressSequentially("TRANSFER",{delay:30});
       await page.getByRole("option", { name: /TRANSFER-PART/ }).click();
-      await page.getByText(/Usable stock: 5 ea; reserved: 0\./).waitFor();
+      await page.locator("form.inventory-transfer-dispatch").getByText("Available", { exact: true }).waitFor();
       assert.equal(await destination.innerText(), "Choose destination", "a source change must clear the old transfer destination");
       await chooseDropdown(page, destination, 'Shop A');
       await page.getByLabel("Quantity", { exact: true }).fill("1");
-      await page.getByLabel("Carrier / handoff reference", { exact: true }).fill("Dock 4");
-      await page.getByLabel("Reason / damage details", { exact: true }).fill("Move stock");
+      await page.getByLabel("Quantity from Source bin", { exact: true }).fill("1");
+      await page.getByLabel("Handoff reference", { exact: true }).fill("Dock 4");
+      await page.getByLabel("Transfer note", { exact: true }).fill("Move stock");
       const posted=page.waitForResponse(response=>response.url().endsWith('/api/office/inventory/stock-tasks')&&response.request().method()==='POST');
       await page.getByRole("button", { name: "Confirm dispatch", exact: true }).click();
       await posted;

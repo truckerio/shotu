@@ -15,6 +15,7 @@ import {
 } from "../../db/repositories/operational-workorders.repo.js";
 import { closePool, getPool, query } from "../../db/pool.js";
 import { placeSerializedInventoryReceipt } from "../../db/repositories/inventory-positions.repo.js";
+import { readCreatePricing } from "../../db/repositories/workorder-create-pricing.repo.js";
 import {
   appendLaborRateVersion,
   saveWorkorderLaborPriceSnapshot,
@@ -85,8 +86,8 @@ test("real PostgreSQL creates a workorder and reserves its exact serialized unit
     await query(
       `insert into inventory_receipt_lines (
          id,company_id,receipt_id,line_index,catalog_part_id,product_external_id,
-         part_number,description,quantity,uom_code,tracking_mode
-       ) values ($1,$2,$3,0,$4,$5,$6,'Atomic tires',2,'ea','serial')`,
+         part_number,description,quantity,uom_code,tracking_mode,unit_cost,currency
+       ) values ($1,$2,$3,0,$4,$5,$6,'Atomic tires',2,'ea','serial',100,'USD')`,
       [receiptLineId, companyId, receiptId, catalogPartId, `local:${catalogPartId}`, `ATOMIC-${suffix}`],
     );
     await query(
@@ -112,7 +113,7 @@ test("real PostgreSQL creates a workorder and reserves its exact serialized unit
       createdByRole: "office",
       concern: "Replace two serialized tires.",
       mechanicUserIds: [],
-      formData: { parts: [{ catalogPartId, partNo: `ATOMIC-${suffix}`, qty: "2", uomCode: "ea", repairOrder: "Replace tires" }] },
+      formData: { parts: unitIds.map(() => ({ catalogPartId, partNo: `ATOMIC-${suffix}`, qty: "1", uomCode: "ea", repairOrder: "Replace tire" })) },
     };
 
     await assert.rejects(
@@ -121,10 +122,20 @@ test("real PostgreSQL creates a workorder and reserves its exact serialized unit
     );
     assert.equal((await query("select count(*)::integer as count from operational_workorders where company_id=$1", [companyId])).rows[0].count, 0);
 
-    const created = await createOperationalWorkorder({
+    const pricedInput = {
       ...createInput,
-      inventoryUnitSelections: [{ partIndex: 0, catalogPartId, unitIds }],
-    });
+      inventoryUnitSelections: unitIds.map((unitId, partIndex) => ({ partIndex, catalogPartId, unitIds: [unitId] })),
+      inventoryPositionSelections: [],
+      pricing: { parts: unitIds.map((_, partIndex) => ({ partIndex, selection: "batch_cost" })) },
+    };
+    await assert.rejects(createOperationalWorkorder({ ...pricedInput, pricing: undefined }),
+      (error) => error?.code === "WORKORDER_PRICING_REQUIRED");
+    assert.equal((await query("select count(*)::integer as count from operational_workorders where company_id=$1", [companyId])).rows[0].count, 0);
+    const preview = await readCreatePricing(pricedInput);
+    assert.equal(preview.summary.status, "complete");
+    assert.equal(preview.summary.grandTotal, "200.0000");
+    const created = await createOperationalWorkorder({ ...pricedInput,
+      pricing: { ...pricedInput.pricing, expectedFingerprint: preview.fingerprint } });
     const snapshot = (await query(
       `select wo.status, wo.form_data->'parts' as parts,
               (select count(*)::integer from workorder_serialized_part_usages usage where usage.workorder_id=wo.id and usage.status='reserved') as reserved_usages,

@@ -68,6 +68,21 @@ const REUSE_CASE_STATUS_LABELS = {
   quarantine: "Quarantine",
   released: "Returned to stock",
 };
+const emptyCustodyDraft = () => ({
+  evidence: "",
+  binLocation: "",
+  targetPositionId: "",
+  route: "inspect_for_reuse",
+  handlerType: "internal",
+  handlerReference: "",
+  externalReference: "",
+  dispositionDate: "",
+  holderType: "inventory_location",
+  reason: "",
+  outcome: "hold",
+  note: "",
+  serial: "",
+});
 const reuseCaseStatusLabel = (caseItem) =>
   REUSE_CASE_STATUS_LABELS[caseItem?.workflowStatus || caseItem?.status] ||
   "Status not available";
@@ -180,6 +195,7 @@ export function InventoryCustodyWorkspace({
   initialTab = "stock",
   initialLocationId = "",
   initialCaseId = "",
+  onCaseChange,
   hidePrimaryTabs = false,
 }) {
   const [scopeId, setScopeId] = useState(initialLocationId);
@@ -195,21 +211,7 @@ export function InventoryCustodyWorkspace({
   const [initialCaseRetry, setInitialCaseRetry] = useState(0);
   const [detail, setDetail] = useState(null);
   const [action, setAction] = useState("");
-  const [draft, setDraft] = useState({
-    evidence: "",
-    binLocation: "",
-    targetPositionId: "",
-    route: "inspect_for_reuse",
-    handlerType: "internal",
-    handlerReference: "",
-    externalReference: "",
-    dispositionDate: "",
-    holderType: "inventory_location",
-    reason: "",
-    outcome: "hold",
-    note: "",
-    serial: "",
-  });
+  const [draft, setDraft] = useState(emptyCustodyDraft);
   const [saving, setSaving] = useState(false);
   const [actionError, setActionError] = useState("");
   const [exactIdentityId, setExactIdentityId] = useState("");
@@ -285,7 +287,7 @@ export function InventoryCustodyWorkspace({
   const stockMeta = stock.pages[0]?.meta || {};
   const queueMeta = queue.pages[0]?.meta || {};
 
-  async function openCase(caseItem) {
+  async function openCase(caseItem, { notify = true } = {}) {
     setSelectedCase(caseItem);
     setDetail(null);
     setActionError("");
@@ -299,12 +301,15 @@ export function InventoryCustodyWorkspace({
       caseId: caseItem.id,
     });
     setPendingRequest(saved);
+    if (!saved) setDraft(emptyCustodyDraft());
     if (saved)
       setActionError(
         "A previous custody request needs its outcome checked before any retry.",
       );
+    if (notify && caseItem.id !== initialCaseId) onCaseChange?.(caseItem);
     const unitId =
-      caseItem.serializedUnitId || caseItem.unitId || caseItem.inventoryUnitId;
+      caseItem.identityId || caseItem.takeoffItemId || caseItem.serializedUnitId ||
+      caseItem.unitId || caseItem.inventoryUnitId;
     if (!unitId || !scopeReady) return;
     try {
       const loaded = await api(
@@ -317,10 +322,7 @@ export function InventoryCustodyWorkspace({
       const loadedCase = loaded.case || caseItem;
       if (!saved && (loadedCase.workflowStatus || loadedCase.status) === "awaiting_handoff" && (loaded.capabilities || {}).receive) {
         setAction("receive");
-        setDraft((current) => ({
-          ...current,
-          serial: "",
-        }));
+        setDraft((current) => ({ ...current, serial: "" }));
       }
     } catch (error) {
       setActionError(
@@ -432,7 +434,7 @@ export function InventoryCustodyWorkspace({
         clearCustodyRecovery(window.sessionStorage, recoveryScope);
         setPendingRequest(null);
         setRetryAllowed(false);
-        await openCase(caseItem);
+        await openCase(caseItem, { notify: false });
         setActionError(
           `${error.message} Reloaded the latest record; review it before trying again.`,
         );
@@ -500,13 +502,13 @@ export function InventoryCustodyWorkspace({
       clearCustodyRecovery(window.sessionStorage, recoveryScope);
       setPendingRequest(null);
       setAction("");
-      await openCase(caseItem);
+      await openCase(caseItem, { notify: false });
       setRefreshVersion((value) => value + 1);
     } catch (error) {
       if (error.status === 409) {
         clearCustodyRecovery(window.sessionStorage, recoveryScope);
         setPendingRequest(null);
-        await openCase(caseItem);
+        await openCase(caseItem, { notify: false });
         setActionError(
           `${error.message} Reloaded the latest record; review it before trying again.`,
         );
@@ -532,6 +534,7 @@ export function InventoryCustodyWorkspace({
     const scanned = result.unit || result;
     const expectedId =
       detail?.unit?.id ||
+      activeCase?.identityId || activeCase?.takeoffItemId ||
       activeCase?.serializedUnitId ||
       activeCase?.unitId ||
       activeCase?.inventoryUnitId;
@@ -545,6 +548,7 @@ export function InventoryCustodyWorkspace({
     (tab === "stock" ? stockMeta.capabilities : queueMeta.capabilities) ||
     {};
   const activeCase = detail?.case || selectedCase;
+  const isReleasedTakeoff = Boolean(activeCase?.takeoffItemId && (activeCase.workflowStatus || activeCase.status) === "released");
   const nextAction = statusForAction(activeCase, caps);
   const releaseBlocker = custodyReleaseBlocker(activeCase, caps);
   const releaseGuidance = releaseBlocker ? (
@@ -860,12 +864,12 @@ export function InventoryCustodyWorkspace({
               </dd>
             </div>
             <div>
-              <dt>Where it is</dt>
-              <dd>{holder(detail?.unit || selectedCase)}</dd>
+              <dt>{isReleasedTakeoff ? "Returned to" : "Where it is"}</dt>
+              <dd>{activeCase?.releasePositionPath || activeCase?.custodyHolderLabel || holder(detail?.unit || selectedCase)}</dd>
             </div>
             <div>
-              <dt>Availability</dt>
-              <dd>{availableUnit(detail?.unit) ? "Available" : "Not available"}</dd>
+              <dt>{isReleasedTakeoff ? "Return status" : "Availability"}</dt>
+              <dd>{isReleasedTakeoff ? "Returned to stock" : availableUnit(detail?.unit) ? "Available" : "Not available"}</dd>
             </div>
             <div>
               <dt>Next action</dt>

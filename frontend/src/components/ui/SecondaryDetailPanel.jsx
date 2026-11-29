@@ -14,7 +14,7 @@ export function SecondaryDetailPanel({
   children,
   footer = null,
   size = "wide",
-  placement = "side",
+  placement = "bottom",
   dismissable = true,
   onClose = null,
   closeDisabled = false,

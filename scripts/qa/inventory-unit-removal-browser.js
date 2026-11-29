@@ -1,9 +1,90 @@
 import assert from "node:assert/strict";
+import { createHash, randomUUID } from "node:crypto";
 import { chromium } from "playwright";
 import { getPool } from "../../src/server/db/pool.js";
+import {
+  appendLaborRateVersion,
+  saveWorkorderLaborPriceSnapshot,
+} from "../../src/server/db/repositories/workorder-labor-pricing.repo.js";
 import { setupInventoryCustodyFixture } from "./inventory-custody-local.js";
 
-async function prepareInstalled(ready) {
+function digest(value) {
+  return createHash("sha256").update(value).digest("hex");
+}
+
+async function setupCanonicalPricing(ready) {
+  const pool = getPool();
+  const workorderId = ready.originalWorkorderId || ready.workorderId;
+  const laborProductId = randomUUID();
+  const partPriceVersionId = randomUUID();
+  const cleanup = async () => {
+    await pool.query("delete from workorder_labor_price_snapshots where company_id=$1 and workorder_id=$2", [ready.companyId, workorderId]);
+    await pool.query("delete from labor_rate_versions where company_id=$1 and labor_product_id=$2", [ready.companyId, laborProductId]);
+    await pool.query("delete from workorder_part_price_snapshots where company_id=$1 and workorder_id=$2", [ready.companyId, workorderId]);
+    await pool.query("delete from inventory_part_price_versions where company_id=$1 and id=$2", [ready.companyId, partPriceVersionId]);
+    await pool.query("delete from local_labor_products where company_id=$1 and id=$2", [ready.companyId, laborProductId]);
+  };
+  try {
+    await pool.query(
+      `insert into local_labor_products(
+         id,company_id,name,normalized_name,code,normalized_code,created_by_user_id,uom_code
+       ) values($1,$2,'Removal browser labor','removal browser labor',$3,$4,$5,'hr')`,
+      [laborProductId, ready.companyId, `REM-${ready.runId}`, `rem-${ready.runId}`, ready.adminId],
+    );
+    await pool.query(
+      `update operational_workorders
+          set form_data=$2::jsonb
+        where company_id=$1 and id=$3`,
+      [ready.companyId, JSON.stringify({ laborHours: "1", laborProduct: { productId: laborProductId, uomCode: "hr" } }), workorderId],
+    );
+    await pool.query(
+      "update assets set unit_type='Truck' where company_id=$1 and id=$2",
+      [ready.companyId, ready.assetId],
+    );
+    await pool.query(
+      `insert into inventory_part_price_versions(
+         id,company_id,location_id,catalog_part_id,price_kind,version,amount,currency,tax_treatment,
+         reason,created_by,idempotency_key,request_hash
+       ) values($1,$2,$3,$4,'internal',1,125,'USD','out_of_scope',
+         'Removal browser installed-part cost',$5,$6,$7)`,
+      [partPriceVersionId, ready.companyId, ready.locationId, ready.catalogPartId, ready.adminId,
+        `unit-removal-part-rate-${ready.runId}`, digest(`unit-removal-part-rate-${ready.runId}`)],
+    );
+    const laborRate = await appendLaborRateVersion({
+      companyId: ready.companyId,
+      locationId: ready.locationId,
+      productId: laborProductId,
+      priceKind: "internal_cost",
+      expectedVersion: 0,
+      amount: "50.0000",
+      currency: "USD",
+      reason: "Removal browser installation labor",
+      actorId: ready.adminId,
+      idempotencyKey: `unit-removal-labor-rate-${ready.runId}`,
+      requestHash: digest(`unit-removal-labor-rate-${ready.runId}`),
+    });
+    assert.equal(laborRate.kind, "saved", "Fixture labor rate was not saved.");
+    const laborSnapshot = await saveWorkorderLaborPriceSnapshot({
+      workorderId,
+      actorId: ready.adminId,
+      companyIds: [ready.companyId],
+      locationIds: [ready.locationId],
+      isAdmin: false,
+      selection: "internal_cost",
+      expectedRateVersionId: laborRate.rate.id,
+      reason: "Removal browser installation labor",
+      idempotencyKey: `unit-removal-labor-price-${ready.runId}`,
+      requestHash: digest(`unit-removal-labor-price-${ready.runId}`),
+    });
+    assert.equal(laborSnapshot.kind, "saved", "Fixture labor snapshot was not saved.");
+    return { cleanup, partPriceVersionId };
+  } catch (error) {
+    await cleanup().catch(() => {});
+    throw error;
+  }
+}
+
+async function prepareInstalled(ready, pricing) {
   const scope = { companyId: ready.companyId, locationId: ready.locationId };
   const key = (action) => `unit-browser-${ready.runId}-${action}`;
   await ready.clients.admin.request("/api/inventory-reuse/config/grant", { method: "POST", body: { ...scope, userId: ready.adminId, capabilities: ["remove", "receive", "release", "route"], reason: "Browser remove and return QA." } });
@@ -12,6 +93,15 @@ async function prepareInstalled(ready) {
   const issued = await ready.clients.admin.request(`/api/workorders/${workorderId}/inventory-units/issue`, { method: "POST", expectedStatuses: [201], body: { unitId: ready.unitId, idempotencyKey: key("issue") } });
   const usageId = issued.body?.usage?.id;
   assert.ok(usageId, "Fixture issue did not create an exact usage.");
+  await getPool().query(
+    `insert into workorder_part_price_snapshots(
+       company_id,workorder_id,serialized_usage_id,selection,unit_price,quantity,total_price,currency,
+       configured_price_version_id,created_by,reason,idempotency_key,request_hash
+     ) values($1,$2,$3,'internal_cost',125,1,125,'USD',$4,$5,
+       'Removal browser installed-part cost',$6,$7)`,
+    [ready.companyId, workorderId, usageId, pricing.partPriceVersionId, ready.adminId,
+      `unit-removal-part-price-${ready.runId}`, digest(`unit-removal-part-price-${ready.runId}`)],
+  );
   await ready.clients.admin.request(`/api/workorders/${workorderId}/inventory-unit-usages/${usageId}/finalize`, { method: "POST", body: { disposition: "installed", idempotencyKey: key("install") } });
   await ready.clients.admin.request(`/api/office/workorders/${workorderId}/mark-done`, { method: "POST", body: { diagnosis: "Browser QA", workPerformed: "Installed exact unit", confirmationName: "QA" } });
   await ready.clients.admin.request(`/api/office/workorders/${workorderId}/close`, { method: "POST", body: { note: "Browser QA approval" } });
@@ -48,8 +138,8 @@ async function assertReturned(ready, usageId) {
   assert.deepEqual(result.rows[0], { unit_status: "in_stock", condition_code: "serviceable_used", case_status: "released", returns: 1, return_events: 2 });
 }
 
-async function runViewport({ ready, config, width, logger }) {
-  const prepared = await prepareInstalled(ready);
+async function runViewport({ ready, pricing, config, width, logger }) {
+  const prepared = await prepareInstalled(ready, pricing);
   const { unitNo, serialNumber } = await fixtureUnitNo(ready);
   const browser = await chromium.launch({ headless: true });
   let page;
@@ -60,7 +150,7 @@ async function runViewport({ ready, config, width, logger }) {
     page.on("pageerror", (error) => { pageErrors.push(error.message); logger.log(`[inventory-unit-removal-browser] ${error.stack || error.message}`); });
     page.on("console", (message) => { if (message.type() === "error") { pageErrors.push(message.text()); logger.log(`[inventory-unit-removal-browser] ${message.text()}`); } });
     await page.goto(new URL("/?adminView=units&view=units", config.baseUrl).href, { waitUntil: "networkidle", timeout: config.timeout });
-    await page.getByPlaceholder("Unit number, VIN, or plate").fill(unitNo);
+    await page.getByPlaceholder(/number, VIN, or plate/i).fill(unitNo);
     await page.getByRole("row", { name: new RegExp(`Open .*${unitNo}`, "i") }).click();
     const removeEntry = page.getByRole("button", { name: "Remove part", exact: true });
     const removeEntryStyle = await removeEntry.evaluate((element) => {
@@ -156,8 +246,15 @@ export async function runInventoryUnitRemovalBrowser({ config, logger = console,
   const results = [];
   for (const width of [1440, 768, 390]) {
     const ready = await setupInventoryCustodyFixture({ environment, logger });
-    try { await runViewport({ ready, config, width, logger }); results.push(width); }
-    finally { await ready.cleanup(); }
+    let pricing;
+    try {
+      pricing = await setupCanonicalPricing(ready);
+      await runViewport({ ready, pricing, config, width, logger });
+      results.push(width);
+    } finally {
+      try { await pricing?.cleanup(); }
+      finally { await ready.cleanup(); }
+    }
   }
   return { passed: true, widths: results };
 }

@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { getPool } from "../pool.js";
 import { moveAggregateCostLayerPositions } from "./inventory-aggregate-cost-layers.repo.js";
+import { applyPositionCountCostCorrection } from "./inventory-position-count-cost.repo.js";
 
 const digest = (value) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 const num = (value) => Number(value || 0);
@@ -824,6 +825,10 @@ export async function applyPositionCountCorrection(input,dependencies={}){const 
   for(const line of lines){const balance=balanceByItem.get(line.inventory_item_id);
     const observed=num(line.observed_quantity),reserved=num(balance?.quantity_reserved),expected=num(line.expected_quantity),delta=observed-expected;
     if(observed<reserved){await client.query("rollback");return{kind:"reserved_conflict"};}
+    const costResult=await applyPositionCountCostCorrection(client,{companyId:session.company_id,locationId:session.location_id,
+      positionId:session.position_id,countLineId:line.id,inventoryItemId:line.inventory_item_id,catalogPartId:line.catalog_part_id,
+      uomCode:line.uom_code,expectedQuantity:expected,delta,operationId});
+    if(costResult.kind==='reconciliation_required'){await client.query("rollback");return{kind:"reconciliation_required"};}
     if(balance)await client.query(`update inventory_position_balances set quantity=$4,version=version+1,updated_at=now() where company_id=$1 and position_id=$2 and inventory_item_id=$3`,[session.company_id,session.position_id,line.inventory_item_id,observed]);
     else await client.query(`insert into inventory_position_balances(company_id,location_id,position_id,inventory_item_id,catalog_part_id,uom_code,quantity,quantity_reserved) values($1,$2,$3,$4,$5,$6,$7,0)`,[session.company_id,session.location_id,session.position_id,line.inventory_item_id,line.catalog_part_id,line.uom_code,observed]);
     if(delta!==0){const item=await client.query(`update inventory_items set quantity_on_hand=quantity_on_hand+$3,updated_at=now() where company_id=$1 and id=$2 and quantity_on_hand+$3>=0 returning id`,[session.company_id,line.inventory_item_id,delta]);if(!item.rows[0]){await client.query("rollback");return{kind:"stock_conflict"};}

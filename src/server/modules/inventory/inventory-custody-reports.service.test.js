@@ -83,6 +83,10 @@ test("inventory reports project a bounded shop-scoped custody summary and lineag
   assert.match(custodySql.sql, /original_workorder\.serial as original_workorder_serial/);
   assert.match(custodySql.sql, /receipt\.invoice_run_id/);
   assert.match(custodySql.sql, /line\.currency,line\.unit_cost,line\.cost_source/);
+  assert.match(custodySql.sql, /left join inventory_reuse_takeoff_items takeoff/);
+  assert.match(custodySql.sql, /left join parts_catalog takeoff_part/);
+  assert.match(custodySql.sql, /coalesce\(line\.uom_code,takeoff\.uom_code\) as uom_code/);
+  assert.match(custodySql.sql, /coalesce\(takeoff\.quantity,1\) as quantity/);
   assert.match(custodySql.sql, /limit \$3/);
   assert.equal(queries.some(({ sql }) => /^\s*(insert|update|delete)\b/i.test(sql)), false);
   assert.equal(queries.at(-1).sql, "commit");

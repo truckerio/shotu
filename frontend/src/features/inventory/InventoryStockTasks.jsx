@@ -25,7 +25,7 @@ const taskColumns=kind=>[
 const serials=value=>value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
 const PAGE_SIZE=25;
 const stockTasksStorageKey=(locationId,kind)=>`inventory-stock-tasks:${locationId}:${kind}`;
-export function InventoryStockTasks({locations,actorId,kind,initialPart=null,initialLocationId="",initialTaskId="",onOpenLocations,onImportCount}){
+export function InventoryStockTasks({locations,actorId,kind,initialPart=null,initialLocationId="",initialTaskId="",onLocationChange,onOpenLocations,onImportCount}){
  const [locationId,setLocationId]=useState(initialLocationId||locations[0]?.id||''),[refresh,setRefresh]=useState(0),[canApprove,setCanApprove]=useState(false);
  const [error,setError]=useState(''),[busy,setBusy]=useState(false),[selected,setSelected]=useState(null),[creating,setCreating]=useState(!!initialPart),[snapshot,setSnapshot]=useState(null);
  const [query,setQuery]=useState(initialPart?.partNumber||''),[part,setPart]=useState(initialPart),[quantity,setQuantity]=useState(initialPart?.damageSerialNumber?'1':''),[identities,setIdentities]=useState(initialPart?.damageSerialNumber||''),[reason,setReason]=useState(''),[holder,setHolder]=useState(''),[destinationId,setDestinationId]=useState('');
@@ -36,7 +36,7 @@ export function InventoryStockTasks({locations,actorId,kind,initialPart=null,ini
  const [initialTaskError,setInitialTaskError]=useState(''),[initialTaskRetry,setInitialTaskRetry]=useState(0);
  const key=`inventory-task-command:${actorId}:${locationId}`,[pending,setPending]=useState(null);
  function clearNewTask(){setRoutedPart(null);setPart(null);setQuery('');setSnapshot(null);setQuantity('');setIdentities('');setReason('');setHolder('');setDestinationId('');setSourceAllocations([]);setBlindReceiving(false);setDisposition('good');setDiscrepancyType('short');setResolutionType('lost_in_transit');}
- function changeLocation(nextLocationId){if(nextLocationId===locationId)return;saveCheckpointPosition(stockTasksStorageKey(nextLocationId,kind),{page:1});setLocationId(nextLocationId);setError('');setSelected(null);setCreating(false);clearNewTask();}
+ function changeLocation(nextLocationId){if(nextLocationId===locationId)return;saveCheckpointPosition(stockTasksStorageKey(nextLocationId,kind),{page:1});setLocationId(nextLocationId);setError('');setSelected(null);setCreating(false);clearNewTask();onLocationChange?.(nextLocationId);}
  useEffect(()=>{if(!locationId&&locations.length)setLocationId(locations[0].id);},[locations,locationId]);
  useEffect(()=>{setSelected(null);try{setPending(JSON.parse(localStorage.getItem(key)));}catch{setPending(null);}},[key]);
  const storageKey=useMemo(()=>stockTasksStorageKey(locationId,kind),[kind,locationId]);
@@ -99,6 +99,9 @@ export function InventoryStockTasks({locations,actorId,kind,initialPart=null,ini
 
 function TransferDispatchForm({ locations,locationId,part,query,setQuery,setPart,snapshot,quantity,setQuantity,identities,setIdentities,destinationId,setDestinationId,holder,setHolder,reason,setReason,sourceAllocations,setSourceAllocations,blindReceiving,setBlindReceiving,busy,onClose,onSubmit }) {
  const serialized=snapshot?.tracking_mode==='serialized';
+ const sourceLocation=locations.find(location=>location.id===locationId);
+ const sourceCompanyId=sourceLocation?.companyId||sourceLocation?.company_id||'';
+ const eligibleDestinations=locations.filter(location=>location.id!==locationId&&sourceCompanyId&&(location.companyId||location.company_id||'')===sourceCompanyId);
  const allocationByPosition=new Map(sourceAllocations.map(entry=>[entry.positionId,String(entry.quantity)]));
  const updateAllocation=(positionId,value)=>setSourceAllocations(current=>{
   const next=current.filter(entry=>entry.positionId!==positionId);
@@ -111,7 +114,7 @@ function TransferDispatchForm({ locations,locationId,part,query,setQuery,setPart
   <PartCatalogCombobox locationId={locationId} purpose="master_match" catalogEndpoint="/api/office/inventory/catalog" value={query} onChange={value=>{setQuery(value);setPart(null);}} onSelect={value=>{setPart(value);setQuery(value.partNumber);}} />
   {!snapshot?<p role="status">Choose a part to load its available stock and source bins.</p>:<>
    <div className="inventory-transfer-summary"><span>Available</span><strong>{snapshot.quantity_on_hand} {snapshot.uom_code}</strong><span>Reserved</span><strong>{snapshot.quantity_reserved}</strong></div>
-   <div className="inventory-transfer-grid"><label>Destination shop<Dropdown required value={destinationId} onChange={event=>setDestinationId(event.target.value)}><option value="">Choose destination</option>{locations.filter(location=>location.id!==locationId).map(location=><option key={location.id} value={location.id}>{location.name}</option>)}</Dropdown></label><label>Handoff reference<input required maxLength={240} value={holder} onChange={event=>setHolder(event.target.value)} placeholder="Driver, shipment, or handoff" /></label></div>
+   <div className="inventory-transfer-grid"><label>Destination shop<Dropdown required value={destinationId} onChange={event=>setDestinationId(event.target.value)}><option value="">Choose destination</option>{eligibleDestinations.map(location=><option key={location.id} value={location.id}>{location.name}</option>)}</Dropdown></label><label>Handoff reference<input required maxLength={240} value={holder} onChange={event=>setHolder(event.target.value)} placeholder="Driver, shipment, or handoff" /></label></div>
    <label>Quantity<input required type="number" min="0.001" step="any" value={quantity} onChange={event=>setQuantity(event.target.value)} /></label>
    {serialized?<label>Scan exact serials<textarea required value={identities} onChange={event=>{setIdentities(event.target.value);setQuantity(String(serials(event.target.value).length));}} placeholder="One serial or QR per line" /></label>:<section className="inventory-transfer-source"><div><h4>Pick from source bins</h4><p>Allocate the exact bins that physically supplied this transfer.</p></div>{(snapshot.positions||[]).length?(<div className="inventory-transfer-allocation-list">{snapshot.positions.map(position=><label key={position.positionId||position.id}><span>{position.code||position.name}<small>{position.availableQuantity} available</small></span><input aria-label={`Quantity from ${position.code||position.name}`} type="number" min="0" max={position.availableQuantity} step="any" value={allocationByPosition.get(position.positionId||position.id)||''} onChange={event=>updateAllocation(position.positionId||position.id,event.target.value)} /></label>)}</div>):<p role="alert">No pickable bins are available for this part. Reconcile its physical location before dispatching.</p>}<p className={validAllocation?'inventory-transfer-match':'inventory-transfer-warning'}>{allocated} of {quantity||0} allocated</p></section>}
    {serialized?<label className="inventory-transfer-check"><Checkbox checked={blindReceiving} onChange={event=>setBlindReceiving(event.target.checked)} />Hide expected serials from the receiver until they submit their scan</label>:null}

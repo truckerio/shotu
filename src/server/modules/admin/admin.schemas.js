@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { userRoleSchema } from "../../auth/roles.js";
+import { DATABASE_UUID_PATTERN } from "../../db/company.js";
 import {
   WORKORDER_ACCESS_MODES,
   WORKORDER_MODULES,
@@ -12,7 +13,7 @@ import {
 } from "../kiosk/kiosk.schemas.js";
 
 export const createLocationSchema = z.object({
-  companyId: z.string().uuid().optional(),
+  companyId: z.string().regex(DATABASE_UUID_PATTERN, "Invalid company ID").optional(),
   customerBilling: z.boolean().optional(),
   idempotencyKey: z.string().trim().min(8).max(200).optional(),
   name: z.string().trim().min(2).max(120),

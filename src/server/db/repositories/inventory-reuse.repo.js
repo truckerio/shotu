@@ -7,6 +7,7 @@ import { modeAllows, resolveProductModuleMode } from "../../../../shared/product
 import { resolveEffectiveWorkorderModuleAccess } from "../../../../shared/workorder-modules.js";
 import { inventoryTokenFromCode, readInventoryQrToken } from "../../modules/inventory/inventory-qr.js";
 import { returnExactUnitFromReuseToPosition } from "./inventory-exact-position-lifecycle.repo.js";
+import { returnAggregateTakeoffToPosition } from "./inventory-reuse-aggregate-release.repo.js";
 
 const fail = (code, message, statusCode = 409) => { throw new InventoryError(message, { code, statusCode }); };
 const changed = () => fail("INVENTORY_REUSE_CHANGED", "This part changed — review its current status.");
@@ -16,7 +17,15 @@ export function publicReuseCase(row) {
   return Object.fromEntries(Object.entries(row).map(([key, value]) => [key.replace(/_([a-z])/g, (_, letter) => letter.toUpperCase()), value]));
 }
 
-const CASE_SELECT = `select c.*, u.serial_number,u.status as unit_status,u.condition_code,u.custody_holder_type,u.custody_location_id,u.custody_asset_id,u.custody_bin_location,u.custody_external_reference,u.custody_version,
+const CASE_SELECT = `select c.*, coalesce(u.id,t.id) as identity_id,coalesce(u.serial_number,t.serial_number) as serial_number,
+  coalesce(u.status,t.status) as unit_status,u.condition_code,coalesce(u.custody_holder_type,t.custody_holder_type) as custody_holder_type,
+  coalesce(u.custody_location_id,t.custody_location_id) as custody_location_id,u.custody_asset_id,
+  coalesce(u.custody_bin_location,t.custody_bin_location) as custody_bin_location,
+  coalesce(u.custody_external_reference,t.custody_external_reference) as custody_external_reference,
+  coalesce(u.custody_version,t.custody_version) as custody_version,
+  coalesce(l.catalog_part_id,t.catalog_part_id) as catalog_part_id,coalesce(l.uom_code,t.uom_code) as uom_code,
+  p.tracking_mode,coalesce(t.quantity,1) as takeoff_quantity,
+  case when t.id is not null then 'aggregate_takeoff' when p.tracking_mode<>'serialized' and r.provider='legacy_tracking' then 'legacy_aggregate_shell' else 'exact_unit' end as identity_kind,
   policy.reuse_allowed,policy.repair_allowed,policy.core_return_allowed,policy.scrap_allowed,
   (select repair.started_at from inventory_reuse_repairs repair where repair.company_id=c.company_id and repair.case_id=c.id order by repair.started_at desc limit 1) as repair_started_at,
   (select repair.completed_at from inventory_reuse_repairs repair where repair.company_id=c.company_id and repair.case_id=c.id order by repair.started_at desc limit 1) as repair_completed_at,
@@ -30,20 +39,33 @@ const CASE_SELECT = `select c.*, u.serial_number,u.status as unit_status,u.condi
       where parent.company_id=c.company_id and parent.location_id=c.location_id
   ) select string_agg(name,' / ' order by depth desc) from ancestors) as release_position_path,
   case when u.custody_holder_type='asset' then concat('Unit ',coalesce((select a.unit_no from assets a where a.company_id=u.company_id and a.id=u.custody_asset_id), 'unknown'))
-       when u.custody_holder_type='inventory_location' then concat(coalesce((select location.name from locations location where location.company_id=u.company_id and location.id=u.custody_location_id),'Inventory'),case when coalesce(u.custody_bin_location,'')='' then '' else concat(' · ',u.custody_bin_location) end)
-       else coalesce(nullif(u.custody_external_reference,''),replace(u.custody_holder_type,'_',' ')) end as custody_holder_label, l.part_number, l.description, w.serial as original_workorder_serial
+       when coalesce(u.custody_holder_type,t.custody_holder_type)='inventory_location' then concat(coalesce((select location.name from locations location where location.company_id=c.company_id and location.id=coalesce(u.custody_location_id,t.custody_location_id)),'Inventory'),case when coalesce(u.custody_bin_location,t.custody_bin_location,'')='' then '' else concat(' · ',coalesce(u.custody_bin_location,t.custody_bin_location)) end)
+  else coalesce(nullif(coalesce(u.custody_external_reference,t.custody_external_reference),''),replace(coalesce(u.custody_holder_type,t.custody_holder_type),'_',' ')) end as custody_holder_label,
+  p.part_number,p.description,w.serial as original_workorder_serial
   from inventory_reuse_cases c
-  join inventory_serialized_units u on u.company_id=c.company_id and u.id=c.unit_id
-  join inventory_receipt_lines l on l.company_id=u.company_id and l.id=u.receipt_line_id
+  left join inventory_serialized_units u on u.company_id=c.company_id and u.id=c.unit_id
+  left join inventory_receipt_lines l on l.company_id=u.company_id and l.id=u.receipt_line_id
+  left join inventory_receipts r on r.company_id=u.company_id and r.id=u.receipt_id
+  left join inventory_reuse_takeoff_items t on t.company_id=c.company_id and t.id=c.takeoff_item_id
+  join parts_catalog p on p.company_id=c.company_id and p.id=coalesce(l.catalog_part_id,t.catalog_part_id)
   join operational_workorders w on w.company_id=c.company_id and w.id=c.original_workorder_id
-  left join inventory_reuse_catalog_policies policy on policy.company_id=c.company_id and policy.location_id=c.location_id and policy.catalog_part_id=l.catalog_part_id`;
+  left join inventory_reuse_catalog_policies policy on policy.company_id=c.company_id and policy.location_id=c.location_id and policy.catalog_part_id=p.id`;
 async function loadCase(client, input, id) {
   const result = await client.query(`${CASE_SELECT} where c.company_id=$1 and c.location_id=$2 and c.id=$3`, [input.companyId,input.locationId,id]);
   return publicReuseCase(result.rows[0]);
 }
 
 async function returnUnitToStock(client, input, current, caseId, condition, targetPositionId) {
-  if (current.tracking_mode !== "serialized") fail("INVENTORY_REUSE_TRACKING_REQUIRED", "Only an exact serialized unit can be released through this workflow.");
+  if (current.identity_kind !== "exact_unit") {
+    return returnAggregateTakeoffToPosition(client, {
+      companyId:input.companyId,locationId:input.locationId,catalogPartId:current.catalog_part_id,uomCode:current.uom_code,
+      takeoffItemId:current.takeoff_item_id || null,unitId:current.takeoff_item_id ? null : current.unit_id,usageId:current.takeoff_item_id ? null : current.usage_id,
+      quantity:Number(current.takeoff_quantity || 1),actorId:input.actorId,caseId,
+      workorderId:current.removal_workorder_id || current.original_workorder_id,assetId:current.asset_id,targetPositionId,
+      reason:input.note || input.reason || "Accepted non-serialized take-off return",
+    });
+  }
+  if (current.tracking_mode !== "serialized") fail("INVENTORY_REUSE_TRACKING_REQUIRED", "The exact-unit tracking record no longer matches the catalog.");
   const item = await client.query(`select id from inventory_items where company_id=$1 and location_id=$2
     and catalog_part_id=$3 and uom_code=$4 and source_provider='local' order by updated_at desc,id limit 1 for update`,
   [input.companyId,input.locationId,current.catalog_part_id,current.uom_code]);
@@ -150,6 +172,11 @@ async function audit(client,input,action,caseId,details) {
   await client.query(`insert into inventory_reuse_audit_events(company_id,location_id,actor_id,action,case_id,details)
     values($1,$2,$3,$4,$5,$6::jsonb)`,[input.companyId,input.locationId,input.actorId,action,caseId,JSON.stringify(details)]);
 }
+async function takeoffEvent(client,input,current,eventType,caseId,details={}) {
+  if (!current?.takeoff_item_id) return;
+  await client.query(`insert into inventory_reuse_takeoff_events(company_id,takeoff_item_id,event_type,actor_id,case_id,workorder_id,asset_id,details)
+    values($1,$2,$3,$4,$5,$6,$7,$8::jsonb)`,[input.companyId,current.takeoff_item_id,eventType,input.actorId,caseId,current.removal_workorder_id || current.original_workorder_id,current.asset_id,JSON.stringify(details)]);
+}
 
 export async function mutateInventoryReuse(input) {
   return transaction(input, async (client) => {
@@ -176,15 +203,28 @@ export async function mutateInventoryReuse(input) {
         if (existing.rows[0]) workorderId=existing.rows[0].id;
         else { const made=await client.query(`insert into operational_workorders(company_id,serial,asset_id,location_id,created_by_user_id,concern,office_notes,form_data,work_performed) values($1,$2,$3,$4,$5,'Legacy part removal tracking',$6,'{}'::jsonb,'') returning id`,[input.companyId,`RM-${Date.now()}-${input.assetId.slice(0,8)}`,input.assetId,input.locationId,input.actorId,input.reason]); workorderId=made.rows[0].id; }
       }
-      const part=await client.query(`select id,part_number,description,uom_code from parts_catalog where company_id=$1 and id=$2 for share`,[input.companyId,input.catalogPartId]); if(!part.rows[0]) fail("INVENTORY_REUSE_NOT_FOUND","Catalog part not found.",404);
+      const part=await client.query(`select id,part_number,description,uom_code,tracking_mode from parts_catalog where company_id=$1 and id=$2 for share`,[input.companyId,input.catalogPartId]); if(!part.rows[0]) fail("INVENTORY_REUSE_NOT_FOUND","Catalog part not found.",404);
+      if (part.rows[0].tracking_mode === "no_stock") fail("INVENTORY_REUSE_TRACKING_REQUIRED","Non-stock catalog entries cannot enter physical custody.");
+      if (part.rows[0].tracking_mode === "quantity" && input.quantity !== undefined && input.quantity !== 1) fail("INVENTORY_REUSE_QUANTITY_INVALID","An individual quantity-tracked take-off must represent exactly one part.");
+      if (part.rows[0].tracking_mode === "measured_bulk" && input.quantity === undefined) fail("INVENTORY_REUSE_QUANTITY_REQUIRED","Enter the measured quantity removed in the catalog unit of measure.");
+      const takeoffQuantity = part.rows[0].tracking_mode === "measured_bulk" ? input.quantity : 1;
       const ids=await client.query(`select gen_random_uuid() receipt_id,gen_random_uuid() line_id,gen_random_uuid() unit_id,gen_random_uuid() usage_id`); const id=ids.rows[0];
-      const marker=`legacy-tracking-${id.unit_id}`;
-      await client.query(`insert into inventory_receipts(id,company_id,location_id,created_by,idempotency_key,provider,provider_marker,provider_picking_name,status,confirmed_at) values($1,$2,$3,$4,$5,'legacy_tracking',$5,'Tracking began at removal; earlier physical history unavailable','confirmed',now())`,[id.receipt_id,input.companyId,input.locationId,input.actorId,marker]);
-      await client.query(`insert into inventory_receipt_lines(id,company_id,receipt_id,line_index,catalog_part_id,product_external_id,part_number,description,quantity,uom_code,tracking_mode) values($1,$2,$3,0,$4,$5,$6,$7,1,$8,'serial')`,[id.line_id,input.companyId,id.receipt_id,input.catalogPartId,`legacy_tracking:${input.catalogPartId}`,part.rows[0].part_number,part.rows[0].description,part.rows[0].uom_code]);
-      await client.query(`insert into inventory_serialized_units(id,company_id,location_id,receipt_id,receipt_line_id,unit_ordinal,serial_number,status,condition_code,custody_holder_type,custody_location_id,custody_legacy_available) values($1,$2,$3,$4,$5,1,$6,'removed','unknown','handoff',$3,false)`,[id.unit_id,input.companyId,input.locationId,id.receipt_id,id.line_id,input.serialNumber || `LEGACY-${id.unit_id.slice(0,8).toUpperCase()}`]);
-      await client.query(`insert into workorder_serialized_part_usages(id,company_id,workorder_id,asset_id,location_id,unit_id,catalog_part_id,uom_code,repair_order,status,issued_by_user_id,issue_idempotency_key,issue_request_hash,finalized_by_user_id,finalized_at,finalize_idempotency_key,finalize_request_hash) values($1,$2,$3,$4,$5,$6,$7,$8,'','removed',$9,$10,$11,$9,now(),$10,$11)`,[id.usage_id,input.companyId,workorderId,input.assetId,input.locationId,id.unit_id,input.catalogPartId,part.rows[0].uom_code,input.actorId,`legacy:${id.usage_id}`,input.requestHash]);
-      const created=await client.query(`insert into inventory_reuse_cases(company_id,location_id,unit_id,usage_id,asset_id,original_workorder_id,removal_workorder_id,installation_status,status,removed_by_user_id,reason,ownership,ownership_evidence,intended_route) values($1,$2,$3,$4,$5,$6,$6,'installed_pending_approval','awaiting_handoff',$7,$8,$9,$10,$11) returning id`,[input.companyId,input.locationId,id.unit_id,id.usage_id,input.assetId,workorderId,input.actorId,input.reason,input.ownership,input.ownershipEvidence,input.intendedRoute]); caseId=created.rows[0].id;
-      await client.query(`insert into inventory_unit_events(company_id,unit_id,event_type,actor_id,usage_id,workorder_id,asset_id,details) values($1,$2,'removed',$3,$4,$5,$6,$7::jsonb)`,[input.companyId,id.unit_id,input.actorId,id.usage_id,workorderId,input.assetId,JSON.stringify({caseId,origin:'legacy_tracking_started_at_removal',earlierPhysicalHistoryUnavailable:true,note:input.note})]);
+      if (part.rows[0].tracking_mode === "serialized") {
+        const marker=`legacy-tracking-${id.unit_id}`;
+        await client.query(`insert into inventory_receipts(id,company_id,location_id,created_by,idempotency_key,provider,provider_marker,provider_picking_name,status,confirmed_at) values($1,$2,$3,$4,$5,'legacy_tracking',$5,'Tracking began at removal; earlier physical history unavailable','confirmed',now())`,[id.receipt_id,input.companyId,input.locationId,input.actorId,marker]);
+        await client.query(`insert into inventory_receipt_lines(id,company_id,receipt_id,line_index,catalog_part_id,product_external_id,part_number,description,quantity,uom_code,tracking_mode) values($1,$2,$3,0,$4,$5,$6,$7,1,$8,'serial')`,[id.line_id,input.companyId,id.receipt_id,input.catalogPartId,`legacy_tracking:${input.catalogPartId}`,part.rows[0].part_number,part.rows[0].description,part.rows[0].uom_code]);
+        await client.query(`insert into inventory_serialized_units(id,company_id,location_id,receipt_id,receipt_line_id,unit_ordinal,serial_number,status,condition_code,custody_holder_type,custody_location_id,custody_legacy_available) values($1,$2,$3,$4,$5,1,$6,'removed','unknown','handoff',$3,false)`,[id.unit_id,input.companyId,input.locationId,id.receipt_id,id.line_id,input.serialNumber || `LEGACY-${id.unit_id.slice(0,8).toUpperCase()}`]);
+        await client.query(`insert into workorder_serialized_part_usages(id,company_id,workorder_id,asset_id,location_id,unit_id,catalog_part_id,uom_code,repair_order,status,issued_by_user_id,issue_idempotency_key,issue_request_hash,finalized_by_user_id,finalized_at,finalize_idempotency_key,finalize_request_hash) values($1,$2,$3,$4,$5,$6,$7,$8,'','removed',$9,$10,$11,$9,now(),$10,$11)`,[id.usage_id,input.companyId,workorderId,input.assetId,input.locationId,id.unit_id,input.catalogPartId,part.rows[0].uom_code,input.actorId,`legacy:${id.usage_id}`,input.requestHash]);
+        const created=await client.query(`insert into inventory_reuse_cases(company_id,location_id,unit_id,usage_id,asset_id,original_workorder_id,removal_workorder_id,installation_status,status,removed_by_user_id,reason,ownership,ownership_evidence,intended_route) values($1,$2,$3,$4,$5,$6,$6,'installed_pending_approval','awaiting_handoff',$7,$8,$9,$10,$11) returning id`,[input.companyId,input.locationId,id.unit_id,id.usage_id,input.assetId,workorderId,input.actorId,input.reason,input.ownership,input.ownershipEvidence,input.intendedRoute]); caseId=created.rows[0].id;
+        await client.query(`insert into inventory_unit_events(company_id,unit_id,event_type,actor_id,usage_id,workorder_id,asset_id,details) values($1,$2,'removed',$3,$4,$5,$6,$7::jsonb)`,[input.companyId,id.unit_id,input.actorId,id.usage_id,workorderId,input.assetId,JSON.stringify({caseId,origin:'legacy_tracking_started_at_removal',earlierPhysicalHistoryUnavailable:true,note:input.note})]);
+      } else {
+        const identity=await client.query(`insert into inventory_reuse_takeoff_items(company_id,location_id,catalog_part_id,uom_code,tracking_mode,quantity,serial_number,custody_location_id)
+          values($1,$2,$3,$4,$5,$6,$7,$2) returning id`,[input.companyId,input.locationId,input.catalogPartId,part.rows[0].uom_code,part.rows[0].tracking_mode,takeoffQuantity,input.serialNumber || `TAKEOFF-${id.unit_id.slice(0,8).toUpperCase()}`]);
+        const created=await client.query(`insert into inventory_reuse_cases(company_id,location_id,takeoff_item_id,asset_id,original_workorder_id,removal_workorder_id,status,removed_by_user_id,reason,ownership,ownership_evidence,intended_route)
+          values($1,$2,$3,$4,$5,$5,'awaiting_handoff',$6,$7,$8,$9,$10) returning id`,[input.companyId,input.locationId,identity.rows[0].id,input.assetId,workorderId,input.actorId,input.reason,input.ownership,input.ownershipEvidence,input.intendedRoute]);
+        caseId=created.rows[0].id;
+        await takeoffEvent(client,input,{takeoff_item_id:identity.rows[0].id,removal_workorder_id:workorderId,asset_id:input.assetId},"removed",caseId,{origin:"physical_takeoff",earlierPhysicalHistoryUnavailable:true,note:input.note});
+      }
     } else if (input.action === "remove") {
       const result = await client.query(`select s.*,u.status as unit_status,u.custody_version,u.receipt_id,r.provider
         from workorder_serialized_part_usages s
@@ -242,37 +282,46 @@ export async function mutateInventoryReuse(input) {
       await client.query(`insert into inventory_reuse_operations(company_id,location_id,actor_id,idempotency_key,action,request_hash,case_id,result) values($1,$2,$3,$4,$5,$6,null,$7::jsonb)`,[input.companyId,input.locationId,input.actorId,input.idempotencyKey,input.action,input.requestHash,JSON.stringify(result)]);
       return {case:null,replayed:false,operationId:input.idempotencyKey,ledgerEffect:0,unitProjection:result};
     } else {
-      const result = await client.query(`select c.*,u.serial_number,u.status as unit_status,u.custody_holder_type,u.custody_location_id,s.status as usage_status,s.catalog_part_id,s.uom_code,p.tracking_mode
+      const result = await client.query(`select c.*,coalesce(u.id,t.id) identity_id,coalesce(u.serial_number,t.serial_number) serial_number,
+        coalesce(u.status,t.status) as unit_status,coalesce(u.custody_holder_type,t.custody_holder_type) custody_holder_type,
+        coalesce(u.custody_location_id,t.custody_location_id) custody_location_id,
+        coalesce(s.status,'removed') as usage_status,coalesce(s.catalog_part_id,t.catalog_part_id) catalog_part_id,
+        coalesce(s.uom_code,t.uom_code) uom_code,p.tracking_mode,coalesce(t.quantity,1) takeoff_quantity,
+        case when t.id is not null then 'aggregate_takeoff' when p.tracking_mode<>'serialized' and r.provider='legacy_tracking' then 'legacy_aggregate_shell' else 'exact_unit' end identity_kind
         from inventory_reuse_cases c
-        join workorder_serialized_part_usages s on s.company_id=c.company_id and s.id=c.usage_id
-        join inventory_serialized_units u on u.company_id=c.company_id and u.id=c.unit_id and u.location_id=c.location_id
-        join parts_catalog p on p.company_id=s.company_id and p.id=s.catalog_part_id
-        where c.company_id=$1 and c.location_id=$2 and c.id=$3 for update of c,s,u`,[input.companyId,input.locationId,caseId]);
+        left join workorder_serialized_part_usages s on s.company_id=c.company_id and s.id=c.usage_id
+        left join inventory_serialized_units u on u.company_id=c.company_id and u.id=c.unit_id and u.location_id=c.location_id
+        left join inventory_receipts r on r.company_id=u.company_id and r.id=u.receipt_id
+        left join inventory_reuse_takeoff_items t on t.company_id=c.company_id and t.id=c.takeoff_item_id and t.location_id=c.location_id
+        join parts_catalog p on p.company_id=c.company_id and p.id=coalesce(s.catalog_part_id,t.catalog_part_id)
+        where c.company_id=$1 and c.location_id=$2 and c.id=$3 for update of c`,[input.companyId,input.locationId,caseId]);
       const current = result.rows[0];
       if (!current) fail("INVENTORY_REUSE_NOT_FOUND", "Removed-part case not found.",404);
-      if (current.tracking_mode !== "serialized") fail("INVENTORY_REUSE_TRACKING_REQUIRED", "Only exact serialized units can use removed-part custody.");
-      if (current.unit_status !== "removed" || current.usage_status !== "removed") changed();
+      if ((current.identity_kind === "aggregate_takeoff" ? !["removed","received"].includes(current.unit_status) : current.unit_status !== "removed") || current.usage_status !== "removed") changed();
       if (input.expectedVersion && current.case_version !== input.expectedVersion) changed();
       if (input.action === "return") {
         if (current.status !== "awaiting_handoff") changed();
-        if (input.exactUnitId !== current.unit_id) fail("INVENTORY_REUSE_EXACT_UNIT_MISMATCH", "The scanned unit does not match this returned-part case.");
+        if (input.exactUnitId !== current.identity_id) fail("INVENTORY_REUSE_EXACT_UNIT_MISMATCH", "The scanned identity does not match this returned-part case.");
         const receiptEvidence = input.evidence || input.note;
         if (!String(receiptEvidence || "").trim()) fail("INVENTORY_REUSE_RECEIPT_EVIDENCE_REQUIRED", "Receipt evidence is required before this part can enter review.");
         await client.query(`update inventory_reuse_cases set status='received_pending_review',received_by_user_id=$4,
           receipt_evidence=$5,received_bin_location=$6,received_at=now(),case_version=case_version+1,updated_at=now()
           where company_id=$1 and location_id=$2 and id=$3`,[input.companyId,input.locationId,caseId,input.actorId,receiptEvidence,input.binLocation]);
-        await client.query(`update inventory_serialized_units set condition_code='unknown',custody_holder_type='inventory_location',custody_location_id=$3,
+        if (current.takeoff_item_id) await client.query(`update inventory_reuse_takeoff_items set status='received',custody_holder_type='inventory_location',custody_location_id=$3,custody_bin_location=$4,custody_external_reference=null,custody_version=custody_version+1,updated_at=now() where company_id=$1 and id=$2`,[input.companyId,current.takeoff_item_id,input.locationId,input.binLocation]);
+        else await client.query(`update inventory_serialized_units set condition_code='unknown',custody_holder_type='inventory_location',custody_location_id=$3,
           custody_asset_id=null,custody_bin_location=$4,custody_external_reference=null,custody_version=custody_version+1,updated_at=now()
           where company_id=$1 and id=$2`,[input.companyId,current.unit_id,input.locationId,input.binLocation]);
-        await client.query(`insert into inventory_unit_events(company_id,unit_id,event_type,actor_id,usage_id,workorder_id,asset_id,details)
+        if (current.takeoff_item_id) await takeoffEvent(client,input,current,"reuse_received",caseId,{evidence:receiptEvidence,source:"reuse_return_compatibility"});
+        else await client.query(`insert into inventory_unit_events(company_id,unit_id,event_type,actor_id,usage_id,workorder_id,asset_id,details)
           values($1,$2,'reuse_received',$3,$4,$5,$6,$7::jsonb)`,[input.companyId,current.unit_id,input.actorId,current.usage_id,current.removal_workorder_id || current.original_workorder_id,current.asset_id,JSON.stringify({caseId,evidence:receiptEvidence,source:"reuse_return_compatibility"})]);
       } else if (input.action === "receive") {
         if (current.status !== "awaiting_handoff") changed();
-        if (input.exactUnitId !== current.unit_id) fail("INVENTORY_REUSE_EXACT_UNIT_MISMATCH", "The scanned unit does not match this removed-part case.");
+        if (input.exactUnitId !== current.identity_id) fail("INVENTORY_REUSE_EXACT_UNIT_MISMATCH", "The scanned identity does not match this removed-part case.");
         if (input.actualLocationId && input.actualLocationId !== input.locationId) fail("INVENTORY_REUSE_CROSS_LOCATION_FORBIDDEN", "A returned part cannot be received into a different owning inventory location.");
         await client.query(`update inventory_reuse_cases set status='received_pending_review',received_by_user_id=$4,
           receipt_evidence=$5,received_bin_location=$6,received_at=now(),case_version=case_version+1,updated_at=now() where company_id=$1 and location_id=$2 and id=$3`,[input.companyId,input.locationId,caseId,input.actorId,input.evidence,input.binLocation || ""]);
-        await client.query(`update inventory_serialized_units set custody_holder_type=$3,custody_location_id=coalesce($4,custody_location_id),custody_bin_location=$5,custody_version=custody_version+1,updated_at=now() where company_id=$1 and id=$2`,[input.companyId,current.unit_id,input.actualHolderType || "inventory_location",input.actualLocationId || input.locationId,input.binLocation || ""]);
+        if (current.takeoff_item_id) await client.query(`update inventory_reuse_takeoff_items set status='received',custody_holder_type=$3,custody_location_id=coalesce($4,custody_location_id),custody_bin_location=$5,custody_version=custody_version+1,updated_at=now() where company_id=$1 and id=$2`,[input.companyId,current.takeoff_item_id,input.actualHolderType || "inventory_location",input.actualLocationId || input.locationId,input.binLocation || ""]);
+        else await client.query(`update inventory_serialized_units set custody_holder_type=$3,custody_location_id=coalesce($4,custody_location_id),custody_bin_location=$5,custody_version=custody_version+1,updated_at=now() where company_id=$1 and id=$2`,[input.companyId,current.unit_id,input.actualHolderType || "inventory_location",input.actualLocationId || input.locationId,input.binLocation || ""]);
       } else if (input.action === "release") {
         if (!["received_pending_review","hold","repair_complete_pending_review"].includes(current.status) || !current.received_by_user_id) changed();
         if (current.custody_holder_type !== "inventory_location" || current.custody_location_id !== input.locationId) fail("INVENTORY_REUSE_PHYSICAL_RETURN_REQUIRED","Confirm physical return to this shop before releasing stock.");
@@ -283,6 +332,7 @@ export async function mutateInventoryReuse(input) {
           if (!policy.rows[0]?.reuse_allowed) fail("INVENTORY_REUSE_POLICY_REQUIRED", "Catalog reuse approval is missing or reuse is prohibited. Keep this part on hold.");
           if (current.ownership !== "company" || !current.ownership_evidence.trim()) fail("INVENTORY_REUSE_OWNERSHIP_REQUIRED", "Documented company ownership is required. Keep customer or unknown property on hold.");
           positionOperationId = await returnUnitToStock(client,input,current,caseId,current.status === "repair_complete_pending_review" ? "refurbished" : "serviceable_used",input.targetPositionId);
+          if (current.takeoff_item_id) await client.query(`update inventory_reuse_takeoff_items set status='released',custody_holder_type='inventory_location',custody_bin_location='',custody_version=custody_version+1,updated_at=now() where company_id=$1 and id=$2`,[input.companyId,current.takeoff_item_id]);
         }
         await client.query(`update inventory_reuse_cases set status=$4,inspection_evidence=$5,review_reason=$6,
           released_by_user_id=$7,inspected_at=now(),release_position_id=$8,case_version=case_version+1,
@@ -298,41 +348,48 @@ export async function mutateInventoryReuse(input) {
         const next = route === "repair" ? "repair" : route === "core_return" ? "core_pending_return" : route === "scrap" ? "scrap_pending_approval" : route === "not_sure" ? "quarantine" : "received_pending_review";
         const condition = route === "repair" ? "needs_repair" : ["core_return","scrap"].includes(route) ? "unserviceable" : "unknown";
         await client.query(`update inventory_reuse_cases set status=$4,final_route=$5,review_reason=$6,case_version=case_version+1,updated_at=now() where company_id=$1 and location_id=$2 and id=$3`,[input.companyId,input.locationId,caseId,next,route,input.evidence]);
-        await client.query(`update inventory_serialized_units set condition_code=$3,custody_version=custody_version+1,updated_at=now() where company_id=$1 and id=$2`,[input.companyId,current.unit_id,condition]);
+        if (current.takeoff_item_id) await client.query(`update inventory_reuse_takeoff_items set custody_version=custody_version+1,updated_at=now() where company_id=$1 and id=$2`,[input.companyId,current.takeoff_item_id]);
+        else await client.query(`update inventory_serialized_units set condition_code=$3,custody_version=custody_version+1,updated_at=now() where company_id=$1 and id=$2`,[input.companyId,current.unit_id,condition]);
       } else if (input.action === "repair_start") {
         if (current.status !== "repair") changed();
         const policy=await client.query(`select repair_allowed from inventory_reuse_catalog_policies where company_id=$1 and location_id=$2 and catalog_part_id=$3 for share`,[input.companyId,input.locationId,current.catalog_part_id]); if (!policy.rows[0]?.repair_allowed) fail("INVENTORY_REUSE_POLICY_REQUIRED","Catalog repair approval is missing.");
         const started=await client.query(`insert into inventory_reuse_repairs(company_id,case_id,handler_type,handler_reference,evidence) values($1,$2,$3,$4,$5) on conflict do nothing returning id`,[input.companyId,caseId,input.handlerType,input.handlerReference,input.evidence]); if (!started.rows[0]) changed();
-        await client.query(`update inventory_serialized_units set custody_holder_type=$3,custody_bin_location='',custody_external_reference=$4,custody_version=custody_version+1,updated_at=now() where company_id=$1 and id=$2`,[input.companyId,current.unit_id,input.handlerType === "external" ? "external_repair" : "internal_repair",input.handlerReference]);
+        if (current.takeoff_item_id) await client.query(`update inventory_reuse_takeoff_items set custody_holder_type=$3,custody_bin_location='',custody_external_reference=$4,custody_version=custody_version+1,updated_at=now() where company_id=$1 and id=$2`,[input.companyId,current.takeoff_item_id,input.handlerType === "external" ? "external_repair" : "internal_repair",input.handlerReference]);
+        else await client.query(`update inventory_serialized_units set custody_holder_type=$3,custody_bin_location='',custody_external_reference=$4,custody_version=custody_version+1,updated_at=now() where company_id=$1 and id=$2`,[input.companyId,current.unit_id,input.handlerType === "external" ? "external_repair" : "internal_repair",input.handlerReference]);
         await client.query(`update inventory_reuse_cases set case_version=case_version+1,updated_at=now() where company_id=$1 and location_id=$2 and id=$3`,[input.companyId,input.locationId,caseId]);
       } else if (input.action === "repair_complete") {
         if (current.status !== "repair") changed();
         const policy = await client.query(`select repair_allowed from inventory_reuse_catalog_policies where company_id=$1 and location_id=$2 and catalog_part_id=$3 for share`, [input.companyId,input.locationId,current.catalog_part_id]);
         if (!policy.rows[0]?.repair_allowed) fail("INVENTORY_REUSE_POLICY_REQUIRED", "Catalog repair approval is missing.");
-        if (input.exactUnitId !== current.unit_id) fail("INVENTORY_REUSE_EXACT_UNIT_MISMATCH","The returned unit does not match this repair case.");
+        if (input.exactUnitId !== current.identity_id) fail("INVENTORY_REUSE_EXACT_UNIT_MISMATCH","The returned identity does not match this repair case.");
         const repair=await client.query(`update inventory_reuse_repairs set completed_at=now(),evidence=$3,version=version+1 where company_id=$1 and case_id=$2 and completed_at is null returning id`,[input.companyId,caseId,input.evidence]);
         if (!repair.rows[0]) changed();
         await client.query(`update inventory_reuse_cases set status='repair_complete_pending_review',receipt_evidence=$4,received_bin_location=$5,review_reason=$6,received_at=now(),case_version=case_version+1,updated_at=now() where company_id=$1 and location_id=$2 and id=$3`,[input.companyId,input.locationId,caseId,input.receiptEvidence,input.binLocation,input.evidence]);
-        await client.query(`update inventory_serialized_units set custody_holder_type='inventory_location',custody_location_id=$3,custody_asset_id=null,custody_bin_location=$4,custody_external_reference=null,custody_version=custody_version+1,updated_at=now() where company_id=$1 and id=$2`,[input.companyId,current.unit_id,input.locationId,input.binLocation]);
+        if (current.takeoff_item_id) await client.query(`update inventory_reuse_takeoff_items set status='received',custody_holder_type='inventory_location',custody_location_id=$3,custody_bin_location=$4,custody_external_reference=null,custody_version=custody_version+1,updated_at=now() where company_id=$1 and id=$2`,[input.companyId,current.takeoff_item_id,input.locationId,input.binLocation]);
+        else await client.query(`update inventory_serialized_units set custody_holder_type='inventory_location',custody_location_id=$3,custody_asset_id=null,custody_bin_location=$4,custody_external_reference=null,custody_version=custody_version+1,updated_at=now() where company_id=$1 and id=$2`,[input.companyId,current.unit_id,input.locationId,input.binLocation]);
       } else if (input.action === "core_return" || input.action === "scrap") {
         const required = input.action === "core_return" ? "core_pending_return" : "scrap_pending_approval";
         if (current.status !== required) changed();
         const policy=await client.query(`select core_return_allowed,scrap_allowed from inventory_reuse_catalog_policies where company_id=$1 and location_id=$2 and catalog_part_id=$3 for share`,[input.companyId,input.locationId,current.catalog_part_id]); if (input.action === "core_return" && !policy.rows[0]?.core_return_allowed) fail("INVENTORY_REUSE_POLICY_REQUIRED","Catalog core-return approval is missing."); if (input.action === "scrap" && !policy.rows[0]?.scrap_allowed) fail("INVENTORY_REUSE_POLICY_REQUIRED","Catalog scrap approval is missing.");
         const next = input.action === "core_return" ? "core_returned" : "scrapped";
         await client.query(`update inventory_reuse_cases set status=$4,external_reference=$5,review_reason=$6,disposition_occurred_on=$7::date,completed_at=now(),case_version=case_version+1,updated_at=now() where company_id=$1 and location_id=$2 and id=$3`,[input.companyId,input.locationId,caseId,next,input.externalReference,input.evidence,input.dispositionDate]);
-        await client.query(`update inventory_serialized_units set status=$3,custody_holder_type=$4,custody_bin_location='',custody_external_reference=$5,custody_version=custody_version+1,updated_at=now() where company_id=$1 and id=$2`,[input.companyId,current.unit_id,input.action === "scrap" ? "scrapped" : "removed",input.action === "scrap" ? "disposed" : "core_vendor",input.externalReference || ""]);
+        if (current.takeoff_item_id) await client.query(`update inventory_reuse_takeoff_items set status=$3,custody_holder_type=$4,custody_bin_location='',custody_external_reference=$5,custody_version=custody_version+1,updated_at=now() where company_id=$1 and id=$2`,[input.companyId,current.takeoff_item_id,next,input.action === "scrap" ? "disposed" : "core_vendor",input.externalReference || ""]);
+        else await client.query(`update inventory_serialized_units set status=$3,custody_holder_type=$4,custody_bin_location='',custody_external_reference=$5,custody_version=custody_version+1,updated_at=now() where company_id=$1 and id=$2`,[input.companyId,current.unit_id,input.action === "scrap" ? "scrapped" : "removed",input.action === "scrap" ? "disposed" : "core_vendor",input.externalReference || ""]);
       }
     }
     const result = await loadCase(client,input,caseId);
-    if (!['remove','legacy_track','return'].includes(input.action)) await client.query(`insert into inventory_unit_events(company_id,unit_id,event_type,actor_id,usage_id,workorder_id,asset_id,details)
+    const lifecycleEvent=({receive:"reuse_received",release:input.decision === "hold" ? "reuse_hold" : "reuse_released",route:"reuse_routed",repair_start:"reuse_repair_started",repair_complete:"reuse_repair_completed",core_return:"reuse_core_returned",scrap:"reuse_scrapped",quarantine_resolve:"reuse_quarantine_resolved"})[input.action];
+    const lifecycleDetails={caseId,status:result.status,evidence:input.evidence || input.inspectionEvidence,reason:input.reason || null,externalReference:input.externalReference || null,dispositionDate:input.dispositionDate || null,source:"reuse_lifecycle",positionOperationId};
+    if (!['remove','legacy_track','return'].includes(input.action) && result.takeoffItemId) await takeoffEvent(client,input,{takeoff_item_id:result.takeoffItemId,removal_workorder_id:result.removalWorkorderId,original_workorder_id:result.originalWorkorderId,asset_id:result.assetId},lifecycleEvent,caseId,lifecycleDetails);
+    else if (!['remove','legacy_track','return'].includes(input.action)) await client.query(`insert into inventory_unit_events(company_id,unit_id,event_type,actor_id,usage_id,workorder_id,asset_id,details)
       values($1,$2,$3,$4,$5,$6,$7,$8::jsonb)`,[input.companyId,result.unitId,({receive:"reuse_received",release:input.decision === "hold" ? "reuse_hold" : "reuse_released",route:"reuse_routed",repair_start:"reuse_repair_started",repair_complete:"reuse_repair_completed",core_return:"reuse_core_returned",scrap:"reuse_scrapped",quarantine_resolve:"reuse_quarantine_resolved"})[input.action],
-      input.actorId,result.usageId,result.removalWorkorderId || result.originalWorkorderId,result.assetId,JSON.stringify({caseId,status:result.status,evidence:input.evidence || input.inspectionEvidence,reason:input.reason || null,externalReference:input.externalReference || null,dispositionDate:input.dispositionDate || null,source:"reuse_lifecycle",positionOperationId})]);
+      input.actorId,result.usageId,result.removalWorkorderId || result.originalWorkorderId,result.assetId,JSON.stringify(lifecycleDetails)]);
     await audit(client,input,input.action === "release" ? input.decision : input.action,caseId,result);
     await client.query(`insert into inventory_reuse_operations(company_id,location_id,actor_id,idempotency_key,action,request_hash,case_id,result)
       values($1,$2,$3,$4,$5,$6,$7,$8::jsonb)`,[input.companyId,input.locationId,input.actorId,input.idempotencyKey,input.action,input.requestHash,caseId,JSON.stringify(result)]);
     const ledgerEffect =
       (input.action === "release" && input.decision === "release")
-        ? 1
+        ? Number(result.takeoffQuantity || 1)
         : input.action === "remove" && result.installationStatus === "installed_pending_approval"
           ? -1
           : 0;
@@ -387,12 +444,28 @@ export async function readInventoryReuse(input) {
         const token = inventoryTokenFromCode(input.code);
         unitId = readInventoryQrToken(token);
         if (!unitId) {
-          const matched = await client.query(`select id from inventory_serialized_units where company_id=$1 and location_id=$2 and serial_number=$3 limit 2`,[input.companyId,input.locationId,String(input.code || "").trim()]);
+          const matched = await client.query(`select id from (
+            select id from inventory_serialized_units where company_id=$1 and location_id=$2 and serial_number=$3
+            union all select id from inventory_reuse_takeoff_items where company_id=$1 and location_id=$2 and serial_number=$3
+          ) identity limit 2`,[input.companyId,input.locationId,String(input.code || "").trim()]);
           if (matched.rows.length !== 1) fail("INVENTORY_REUSE_NOT_FOUND", "The scanned inventory label is invalid or unavailable.", 404);
           unitId = matched.rows[0].id;
         }
       }
       if (input.view === "unit" || input.view === "scan") {
+        const takeoff = await client.query(`select t.id,t.serial_number,t.status,null::text condition_code,t.custody_holder_type,t.custody_location_id,null::uuid custody_asset_id,t.custody_bin_location,t.custody_external_reference,t.custody_version,false custody_legacy_available,
+          t.catalog_part_id,p.part_number,p.description,c.id case_id,c.status case_status,c.case_version,c.intended_route,c.final_route,c.reason removal_reason,c.ownership,
+          (select repair.started_at from inventory_reuse_repairs repair where repair.company_id=t.company_id and repair.case_id=c.id order by repair.started_at desc limit 1) repair_started_at,
+          (select repair.completed_at from inventory_reuse_repairs repair where repair.company_id=t.company_id and repair.case_id=c.id order by repair.started_at desc limit 1) repair_completed_at,
+          coalesce((select jsonb_agg(jsonb_build_object('eventType',e.event_type,'at',e.created_at,'details',e.details) order by e.created_at,e.id) from inventory_reuse_takeoff_events e where e.company_id=t.company_id and e.takeoff_item_id=t.id),'[]'::jsonb) timeline
+          from inventory_reuse_takeoff_items t join parts_catalog p on p.company_id=t.company_id and p.id=t.catalog_part_id
+          left join lateral (select * from inventory_reuse_cases c where c.company_id=t.company_id and c.takeoff_item_id=t.id order by c.updated_at desc,c.id desc limit 1) c on true
+          where t.company_id=$1 and t.location_id=$2 and t.id=$3`,[input.companyId,input.locationId,unitId]);
+        if (takeoff.rows[0]) {
+          const identity=publicReuseCase(takeoff.rows[0]);
+          const reuseCase=identity.caseId ? await loadCase(client,input,identity.caseId) : null;
+          return {unit:identity,case:reuseCase ? {...reuseCase,repairStarted:Boolean(identity.repairStartedAt && !identity.repairCompletedAt),repair:{startedAt:identity.repairStartedAt || null,completedAt:identity.repairCompletedAt || null}} : null,timeline:identity.timeline,capabilities:access.capabilities};
+        }
         const detail = await client.query(`select u.id,u.serial_number,u.status,u.condition_code,u.custody_holder_type,u.custody_location_id,u.custody_asset_id,u.custody_bin_location,u.custody_external_reference,u.custody_version,u.custody_legacy_available,
           l.catalog_part_id,l.part_number,l.description,c.id as case_id,c.status as case_status,c.case_version,c.intended_route,c.final_route,c.reason as removal_reason,c.ownership,(select repair.started_at from inventory_reuse_repairs repair where repair.company_id=u.company_id and repair.case_id=c.id order by repair.started_at desc limit 1) as repair_started_at,(select repair.completed_at from inventory_reuse_repairs repair where repair.company_id=u.company_id and repair.case_id=c.id order by repair.started_at desc limit 1) as repair_completed_at,
           coalesce((select jsonb_agg(jsonb_build_object('eventType',e.event_type,'at',e.created_at,'details',e.details) order by e.created_at,e.id) from inventory_unit_events e where e.company_id=u.company_id and e.unit_id=u.id),'[]'::jsonb) timeline
@@ -468,17 +541,18 @@ export async function readInventoryReuse(input) {
       let total=null;
       if (input.page !== undefined) {
         const count=await client.query(`select count(*)::int as total from inventory_reuse_cases c
-          join inventory_serialized_units u on u.company_id=c.company_id and u.id=c.unit_id
-          join inventory_receipt_lines l on l.company_id=u.company_id and l.id=u.receipt_line_id
-          join operational_workorders w on w.company_id=c.company_id and w.id=c.original_workorder_id
+          left join inventory_serialized_units u on u.company_id=c.company_id and u.id=c.unit_id
+          left join inventory_receipt_lines l on l.company_id=u.company_id and l.id=u.receipt_line_id
+          left join inventory_reuse_takeoff_items t on t.company_id=c.company_id and t.id=c.takeoff_item_id
+          join parts_catalog p on p.company_id=c.company_id and p.id=coalesce(l.catalog_part_id,t.catalog_part_id)
           where c.company_id=$1 and c.location_id=$2 and ($3::text[] is null or c.status=any($3))
           and ($4::text is null or c.intended_route=$4 or c.final_route=$4)
-          and ($5::text='' or u.serial_number ilike '%'||$5||'%' or l.part_number ilike '%'||$5||'%' or l.description ilike '%'||$5||'%')`,queueValues);
+          and ($5::text='' or coalesce(u.serial_number,t.serial_number) ilike '%'||$5||'%' or p.part_number ilike '%'||$5||'%' or p.description ilike '%'||$5||'%')`,queueValues);
         total=count.rows[0]?.total || 0;
       }
       const cases = await client.query(`${CASE_SELECT} where c.company_id=$1 and c.location_id=$2
         and ($3::text[] is null or c.status=any($3)) and ($4::text is null or c.intended_route=$4 or c.final_route=$4)
-        and ($5::text='' or u.serial_number ilike '%'||$5||'%' or l.part_number ilike '%'||$5||'%' or l.description ilike '%'||$5||'%')
+        and ($5::text='' or coalesce(u.serial_number,t.serial_number) ilike '%'||$5||'%' or p.part_number ilike '%'||$5||'%' or p.description ilike '%'||$5||'%')
         ${input.page === undefined ? "and ($6::uuid is null or c.id>$6) order by c.id limit $7" : "order by c.id limit $6 offset $7"}`,
         input.page === undefined ? [...queueValues,input.cursor || null,(input.limit || 50)+1] : [...queueValues,input.limit || 50,(input.page-1)*(input.limit || 50)]);
       const rows=cases.rows.slice(0,input.limit || 50).map(publicReuseCase);

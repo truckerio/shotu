@@ -4,6 +4,7 @@ import {
   acceptInvitationSchema,
   createInvitationSchema,
   createLocationSchema,
+  updateLocationSchema,
   resetManagedUserPasswordSchema,
   updateManagedUserStatusSchema,
   updateManagedUserLocationsSchema,
@@ -18,6 +19,17 @@ test("location input keeps the admin model compact", () => {
     type: "yard",
     address: "",
   });
+});
+
+test("location input accepts database company UUIDs including the legacy default company", () => {
+  for (const companyId of ["00000000-0000-0000-0000-000000000001", "33333333-3333-4333-8333-333333333333"]) {
+    assert.equal(createLocationSchema.parse({ companyId, name: "QA Shop" }).companyId, companyId);
+    assert.equal(updateLocationSchema.parse({ companyId, address: "QA address" }).companyId, companyId);
+  }
+  for (const companyId of ["", "not-a-company", "00000000-0000-0000-0000-00000000000g", "00000000000000000000000000000001"]) {
+    assert.equal(createLocationSchema.safeParse({ companyId, name: "QA Shop" }).success, false);
+    assert.equal(updateLocationSchema.safeParse({ companyId }).success, false);
+  }
 });
 
 test("location invites allow operating and company-wide admin roles", () => {

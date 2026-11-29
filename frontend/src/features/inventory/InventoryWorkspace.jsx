@@ -149,8 +149,7 @@ export function InventoryWorkspace({ actorId = "", canApplyInventoryCount = fals
   const [taskLocationId,setTaskLocationId]=useState(() => initialParams.get("taskLocation") || "");
   const [taskWorkflow,setTaskWorkflow]=useState(() => {
     const owner = initialParams.get("taskOwner");
-    if (owner === "count" && !initialParams.get("taskId")) return { kind: "stock", task: null };
-    if (["damage", "transfer", "count"].includes(owner) && initialParams.get("taskId")) return { kind: "stock", task: { sourceId: initialParams.get("taskId") } };
+    if (["damage", "transfer", "count"].includes(owner)) return { kind: "stock", task: initialParams.get("taskId") ? { sourceId: initialParams.get("taskId") } : null };
     if (owner === "custody" && initialParams.get("reuseCaseId")) return { kind: "custody", task: { sourceId: initialParams.get("reuseCaseId") } };
     return null;
   });
@@ -320,6 +319,7 @@ export function InventoryWorkspace({ actorId = "", canApplyInventoryCount = fals
     setTaskSection('transfer');
     setTaskWorkflow({ kind: 'stock' });
     selectInventorySection('tasks');
+    openExactTaskUrl({ inventorySection: 'tasks', taskOwner: 'transfer', taskLocation: sourceLocationId });
     closeSelectedPart();
   }
 
@@ -329,6 +329,7 @@ export function InventoryWorkspace({ actorId = "", canApplyInventoryCount = fals
     setTaskSection("damage");
     setTaskWorkflow({ kind: "stock" });
     selectInventorySection("tasks");
+    openExactTaskUrl({ inventorySection: "tasks", taskOwner: "damage", taskLocation: sourceLocationId });
     closeSelectedPart();
   }
 
@@ -544,6 +545,21 @@ export function InventoryWorkspace({ actorId = "", canApplyInventoryCount = fals
     openExactTaskUrl({ inventorySection: "tasks" });
   }
 
+  function changeTaskLocation(nextLocationId) {
+    if (!locations.some((location) => location.id === nextLocationId)) return;
+    setTaskLocationId(nextLocationId);
+    setTaskPart(null);
+    setTaskWorkflow({ kind: "stock" });
+    openExactTaskUrl({ inventorySection: "tasks", taskOwner: taskSection, taskLocation: nextLocationId });
+  }
+
+  function changeCustodyCase(nextCase) {
+    const caseId = nextCase?.id || "";
+    if (!caseId || caseId === taskWorkflow?.task?.sourceId) return;
+    setTaskWorkflow({ kind: "custody", task: { sourceId: caseId } });
+    openExactTaskUrl({ inventorySection: "tasks", taskOwner: "custody", reuseCaseId: caseId, taskLocation: taskLocationId });
+  }
+
   function openTaskOwner(task) {
     const location = task.location?.id || task.actionTarget?.locationId || "";
     if (task.sourceType === "damage_inspection") { setTaskSection("damage"); setTaskLocationId(location); setTaskWorkflow({ kind: "stock", task }); openExactTaskUrl({ inventorySection: "tasks", taskOwner: "damage", taskId: task.sourceId, taskLocation: location }); return; }
@@ -604,7 +620,7 @@ export function InventoryWorkspace({ actorId = "", canApplyInventoryCount = fals
       <section className="operational-collection-surface inventory-section-surface" aria-label={`${INVENTORY_SECTIONS.find((section) => section.id === inventorySection)?.label || "Stock"} workspace`}>
       {inventorySection==='purchases'?<InventoryPurchases locations={locations} actorId={actorId} view={inventorySection} initialReceiptHandoff={inboundReceiptHandoff} onReceiptHandoffConsumed={consumeInboundReceiptHandoff} initialPurchaseOrderId={reportPurchaseOrderId} initialPurchaseOrderNumber={reportPurchaseOrderNumber} initialPurchaseLocationId={reportPurchaseOrderLocationId} initialLocationId={purchaseLocationId} onLocationChange={changePurchaseLocation} initialInboundSource={inboundSource} initialInboundOpen={initialParams.get("inventorySection")==="inbound"||activeSection==="inbound"} initialInboundLocationId={initialParams.get("taskLocation")||""} onInvoice={(requestedLocationId,invoiceRunId="")=>openInvoiceWorkflow(invoiceRunId,requestedLocationId)} onStock={(requestedLocationId)=>setReceivingPart({receiptLocationId:requestedLocationId})}/>:null}
       {inventorySection==='reports'?<InventoryReports locations={locations}/>:null}
-      {inventorySection==='tasks'?taskWorkflow?<section className="inventory-task-owner"><IconButton icon={ArrowLeft} label="Back to My work" onClick={closeTaskOwner} />{taskWorkflow.kind==='custody'?<InventoryCustodyWorkspace locations={locations} actorId={actorId} initialTab="returns" initialLocationId={taskLocationId} initialCaseId={taskWorkflow.task.sourceId} hidePrimaryTabs/>:<InventoryStockTasks
+      {inventorySection==='tasks'?taskWorkflow?<section className="inventory-task-owner"><IconButton icon={ArrowLeft} label="Back to My work" onClick={closeTaskOwner} />{taskWorkflow.kind==='custody'?<InventoryCustodyWorkspace locations={locations} actorId={actorId} initialTab="returns" initialLocationId={taskLocationId} initialCaseId={taskWorkflow.task.sourceId} onCaseChange={changeCustodyCase} hidePrimaryTabs/>:<InventoryStockTasks
           key={taskSection}
           locations={locations}
           actorId={actorId}
@@ -612,6 +628,7 @@ export function InventoryWorkspace({ actorId = "", canApplyInventoryCount = fals
           initialPart={taskPart}
           initialLocationId={taskLocationId}
           initialTaskId={taskWorkflow.task?.sourceId || ""}
+          onLocationChange={changeTaskLocation}
           onOpenLocations={openStockByLocation}
           onImportCount={openCountWorkflow}
         />}</section>:<InventoryTaskQueue locations={locations} onOpenTask={openTaskOwner}/>:null}

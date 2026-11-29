@@ -23,7 +23,7 @@ export async function receivePurchaseOrder(orderId,input,context,dependencies={}
   const receiptId=randomUUID(), postingLines=[], outcomes=[];
   for(let index=0;index<parsed.lines.length;index+=1){
     const received=parsed.lines[index],line=lineById.get(received.purchaseLineId);
-    if(!line||!line.catalog_part_id||!line.tracking_mode)throw receiptFailure('INVENTORY_TRACKING_REQUIRED','Review the purchase part and its tracking before receiving.');
+    if(!line||!line.tracking_mode)throw receiptFailure('INVENTORY_TRACKING_REQUIRED','Review the purchase part and its tracking before receiving.');
     const unit=getUnitDefinition(line.current_uom_code||line.uom_code); if(!unit||unit.category==='time')throw receiptFailure('INVENTORY_UOM_INVALID','The purchase line stocking unit is unavailable.');
     const quantities=[received.acceptedQuantity,received.heldQuantity,received.rejectedQuantity,received.notReceivedQuantity];
     if(quantities.some(value=>Math.round(value*10**unit.decimalScale)/10**unit.decimalScale!==value))throw receiptFailure('INVENTORY_QUANTITY_INVALID',`Receipt quantity does not match ${line.uom_code} precision.`);
@@ -57,8 +57,11 @@ export async function receivePurchaseOrder(orderId,input,context,dependencies={}
     lines:parsed.lines,
     outcomes:outcomes.map(({receiptLineId:_receiptLineId,...outcome})=>outcome),
   };
+  // Catalog binding can change after the first receipt. Replay identifies the
+  // submitted command, while accepting the prior hash for already-saved receipts.
+  const requestHash=createHash('sha256').update(JSON.stringify({orderId,...parsed})).digest('hex');
   const result=await (dependencies.postReceipt||postLocalInventoryReceipt)({receiptId,runId:null,actorId:context.actor.id,...scope,
-    idempotencyKey:parsed.idempotencyKey,requestHash:createHash('sha256').update(JSON.stringify(requestShape)).digest('hex'),reviewedRunVersion:null,
+    idempotencyKey:parsed.idempotencyKey,requestHash,legacyRequestHash:createHash('sha256').update(JSON.stringify(requestShape)).digest('hex'),reviewedRunVersion:null,
     physicalConfirmation:'physically_received',confirmationHash:createHash('sha256').update(JSON.stringify({...requestShape,actorId:context.actor.id})).digest('hex'),
     labelBatchId:serializedCount?randomUUID():null,lines:postingLines,receiptOutcomes:outcomes,
     direct:{locationId:parsed.locationId,purchaseOrderId:orderId,expectedOrderVersion:parsed.expectedVersion,reference:parsed.reference}});

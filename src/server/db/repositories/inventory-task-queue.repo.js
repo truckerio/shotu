@@ -96,7 +96,7 @@ const projection = `with task_source as (
   )
   union all
   select c.company_id,c.location_id,'removed_part_custody',c.id,
-    coalesce(u.serial_number,'Removed part'),c.created_at,c.case_version::text,
+    coalesce(nullif(u.serial_number,''),nullif(takeoff_part.part_number,''),nullif(takeoff_part.description,''),nullif(takeoff.serial_number,''),'Removed part'),c.created_at,c.case_version::text,
     case c.status when 'awaiting_handoff' then 'Removed part awaiting handoff' when 'received_pending_review' then 'Removed part needs inspection'
       when 'repair_complete_pending_review' then 'Repair needs review' when 'scrap_pending_approval' then 'Scrap needs approval' else 'Removed part custody action' end,
     case c.status when 'awaiting_handoff' then 'Receive removed part' when 'received_pending_review' then 'Inspect and route'
@@ -117,7 +117,10 @@ const projection = `with task_source as (
       when 'scrap_pending_approval' then array['disposition']::text[]
       when 'quarantine' then array['route','quarantine']::text[] else array['route']::text[] end,
     'office','/?view=inventory&adminView=inventory&inventorySection=tasks&taskOwner=custody&reuseCaseId='||c.id::text||'&taskLocation='||c.location_id::text
-  from inventory_reuse_cases c join inventory_serialized_units u on u.company_id=c.company_id and u.id=c.unit_id
+  from inventory_reuse_cases c
+  left join inventory_serialized_units u on u.company_id=c.company_id and u.id=c.unit_id
+  left join inventory_reuse_takeoff_items takeoff on takeoff.company_id=c.company_id and takeoff.id=c.takeoff_item_id
+  left join parts_catalog takeoff_part on takeoff_part.company_id=takeoff.company_id and takeoff_part.id=takeoff.catalog_part_id
   where c.status not in ('released','core_returned','scrapped')
 )
 select source.*,location.name location_name,assignment.assigned_user_id,profile.display_name assigned_user_name,

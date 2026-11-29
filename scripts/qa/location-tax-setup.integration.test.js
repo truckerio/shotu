@@ -11,8 +11,46 @@ import { getCustomerDocumentProfileForScope, ensureInformationalCustomerDocument
 import { listLocationTaxes, saveLocationTax } from "../../src/server/modules/location-tax/location-tax.service.js";
 import { seedMaintenanceFixture } from "./inspection-maintenance-fixture.js";
 import { seedWorkorderDocumentsFixture } from "./workorder-documents-fixture.js";
+import { handleAdminApi } from "../../src/server/routes/admin.routes.js";
+import { DEFAULT_COMPANY_ID } from "../../src/server/db/company.js";
 
 if (process.env.RUN_INSPECTION_MAINTENANCE_INTEGRATION === "1" && process.env.QA_LOCATION_TAX_PROVIDER === "local_fixture") process.env.BETTER_AUTH_URL ||= "http://localhost:4211";
+
+test("location API creates and reloads a legacy-company shop without weakening tenant access", { skip: process.env.RUN_INSPECTION_MAINTENANCE_INTEGRATION !== "1" }, async () => {
+  const url = new URL(process.env.DATABASE_URL);
+  assert.ok(["localhost", "127.0.0.1", "[::1]"].includes(url.hostname));
+  assert.match(url.pathname, /^\/inspection_maintenance_test_[a-f0-9]{32}$/);
+  const pool = getPool();
+  try {
+    const f = await seedMaintenanceFixture(pool);
+    await pool.query("insert into user_company_memberships(user_id,company_id,role) values($1,$2,'admin')", [f.otherOfficeId, DEFAULT_COMPANY_ID]);
+    const context = { actor: { id: f.otherOfficeId, role: "admin" }, companyIds: new Set([DEFAULT_COMPANY_ID]), companyRoles: new Map([[DEFAULT_COMPANY_ID, "admin"]]), locationIds: new Set() };
+    const input = { companyId: DEFAULT_COMPANY_ID, name: `QA Legacy Shop ${randomUUID()}`, address: "QA test address", type: "shop", idempotencyKey: randomUUID() };
+    const call = async (method, path, body, requestContext = context) => {
+      let response;
+      assert.equal(await handleAdminApi({ method }, {}, new URL(path, "http://localhost"), {
+        requestContext, readBody: async () => body,
+        sendJson: (_, status, data) => { response = { status, data }; },
+      }), true);
+      return response;
+    };
+    const created = await call("POST", "/api/admin/locations", input);
+    assert.equal(created.status, 201);
+    assert.equal(created.data.location.company_id, DEFAULT_COMPANY_ID);
+    const id = created.data.location.id;
+    assert.equal((await call("POST", "/api/admin/locations", input)).data.location.id, id, "idempotent retry");
+    const loaded = await call("GET", `/api/admin/locations/${id}`);
+    assert.equal(loaded.status, 200);
+    assert.equal(loaded.data.location.name, input.name);
+    assert.equal((await pool.query("select count(*)::int as n from location_workorder_templates where location_id=$1", [id])).rows[0].n, 1);
+    await assert.rejects(call("POST", "/api/admin/locations", { ...input, companyId: "invalid" }), { name: "ZodError" });
+    await assert.rejects(call("POST", "/api/admin/locations", { ...input, companyId: f.companyId }), { statusCode: 404 });
+    const office = { ...context, companyRoles: new Map([[DEFAULT_COMPANY_ID, "office"]]) };
+    await assert.rejects(call("POST", "/api/admin/locations", input, office), { statusCode: 404 });
+    await assert.rejects(call("POST", "/api/admin/locations", input, { companyIds: new Set(), companyRoles: new Map() }), { statusCode: 404 });
+    assert.equal((await pool.query("select count(*)::int as n from locations where company_id=$1 and name=$2", [DEFAULT_COMPANY_ID, input.name])).rows[0].n, 1);
+  } finally { await closePool(); }
+});
 
 test("location tax setup preserves legacy profiles and protects new locations", {skip:process.env.RUN_INSPECTION_MAINTENANCE_INTEGRATION!=="1"}, async()=>{
   const url=new URL(process.env.DATABASE_URL);

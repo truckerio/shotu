@@ -189,6 +189,7 @@ export async function postLocalInventoryReceipt({
   isAdmin = false,
   idempotencyKey,
   requestHash,
+  legacyRequestHash = null,
   reviewedRunVersion,
   physicalConfirmation,
   confirmationHash,
@@ -247,7 +248,8 @@ export async function postLocalInventoryReceipt({
     );
     if (existing.rows[0]) {
       const sameRequest = existing.rows[0].idempotency_key === idempotencyKey
-        && existing.rows[0].request_hash === requestHash;
+        && (existing.rows[0].request_hash === requestHash
+          || legacyRequestHash !== null && existing.rows[0].request_hash === legacyRequestHash);
       const receipt = sameRequest
         ? await loadReceipt(client, source.company_id, existing.rows[0].id)
         : null;
@@ -357,14 +359,14 @@ export async function postLocalInventoryReceipt({
       } else {
         await assertPrimaryPartIdentityAvailable(client, source.company_id, line.normalizedPartNumber);
         const existing = await findUnambiguousCatalogPart(client, source.company_id, line.normalizedPartNumber);
-        if (existing && existing.uom_code !== line.uomCode) {
+        if (existing && (existing.uom_code !== line.uomCode || direct && existing.tracking_mode !== line.trackingMode)) {
           await client.query("rollback");
           return { kind: "catalog_changed" };
         }
         const catalog = await client.query(
           `insert into parts_catalog (
-             company_id, normalized_part_number, part_number, description, uom_code, updated_at, id
-           ) values ($1, $2, $3, $4, $5, now(), coalesce($6, gen_random_uuid()))
+             company_id, normalized_part_number, part_number, description, uom_code, updated_at, id, tracking_mode
+           ) values ($1, $2, $3, $4, $5, now(), coalesce($6, gen_random_uuid()), $7)
            on conflict (id) do update
            set part_number = case when btrim(parts_catalog.part_number) = '' then excluded.part_number else parts_catalog.part_number end,
                description = case when btrim(parts_catalog.description) = '' then excluded.description else parts_catalog.description end,
@@ -376,7 +378,7 @@ export async function postLocalInventoryReceipt({
                  ) then 1 else 0 end,
                updated_at = now()
            returning id`,
-          [source.company_id, line.normalizedPartNumber, line.partNumber, line.description, line.uomCode, existing?.id || null],
+          [source.company_id, line.normalizedPartNumber, line.partNumber, line.description, line.uomCode, existing?.id || null, direct ? line.trackingMode : null],
         );
         catalogPartId = catalog.rows[0].id;
       }
@@ -396,7 +398,7 @@ export async function postLocalInventoryReceipt({
           normalizedPartNumber: effectiveLine.normalizedPartNumber,
           uomCode: effectiveLine.uomCode,
         });
-        await client.query(direct?.purchaseLineId ? "rollback" : "commit");
+        await client.query(direct ? "rollback" : "commit");
         return { kind: authorityClaim.kind === "reservation_blocked" ? "authority_conflict" : "authority_unmatched" };
       }
       preparedLines.push({
@@ -469,12 +471,19 @@ export async function postLocalInventoryReceipt({
         for (const outcome of receiptOutcomes) {
           const purchase = purchaseLineById.get(outcome.purchaseLineId);
           const receiptLine = preparedLines.find((line) => line.id === outcome.receiptLineId);
+          const resolvedCatalogId = receiptLine?.catalogPartId || outcome.catalogPartId;
           const outstanding = purchase ? Number(purchase.quantity)-Number(purchase.received_quantity)-Number(purchase.cancelled_quantity) : -1;
-          if (!purchase || purchase.catalog_part_id !== outcome.catalogPartId || purchase.effective_uom_code !== outcome.uomCode
+          if (!purchase || (purchase.catalog_part_id && purchase.catalog_part_id !== resolvedCatalogId) || purchase.effective_uom_code !== outcome.uomCode
+            || (!purchase.catalog_part_id && receiptLine && normalizePartNumber(purchase.part_number) !== receiptLine.normalizedPartNumber)
             || (receiptLine && purchase.effective_tracking_mode !== receiptLine.trackingMode)
             || Number(outcome.usableQuantity) > outstanding) {
             await client.query("rollback"); return { kind: "purchase_conflict" };
           }
+          if (!purchase.catalog_part_id && resolvedCatalogId) {
+            await client.query("update inventory_purchase_lines set catalog_part_id=$3 where company_id=$1 and id=$2", [source.company_id, purchase.id, resolvedCatalogId]);
+            purchase.catalog_part_id = resolvedCatalogId;
+          }
+          outcome.catalogPartId = resolvedCatalogId;
         }
       }
     }

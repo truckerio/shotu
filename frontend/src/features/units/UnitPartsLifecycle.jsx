@@ -74,6 +74,9 @@ export function UnitPartsLifecycle({
   const [legacyOpen, setLegacyOpen] = useState(false);
   const [legacyDraft, setLegacyDraft] = useState({
     catalogPartId: "",
+    catalogPartTrackingMode: "",
+    catalogPartUomCode: "",
+    quantity: "",
     serialNumber: "",
     reason: "",
     intendedRoute: "inspect_for_reuse",
@@ -344,6 +347,7 @@ export function UnitPartsLifecycle({
         ...scope,
         assetId: unit.id,
         catalogPartId: legacyDraft.catalogPartId,
+        ...(legacyDraft.catalogPartTrackingMode === "measured_bulk" ? { quantity: Number(legacyDraft.quantity) } : {}),
         ...(legacyDraft.serialNumber.trim()
           ? { serialNumber: legacyDraft.serialNumber.trim() }
           : {}),
@@ -522,6 +526,9 @@ export function UnitPartsLifecycle({
                 setLegacyDraft((current) => ({
                   ...current,
                   catalogPartId: part.id,
+                  catalogPartTrackingMode: part.trackingMode || "",
+                  catalogPartUomCode: part.uomCode || "",
+                  quantity: "",
                 }));
               }}
               disabled={busy || Boolean(pendingRequest)}
@@ -550,6 +557,10 @@ export function UnitPartsLifecycle({
                 }
               />
             </label>
+            {legacyDraft.catalogPartTrackingMode === "measured_bulk" ? <label>
+              Actual quantity ({legacyDraft.catalogPartUomCode})
+              <input aria-label="Actual quantity" type="number" min="0.001" step="0.001" value={legacyDraft.quantity} onChange={(event) => setLegacyDraft((current) => ({ ...current, quantity: event.target.value }))} />
+            </label> : null}
             <label>
               Reason
               <input
@@ -621,6 +632,7 @@ export function UnitPartsLifecycle({
                   Boolean(pendingRequest) ||
                   !legacyDraft.catalogPartId ||
                   !legacyDraft.reason ||
+                  (legacyDraft.catalogPartTrackingMode === "measured_bulk" && !(Number(legacyDraft.quantity) > 0)) ||
                   (legacyDraft.ownership === "company" &&
                     !legacyDraft.ownershipEvidence.trim())
                 }

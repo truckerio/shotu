@@ -391,7 +391,7 @@ test("stock starts unified add stock and keeps location count handoffs", async (
   assert.match(workspace, /onOpenLocations=\{openStockByLocation\}/);
   assert.match(workspace, /const taskActions = !taskWorkflow \? <Button[^>]*onClick=\{openPhysicalCountTasks\}>Physical counts<\/Button>/);
   assert.match(workspace, /function openPhysicalCountTasks\(\)[\s\S]*setTaskSection\("count"\)[\s\S]*taskOwner: "count"/);
-  assert.match(workspace, /owner === "count" && !initialParams\.get\("taskId"\)/);
+  assert.match(workspace, /\["damage", "transfer", "count"\]\.includes\(owner\)[^\n]*task: initialParams\.get\("taskId"\)[^\n]*: null/);
   assert.match(workspace, /countWorkflowOpen[\s\S]*?\? workflowDetail\?\.label \|\| "Starting inventory"/);
   assert.match(workspace, /onAddStock=\{\(\{ part, locationParts, shopId, positionId, positionPath \}\) => setReceivingPart/);
   assert.match(workspace, /receiptPositionPath: positionPath, lockReceiptLocation: true/);

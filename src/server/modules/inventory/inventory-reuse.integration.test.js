@@ -194,7 +194,7 @@ test("PostgreSQL Units custody finds two serialized installations independently 
     } catch(error) { await client.query("rollback"); throw error; }
     finally { client.release(); }
 
-    const directory=await listUnitsDirectory({companyIds:[f.companyId],locationIds:[],isAdmin:true,q:`CQ-A-${f.suffix.slice(0,8)}`,unitType:null,limit:25,cursor:null});
+    const directory=await listUnitsDirectory({companyIds:[f.companyId],adminCompanyIds:[f.companyId],locationIds:[],q:`CQ-A-${f.suffix.slice(0,8)}`,unitType:null,limit:25,cursor:null});
     const unit=directory.items.find((item)=>item.id===f.assetId);
     assert.equal(unit.locationId,null);
     assert.equal(unit.custodyLocationId,f.locationId);

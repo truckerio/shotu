@@ -7,6 +7,7 @@ import { Button } from "../../components/ui/Button.jsx";
 import { OperationalDataCell, OperationalDataRow, OperationalDataTable } from "../../components/ui/OperationalDataTable.jsx";
 import { api } from "../../lib/api.js";
 import { configuredPriceView, displayMoney, locationPriceEditState, receiptCostBasisLabel, receiptDateBasisLabel, sellingPolicyLabel, priceHistoryLabel } from "./part-commercial-model.js";
+import { inventorySourceReferenceLabel } from "./inventory-source-kind-label.js";
 import "./part-commercial-details.css";
 
 const newKey = (type) => `${type}-${crypto.randomUUID()}`;
@@ -85,7 +86,7 @@ function BatchCostEditor({ batch, onCancel, onSaved }) {
   }
 
   return <form className="inventory-batch-cost-editor" onSubmit={save}>
-    <header><div><strong>Edit batch cost</strong><small>{batch.receiptReference || "Legacy stock"} · {batch.locationName}</small></div><Button type="button" onClick={onCancel} disabled={busy}>Cancel</Button></header>
+    <header><div><strong>Edit batch cost</strong><small>{inventorySourceReferenceLabel({ receiptReference: batch.receiptReference, sourceKind: batch.sourceKind, legacyLabel: "Legacy stock" })} · {batch.locationName}</small></div><Button type="button" onClick={onCancel} disabled={busy}>Cancel</Button></header>
     <div className="inventory-batch-cost-fields">
       <label><span>Unit cost</span><input inputMode="decimal" autoFocus value={unitCost} onChange={(event) => setUnitCost(event.target.value)} disabled={busy} /></label>
       <label><span>Currency</span><CurrencySelector value={currency} onChange={(event) => setCurrency(event.target.value)} disabled={busy} /></label>
@@ -98,7 +99,7 @@ function BatchCostEditor({ batch, onCancel, onSaved }) {
 }
 
 function BatchRow({ batch, locationScoped, canEditBatchCost, isNextToUse, onEdit }) {
-  const batchName = batch.receiptReference || (batch.sourceKind === "receipt" ? "Receipt batch" : "Legacy stock");
+  const batchName = inventorySourceReferenceLabel({ receiptReference: batch.receiptReference, sourceKind: batch.sourceKind, legacyLabel: "Legacy stock" });
   const receivedOn = batch.receivedAt ? new Date(batch.receivedAt).toLocaleDateString() : "Date unavailable";
   const placements = batch.placements?.length ? batch.placements : null;
   return <article className="inventory-batch-row">

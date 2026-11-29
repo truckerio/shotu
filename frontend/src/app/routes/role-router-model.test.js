@@ -38,6 +38,12 @@ test("create reset preserves location and template while clearing workorder cont
     mechanicConcern: "Inspect brakes",
     mechanicName: "Old Mechanic",
     laborHours: "2.5",
+    servicePresetApplication: {
+      applicationId: "applied-service-1",
+      versionId: "preventive-v1",
+      label: "Preventive service",
+      instructions: "Inspect and replace filters.",
+    },
     laborTaxKind: "ordinary_repair", partsTaxKind: "replacement_parts", repairTaxConfirmed: true,
     parts: [{ partNo: "FILTER", qty: "1", uomCode: "pc", repairOrder: "Replace" }],
   };
@@ -51,6 +57,7 @@ test("create reset preserves location and template while clearing workorder cont
   assert.equal(reset.mechanicConcern, "");
   assert.equal(reset.mechanicName, "");
   assert.equal(reset.laborHours, "");
+  assert.equal(reset.servicePresetApplication, null);
   assert.equal(reset.laborTaxKind, "");
   assert.equal(reset.partsTaxKind, "");
   assert.equal(reset.repairTaxConfirmed, false);

@@ -4,6 +4,7 @@ import { getPool } from '../pool.js';
 import { InventoryError,inventoryNotFound } from '../../modules/inventory/inventory.errors.js';
 import { getUnitDefinition } from '../../../../shared/units-of-measure.js';
 import { placeAggregateInventoryReceipt,placeSerializedInventoryReceipt } from './inventory-positions.repo.js';
+import { allocateAggregateStockTaskCost,settleAggregateDamageCost,settleAggregateTransferCost } from './inventory-stock-task-cost-lineage.repo.js';
 const fail=message=>{throw new InventoryError(message,{code:'INVENTORY_TASK_CONFLICT',statusCode:409});};
 const positionFail=message=>{throw new InventoryError(message,{code:'INVENTORY_TASK_POSITION_REQUIRED',statusCode:409});};
 async function shop(client,input,id=input.locationId){
@@ -116,7 +117,7 @@ async function removeTaskStockFromPositions(client,input,task,part,balance,units
     select $1,$2,$3,$4,$5,1,input.id,input.position_id from unnest($6::uuid[],$7::uuid[]) input(id,position_id)`,
   [operationId,task.company_id,task.location_id,task.catalog_part_id,task.uom_code,units.map(unit=>unit.id),units.map(unit=>unit.current_position_id)]);
   if(task.kind==='transfer')await client.query('update inventory_stock_tasks set source_allocations=$3 where company_id=$1 and id=$2',[task.company_id,task.id,JSON.stringify(units.map(unit=>({positionId:unit.current_position_id,quantity:1,unitId:unit.id,receiptLineId:unit.receipt_line_id,custodyVersion:unit.custody_version})))]);
-  return;
+  return [];
  }
  const blocked=await client.query(`select 1 where exists(select 1 from inventory_position_reconciliation_exceptions
    where company_id=$1 and inventory_item_id=$2 and status='open') or exists(select 1 from part_allocations
@@ -154,6 +155,7 @@ async function removeTaskStockFromPositions(client,input,task,part,balance,units
   await client.query(`insert into inventory_position_movements(operation_id,company_id,location_id,catalog_part_id,uom_code,quantity,from_position_id)
     values($1,$2,$3,$4,$5,$6,$7)`,[operationId,task.company_id,task.location_id,task.catalog_part_id,task.uom_code,removal.quantity,removal.positionId]);
  }
+ return removals;
 }
 async function placeReleasedTaskStock(client,input,task,part,locationId,inventoryItemId,unitIds){
  const requestedTargetPositionId=input.command.targetPositionId||null;
@@ -167,6 +169,9 @@ async function placeReleasedTaskStock(client,input,task,part,locationId,inventor
   idempotencyKey:`stock-task-place:${input.command.idempotencyKey}:${locationId}`,requestHash:createHash('sha256').update(JSON.stringify({taskId:task.id,locationId,unitIds,targetPositionId:requestedTargetPositionId})).digest('hex'),
   systemKey,targetPositionId,reason:`Stock task ${task.id}: ${input.command.reason}`};
  if(part.tracking_mode==='serialized')return placeSerializedInventoryReceipt(client,{...common,unitIds});
+ const reconciliation=(await client.query(`select exception_code from inventory_position_reconciliation_exceptions
+   where company_id=$1 and inventory_item_id=$2 and status='open' order by created_at,id limit 1`,[task.company_id,inventoryItemId])).rows[0];
+ if(reconciliation)positionFail('This stock balance has open physical or batch-cost reconciliation. Resolve it before receiving or releasing goods.');
  return placeAggregateInventoryReceipt(client,{...common,inventoryItemId,quantity:Number(['receive_transfer','receive_transfer_return'].includes(input.command.action)?input.command.quantity:task.quantity)});
 }
 function validateAmount(part,quantity){
@@ -207,8 +212,13 @@ export async function saveStockTask(input){
    }
    const inserted=await client.query(`insert into inventory_stock_tasks(company_id,location_id,destination_id,catalog_part_id,kind,status,quantity,uom_code,reason,holder,balance_revision,observed_balance,created_by) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) returning *`,[loc.company_id,loc.id,destination?.id||null,part.id,c.action,c.action==='damage'?'inspection':c.action==='transfer'?'in_transit':'awaiting_approval',c.quantity,part.uom_code,c.reason,c.holder,balance.rows[0].revision,balance.rows[0].quantity_on_hand,input.actorId]);task=inserted.rows[0];
    await client.query("update inventory_stock_tasks set tracking_snapshot=$3,blind_receiving=$4,transfer_state=case when kind='transfer' then 'in_transit' else null end where company_id=$1 and id=$2",[loc.company_id,task.id,part.tracking_mode,c.action==='transfer'&&Boolean(c.blindReceiving)]);
-   if(c.action==='transfer')await snapshotTransferProvenance(client,task,part,units);
-   await removeTaskStockFromPositions(client,input,task,part,balance.rows[0],units);
+   if(c.action==='transfer'&&part.tracking_mode==='serialized')await snapshotTransferProvenance(client,task,part,units);
+   const removals=await removeTaskStockFromPositions(client,input,task,part,balance.rows[0],units);
+   if(part.tracking_mode!=='serialized'){
+    const costAllocations=await allocateAggregateStockTaskCost(client,{task,removals});
+    if(c.action==='transfer')await client.query('update inventory_stock_tasks set source_provenance=$3 where company_id=$1 and id=$2',
+     [task.company_id,task.id,JSON.stringify({status:'exact_cost_allocations',allocations:costAllocations})]);
+   }
    await movement(client,input,task,loc.id,-c.quantity,c.action==='transfer'?'transfer_out':'adjustment');
    for(const unit of units){
     await client.query('insert into inventory_stock_task_units(company_id,task_id,unit_id) values($1,$2,$3)',[loc.company_id,task.id,unit.id]);
@@ -238,12 +248,15 @@ export async function saveStockTask(input){
     }
     if(c.action==='release')await movement(client,input,task,loc.id,Number(task.quantity),'adjustment');
     await client.query(`update inventory_serialized_units set status=$3,condition_code=$4,custody_holder_type=$5,custody_location_id=$6,custody_external_reference=$7,custody_version=custody_version+1,updated_at=now() where company_id=$1 and id in(select unit_id from inventory_stock_task_units where company_id=$1 and task_id=$2)`,[loc.company_id,task.id,c.action==='release'?'in_stock':'scrapped',c.action==='release'?(task.status==='repair'?'refurbished':'serviceable_used'):'unserviceable',c.action==='release'?'inventory_location':'disposed',c.action==='release'?loc.id:null,c.holder]);
+    let releasedPositionId=null;
     if(c.action==='release'){
      const item=(await client.query(`select id from inventory_items where company_id=$1 and location_id=$2 and catalog_part_id=$3 and source_provider='local' and uom_code=$4 order by updated_at desc,id limit 1 for update`,[loc.company_id,loc.id,part.id,task.uom_code])).rows[0];
      const unitIds=part.tracking_mode==='serialized'?(await client.query('select unit_id from inventory_stock_task_units where company_id=$1 and task_id=$2 order by unit_id',[loc.company_id,task.id])).rows.map(row=>row.unit_id):[];
      if(!item)positionFail('The local stock balance is missing; reconcile it before releasing this task.');
-     await placeReleasedTaskStock(client,input,task,part,loc.id,item.id,unitIds);
+     releasedPositionId=await placeReleasedTaskStock(client,input,task,part,loc.id,item.id,unitIds);
     }
+    if(part.tracking_mode!=='serialized')await settleAggregateDamageCost(client,{task,quantity:Number(task.quantity),locationId:loc.id,
+     positionId:releasedPositionId,disposition:c.action==='release'?'released':'scrapped'});
     await client.query('update inventory_stock_tasks set status=$3,holder=$4,completed_quantity=quantity where company_id=$1 and id=$2',[loc.company_id,task.id,c.action==='release'?'released':'scrapped',c.holder]);
    }else if(['request_transfer_return','report_transfer_discrepancy','resolve_transfer_discrepancy'].includes(c.action)&&task.kind==='transfer'){
     await transferExceptionCommand(client,input,task,part,loc,c);
@@ -279,7 +292,9 @@ export async function saveStockTask(input){
     }
     const destinationItem=(await client.query(`select id from inventory_items where company_id=$1 and location_id=$2 and catalog_part_id=$3 and source_provider='local' and uom_code=$4 order by updated_at desc,id limit 1 for update`,[loc.company_id,loc.id,part.id,task.uom_code])).rows[0];
     if(!destinationItem)positionFail('The destination local stock balance is missing; reconcile it before receiving this transfer.');
-    await placeReleasedTaskStock(client,input,task,part,loc.id,destinationItem.id,receivedUnits.map(unit=>unit.id));
+    const destinationPositionId=await placeReleasedTaskStock(client,input,task,part,loc.id,destinationItem.id,receivedUnits.map(unit=>unit.id));
+    if(part.tracking_mode!=='serialized')await settleAggregateTransferCost(client,{task,quantity:c.quantity,locationId:loc.id,
+     positionId:destinationPositionId,disposition:c.action==='receive_transfer_return'?'returned':'received'});
     }
     await client.query(`update inventory_stock_tasks set completed_quantity=completed_quantity+$3,returned_quantity=returned_quantity+case when $4 then $3 else 0 end,
      status=case when completed_quantity+$3=quantity then case when $4 and completed_quantity=returned_quantity then 'cancelled' else 'received' end else 'in_transit' end,
@@ -342,6 +357,8 @@ async function receiveDamagedTransfer(client,input,task,part,loc,c,units){
   await client.query('insert into inventory_stock_task_units(company_id,task_id,unit_id) values($1,$2,$3)',[loc.company_id,damage.id,unit.id]);
   await client.query(`update inventory_serialized_units set location_id=$3,status='removed',condition_code='needs_repair',custody_holder_type='inventory_location',custody_location_id=$3,custody_external_reference=$4,current_position_id=null,custody_version=custody_version+1,updated_at=now() where company_id=$1 and id=$2`,[loc.company_id,unit.id,loc.id,c.holder]);
  }
+ if(part.tracking_mode!=='serialized')await settleAggregateTransferCost(client,{task,quantity:c.quantity,locationId:loc.id,
+  positionId:hold,disposition:'damaged',heldTaskId:damage.id});
  await client.query('insert into inventory_stock_task_events(company_id,task_id,actor_id,action,details) values($1,$2,$3,$4,$5)',[loc.company_id,damage.id,input.actorId,'transfer_damage',JSON.stringify({transferId:task.id,holdPositionId:hold,quantity:c.quantity})]);
 }
 async function transferShortageProgress(client,task,exception){
@@ -407,6 +424,8 @@ async function transferExceptionCommand(client,input,task,part,loc,c){
     await client.query("update inventory_serialized_units set custody_holder_type='unknown',custody_external_reference=$3,custody_version=custody_version+1,updated_at=now() where company_id=$1 and id=$2",[loc.company_id,unit.id,c.resolutionReference]);
    }
   }else if(c.serialNumbers.length)fail('Aggregate stock does not accept serial identities.');
+  if(part.tracking_mode!=='serialized')await settleAggregateTransferCost(client,{task,quantity:c.quantity,locationId:task.location_id,
+   positionId:null,disposition:'lost'});
   await client.query(`update inventory_stock_tasks set lost_quantity=lost_quantity+$3,completed_quantity=completed_quantity+$3,
    status=case when completed_quantity+$3=quantity then 'cancelled' else status end,
    transfer_state=case when completed_quantity+$3=quantity then 'completed' else transfer_state end where company_id=$1 and id=$2`,[loc.company_id,task.id,c.quantity]);

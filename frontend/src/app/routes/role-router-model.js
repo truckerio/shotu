@@ -123,6 +123,7 @@ export function resetWorkorderFormForCreate(current, actor, date = todayIso()) {
     workStartDate: date,
     workEndDate: date,
     parts: createInitialKnownParts(),
+    servicePresetApplication: null,
   };
 }
 

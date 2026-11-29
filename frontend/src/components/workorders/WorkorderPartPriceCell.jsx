@@ -4,6 +4,7 @@ import { PriceSourceDropdown } from "./PriceSourceDropdown.jsx";
 import { PartRatesDialog } from "../pricing/PartRatesDialog.jsx";
 import { api } from "../../lib/api.js";
 import { formatWorkorderMoney, workorderLineTotal } from "./workorder-pricing-model.js";
+import { inventorySourceReferenceLabel } from "../../features/inventory/inventory-source-kind-label.js";
 
 function money(value, currency) {
   if (value === null || value === undefined || !currency) return "Not selected";
@@ -52,7 +53,7 @@ export function WorkorderPartCostLayers({ allocations = [], estimate = false }) 
         : Number(allocation.quantity) * Number(amount));
       return <li key={allocation.costLayerId}>
         <span><strong>{allocation.quantity} × {allocationMoney(amount, allocation.currency)}</strong><strong>{allocationMoney(lineTotal, allocation.currency)}</strong></span>
-        <small>{allocation.receiptReference || (allocation.sourceKind === "receipt" ? "Receipt batch" : "Legacy cost unavailable")}</small>
+        <small>{inventorySourceReferenceLabel({ receiptReference: allocation.receiptReference, sourceKind: allocation.sourceKind, legacyLabel: "Legacy cost unavailable" })}</small>
       </li>;
     })}</ul>
   </details>;

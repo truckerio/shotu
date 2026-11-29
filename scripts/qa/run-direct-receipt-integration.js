@@ -17,7 +17,19 @@ try {
   const { migrate } = await import("../../src/server/db/migrate.js");
   const { closePool } = await import("../../src/server/db/pool.js");
   try { await migrate(); } finally { await closePool(); }
-  const result = spawnSync(process.execPath, ["--test", "src/server/modules/inventory/inventory-count-imports.integration.test.js", "src/server/modules/inventory/workorder-part-fitment.integration.test.js", "src/server/modules/inventory/part-compatibility.integration.test.js", "src/server/modules/inventory/manufacturer-part-identity.integration.test.js", "src/server/modules/inventory/direct-inventory-receipt.integration.test.js", "src/server/modules/inventory/inventory-stock-attention.integration.test.js", "src/server/modules/inventory/inventory-fcfs-costing.integration.test.js", "src/server/modules/inventory/inventory-stock-tasks-position.integration.test.js", "src/server/modules/inventory/inventory-purchasing-demand.integration.test.js", "src/server/modules/inventory/purchase-order-approval.integration.test.js", "src/server/modules/inventory/purchase-order-bills.integration.test.js"], {
+  const result = spawnSync(process.execPath, ["--test", "src/server/modules/inventory/inventory-count-imports.integration.test.js", "src/server/modules/inventory/workorder-part-fitment.integration.test.js", "src/server/modules/inventory/part-compatibility.integration.test.js", "src/server/modules/inventory/manufacturer-part-identity.integration.test.js", "src/server/modules/inventory/direct-inventory-receipt.integration.test.js", "src/server/modules/inventory/inventory-stock-attention.integration.test.js", "src/server/modules/inventory/inventory-fcfs-costing.integration.test.js", "src/server/modules/inventory/inventory-stock-tasks-position.integration.test.js", "src/server/modules/inventory/inventory-purchasing-demand.integration.test.js", "src/server/modules/inventory/purchase-order-approval.integration.test.js", "src/server/modules/inventory/purchase-order-bills.integration.test.js",
+    "src/server/modules/inventory/inventory-reuse.integration.test.js",
+    "src/server/modules/inventory/inventory-task-queue.integration.test.js",
+    "src/server/modules/inventory/inventory-takeoff-reports.integration.test.js",
+    "src/server/modules/inventory/inventory-position-count-cost.integration.test.js",
+    "src/server/modules/inventory/purchase-new-part-receipt.integration.test.js",
+    "src/server/modules/inventory/inventory-reuse-nonserialized.integration.test.js",
+    "src/server/modules/inventory/inventory-reuse-lifecycle.integration.test.js",
+    "src/server/modules/inventory/inventory-reuse-module-access-lock.integration.test.js",
+    "src/server/modules/inventory/inventory-exact-position-lifecycle.integration.test.js",
+    "src/server/modules/inventory/inventory-unit-workorder.integration.test.js",
+    "src/server/modules/inventory/inventory-positions.integration.test.js",
+  ], {
     env: { ...process.env, RUN_DIRECT_RECEIPT_INTEGRATION: "1", RUN_POSTGRES_INTEGRATION: "1" }, stdio: "inherit",
   });
   if (result.error) throw result.error;
