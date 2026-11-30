@@ -157,3 +157,18 @@ test("rate-limit response headers include Retry-After only when blocked", () => 
   assert.equal(headers.get("ratelimit-limit"), "10");
   assert.equal(headers.get("retry-after"), "2");
 });
+
+test("report generation is bounded per authenticated actor without throttling other users", () => {
+  assert.equal(sensitiveRateLimitPolicy("POST", "/api/office/reports/run"), "reports");
+  for (const path of ["/api/office/reports/ask", "/api/office/reports/export"]) {
+    assert.equal(sensitiveRateLimitPolicy("POST", path), "reportGeneration");
+    assert.equal(deferSensitiveRateLimitUntilActor("POST", path), true);
+  }
+  const limiter = createSensitiveRouteRateLimiter();
+  const req = { method: "POST", headers: {}, socket: { remoteAddress: "127.0.0.1" } };
+  const url = new URL("http://localhost/api/office/reports/ask");
+  for (let index = 0; index < 10; index += 1) limiter.check(req, url, { actorId: "actor-one" });
+  assert.throws(() => limiter.check(req, url, { actorId: "actor-one" }), RateLimitExceededError);
+  assert.equal(limiter.check(req, url, { actorId: "actor-two" }).result.allowed, true);
+  assert.equal(limiter.check(req, new URL("http://localhost/api/office/reports/run"), { actorId: "actor-one" }).result.allowed, true);
+});

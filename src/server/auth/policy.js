@@ -22,6 +22,7 @@ export function permissionForRequest(method, pathname) {
   if (pathname.startsWith("/api/integrations/odoo/v1/")) return null;
   if (pathname.startsWith("/api/integrations/")) return PERMISSION.INTEGRATION_ADMIN;
   if (pathname.startsWith("/api/admin/")) return PERMISSION.ADMIN_MANAGE;
+  if (method === "POST" && ["/api/office/reports/run", "/api/office/reports/ask", "/api/office/reports/export"].includes(pathname)) return PERMISSION.INVENTORY_COST_READ;
   if (pathname.startsWith("/api/customer-documents/")) {
     return method === "GET" ? PERMISSION.CUSTOMER_DOCUMENT_READ : PERMISSION.CUSTOMER_DOCUMENT_WRITE;
   }

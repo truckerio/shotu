@@ -7,6 +7,8 @@ export const SENSITIVE_RATE_LIMIT_POLICIES = Object.freeze({
   kiosk: Object.freeze({ limit: 10, windowMs: 60_000 }),
   invoice: Object.freeze({ limit: 10, windowMs: 60_000 }),
   inventoryUpload: Object.freeze({ limit: 5, windowMs: 60_000 }),
+  reports: Object.freeze({ limit: 60, windowMs: 60_000 }),
+  reportGeneration: Object.freeze({ limit: 10, windowMs: 60_000 }),
   customerPortalRead: Object.freeze({ limit: 120, windowMs: 60_000 }),
   customerPortalMutation: Object.freeze({ limit: 30, windowMs: 60_000 }),
 });
@@ -83,6 +85,9 @@ export function sensitiveRateLimitPolicy(method, pathname) {
   const normalizedMethod = String(method || "GET").toUpperCase();
   const path = String(pathname || "");
 
+  if (normalizedMethod === "POST" && path === "/api/office/reports/run") return "reports";
+  if (normalizedMethod === "POST" && ["/api/office/reports/ask", "/api/office/reports/export"].includes(path)) return "reportGeneration";
+
   if (normalizedMethod === "POST" && path === "/api/auth/kiosk/unlock") {
     return "kiosk";
   }
@@ -120,7 +125,7 @@ export function sensitiveRateLimitPolicy(method, pathname) {
 
 export function deferSensitiveRateLimitUntilActor(method, pathname) {
   const policy = sensitiveRateLimitPolicy(method, pathname);
-  return policy === "invoice" || policy === "inventoryUpload";
+  return ["invoice", "inventoryUpload", "reports", "reportGeneration"].includes(policy);
 }
 
 function firstHeaderValue(value) {

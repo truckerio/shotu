@@ -81,3 +81,9 @@ test("customer selection reads reach company-role checks while directory writes 
     assert.equal(permissionForRequest(method, "/api/customers"), PERMISSION.WORKORDER_OFFICE);
   }
 });
+
+test("financial reports and exports require inventory cost permission", () => {
+  for (const path of ["/api/office/reports/run", "/api/office/reports/ask", "/api/office/reports/export"]) {
+    assert.equal(permissionForRequest("POST", path), PERMISSION.INVENTORY_COST_READ);
+  }
+});

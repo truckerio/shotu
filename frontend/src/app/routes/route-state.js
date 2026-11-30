@@ -8,6 +8,43 @@ export function replaceRouteSearch(search = "") {
   window.history.replaceState({}, "", `${window.location.pathname}${search}`);
 }
 
+const REPORT_ROUTE_KEYS = ["reportLocation", "reportTab", "reportView", "reportFrom", "reportTo", "reportPart", "reportPartName", "reportSupplier", "reportMin", "reportCurrency", "reportPage"];
+
+export function reportRouteState(value = currentRouteParams(), locations = []) {
+  const get = typeof value?.get === "function" ? (key) => value.get(key) : (key) => value?.[key];
+  const requestedLocation = get("reportLocation") || "";
+  const knownLocation = locations.find((location) => location.id === requestedLocation);
+  const hasExplicitUnavailableLocation = Boolean(requestedLocation && !knownLocation);
+  return {
+    locationId: knownLocation?.id || (!requestedLocation ? locations[0]?.id || "" : ""),
+    unavailableLocation: hasExplicitUnavailableLocation,
+    tab: get("reportTab") === "ask" ? "ask" : "reports",
+    view: ["overview", "purchases", "trend", "expensive", "prices", "stock"].includes(get("reportView")) ? get("reportView") : "overview",
+    from: get("reportFrom") || "",
+    to: get("reportTo") || "",
+    partId: get("reportPart") || "",
+    partQuery: get("reportPartName") || "",
+    supplierId: get("reportSupplier") || "",
+    minUnitPrice: get("reportMin") || "",
+    currency: get("reportCurrency") || "",
+    page: Math.max(1, Number.parseInt(get("reportPage") || "1", 10) || 1),
+  };
+}
+
+export function replaceReportRoute(next = {}) {
+  if (typeof window === "undefined") return;
+  const url = new URL(window.location.href);
+  for (const key of REPORT_ROUTE_KEYS) {
+    const value = next[key] ?? next[{
+      reportLocation: "locationId", reportTab: "tab", reportView: "view", reportFrom: "from", reportTo: "to",
+      reportPart: "partId", reportPartName: "partQuery", reportSupplier: "supplierId", reportMin: "minUnitPrice", reportCurrency: "currency", reportPage: "page",
+    }[key]];
+    if (value === undefined || value === null || value === "" || (key === "reportPage" && Number(value) === 1)) url.searchParams.delete(key);
+    else url.searchParams.set(key, String(value));
+  }
+  window.history.replaceState(window.history.state, "", url);
+}
+
 const INSPECTION_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function inspectionReturnContext(value = currentRouteParams()) {

@@ -1,0 +1,363 @@
+import assert from "node:assert/strict";
+import { after, before, test } from "node:test";
+import { createServer } from "node:http";
+import { fileURLToPath } from "node:url";
+import { buildSync } from "esbuild";
+import { chromium } from "playwright";
+
+const { outputFiles } = buildSync({ stdin: { contents: `
+  import React,{useState,useEffect} from 'react';import {createRoot} from 'react-dom/client';
+  import {ReportsWorkspace} from './ReportsWorkspace.jsx';
+  const shops=[{id:'first',name:'First shop',companyId:'company'},{id:'second',name:'Second shop',companyId:'company'}];
+  function App(){const [locations,setLocations]=useState(location.search.includes('async=1')?[]:shops);
+    useEffect(()=>{if(!locations.length)setTimeout(()=>setLocations(shops),25)},[]);
+    return <ReportsWorkspace locations={locations}/>};
+  createRoot(document.getElementById('root')).render(<App/>);`,
+  resolveDir: fileURLToPath(new URL(".", import.meta.url)), loader: "jsx" }, bundle: true, write: false,
+  outfile: "/virtual/reports.js", platform: "browser", format: "esm", jsx: "automatic", logLevel: "silent",
+  define: { "process.env.NODE_ENV": '"test"' } });
+
+let server, browser, base;
+const requests = [];
+function result(definition) {
+  const shop = definition.locationIds[0];
+  const output = { version: 1, title: `Receipts for ${shop}`, kind: definition.kind, definition,
+    effectiveScope: { company: { name: "QA company" }, locations: [{ id: shop, name: `${shop} shop` }], period: definition.period, timezone: "UTC" },
+    sourceFreshness: { asOf: "2026-11-30T03:30:00.000Z", asOfDisplay: "2026-11-29 19:30:00 GMT-08:00" }, coverage: { rowCount: 1, reviewRows: 0, supplierCount: 1, notices: [] },
+    summaries: [{ id: "usd", label: "Received purchase value", currency: "USD", value: "150.00", status: "known" }],
+    rows: [{ deliveryLineId: "line", receivedAt: "2026-11-30T02:00:00.000Z", receivedDisplay: "2026-11-29 18:00:00 GMT-08:00", orderNumber: "PO-QA", reference: "QA receipt",
+      supplier: { id: "supplier", name: "QA supplier" }, part: { partNumber: `PART-${shop}`, description: "QA part" },
+      usableQuantity: "1.000", heldQuantity: "0", rejectedQuantity: "0", shortageQuantity: "0", uomCode: "ea", currency: "USD", unitCost: "150.0000", receivedPurchaseValue: "150.00",
+      evidence: [{ type: "delivery", id: "delivery", label: "QA receipt evidence", href: "/?view=inventory&inventorySection=inbound&deliveryId=delivery" }] }],
+    charts: [], pagination: { page: definition.page, pageCount: 1, total: 1, pageSize: 100 },
+    export: { contentHash: "a".repeat(64), rowCount: 1 }, options: { suppliers: [] } };
+  if (definition.kind === "received_purchase_trend") {
+    output.title = "Receipt trend";
+    output.rows = [{ key: "2026-11", label: "November 2026", currency: "USD", value: "150.00", evidenceIds: ["line"] }];
+    output.charts = [{ id: "received-purchase-trend:USD", title: "Received value", kind: "line", currency: "USD",
+      points: [{ key: "2026-11-01", label: "November 2026", grain: "month", value: "150.00" }] }];
+  }
+  return output;
+}
+before(async () => {
+  server = createServer(async (req, res) => {
+    const url = new URL(req.url, "http://localhost");
+    if (url.pathname.startsWith("/api/office/reports/")) {
+      let raw = ""; for await (const chunk of req) raw += chunk;
+      const body = JSON.parse(raw || "{}"); requests.push({ path: url.pathname, body });
+      res.setHeader("content-type", "application/json");
+      if (url.pathname.endsWith("/export")) { res.statusCode = 409; res.end(JSON.stringify({ error: "The report changed. Refresh it before downloading." })); return; }
+      if (url.pathname.endsWith("/ask")) {
+        if (body.question === "fail") { res.statusCode = 503; res.end(JSON.stringify({ error: "Ask is unavailable." })); return; }
+        const definition = body.question === "trend" ? { ...body.definition, kind: "received_purchase_trend" } : { ...body.definition, period: { from: "2026-10-01", to: "2026-10-31", dateBasis: "received_at" } };
+        res.end(JSON.stringify({ state: "complete", definition, interpretation: { summary: "Received purchases for October." }, result: result(definition) })); return;
+      }
+      if (body.locationIds[0] === "first" && req.headers["x-delay-test"]) await new Promise((resolve) => setTimeout(resolve, 150));
+      const data = result(body);
+      if (req.headers["x-multi-period"] && data.kind === "received_purchase_trend") {
+        data.charts[0].points = [
+          { key: "2026-11-01", label: "November 1", grain: "day", value: "0.00" },
+          { key: "2026-11-15", label: "November 15", grain: "day", value: "75.00" },
+          { key: "2026-11-29", label: "November 29", grain: "day", value: "150.00" },
+        ];
+      }
+      if (req.headers["x-review-quantities"]) {
+        data.rows[0].heldQuantity = "2.000"; data.rows[0].rejectedQuantity = "1.000";
+        data.coverage.reviewRows = 1;
+      }
+      if (req.headers["x-empty-report"]) {
+        data.rows = []; data.charts = []; data.summaries = [];
+        data.coverage = { rowCount: 0, reviewRows: 0, supplierCount: 0, notices: [] };
+      }
+      if (req.headers["x-unknown-only"]) {
+        data.summaries = [];
+        data.coverage.unknownCostRows = 1; data.coverage.reviewRows = 1;
+        data.rows[0].unitCost = null; data.rows[0].receivedPurchaseValue = null;
+      }
+      res.end(JSON.stringify(data)); return;
+    }
+    const asset = outputFiles.find((file) => url.pathname === `/${file.path.split("/").at(-1)}`);
+    res.setHeader("content-type", asset ? (url.pathname.endsWith(".css") ? "text/css" : "text/javascript") : "text/html");
+    res.end(asset?.contents || '<html><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/reports.css"></head><body><div id="root"></div><script type="module" src="/reports.js"></script></body></html>');
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve)); base = `http://127.0.0.1:${server.address().port}`;
+  browser = await chromium.launch({ headless: true });
+});
+after(async () => { await browser?.close(); await new Promise((resolve) => server?.close(resolve)); });
+
+async function newPage(options) { const page = await browser.newPage(options); page.setDefaultTimeout(5000); return page; }
+
+test("a real unwrapped report response settles without repeatedly refetching itself", async () => {
+  const page = await newPage();
+  const start = requests.length;
+  try {
+    await page.goto(`${base}/?reportLocation=second&reportFrom=2026-11-01&reportTo=2026-11-29`);
+    await page.getByRole("heading", { name: "Receipts for second", exact: true }).waitFor();
+    await page.getByText("About this report", { exact: true }).click();
+    await page.getByText(/Shows purchase-order receipts at recorded prices/).waitFor();
+    await page.waitForTimeout(200);
+    assert.equal(requests.slice(start).filter((request) => request.path.endsWith("/run")).length, 1, "adopting the returned definition must not create a request loop");
+  } finally { await page.close(); }
+});
+
+test("receipts with entirely unknown prices still show the review count without a false zero total", async () => {
+  const page = await newPage({ extraHTTPHeaders: { "x-unknown-only": "1" } });
+  try {
+    await page.goto(`${base}/?reportLocation=second`);
+    await page.getByRole("heading", { name: "Receipts for second", exact: true }).waitFor();
+    const review = page.locator(".reports-summary-grid article").filter({ hasText: "Needs review" });
+    assert.equal(await review.locator("strong").innerText(), "1");
+    assert.equal(await page.locator(".reports-summary-grid").getByText("USD 0.00", { exact: true }).count(), 0);
+  } finally { await page.close(); }
+});
+
+test("asynchronously loaded shops restore scoped reports and unavailable links can recover", async () => {
+  const page = await newPage({ viewport: { width: 390, height: 844 } });
+  try {
+    await page.goto(`${base}/?async=1&reportLocation=second`);
+    await page.getByRole("heading", { name: "Receipts for second", exact: true }).waitFor();
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+    await page.goto(`${base}/?reportLocation=removed`);
+    await page.getByRole("alert").filter({ hasText: "This shop is unavailable" }).waitFor();
+    await page.getByRole("button", { name: "Filters", exact: true }).click();
+    await page.getByRole("dialog", { name: "Filters", exact: true }).locator(".dropdown-select button").first().click();
+    await page.getByRole("option", { name: "Second shop", exact: true }).click();
+    await page.getByRole("button", { name: "Done", exact: true }).click();
+    await page.getByRole("heading", { name: "Receipts for second", exact: true }).waitFor();
+    assert.equal(await page.getByRole("alert").count(), 0);
+    assert.equal(new URL(page.url()).searchParams.get("reportLocation"), "second");
+  } finally { await page.close(); }
+});
+
+test("late responses cannot replace the current shop or its export scope", async () => {
+  const page = await newPage({ extraHTTPHeaders: { "x-delay-test": "1" } });
+  try {
+    const pending = page.waitForRequest((request) => request.url().endsWith("/api/office/reports/run"));
+    await page.goto(`${base}/?reportLocation=first`); await pending;
+    await page.getByRole("button", { name: "Filters", exact: true }).click();
+    await page.getByRole("dialog", { name: "Filters", exact: true }).locator(".dropdown-select button").first().click();
+    await page.getByRole("option", { name: "Second shop", exact: true }).click();
+    await page.getByRole("button", { name: "Done", exact: true }).click();
+    await page.getByRole("heading", { name: "Receipts for second", exact: true }).waitFor();
+    await page.waitForTimeout(200);
+    assert.equal(await page.getByRole("heading", { name: "Receipts for first", exact: true }).count(), 0);
+    await page.getByRole("button", { name: "Export", exact: false }).click();
+    await page.getByRole("menuitem", { name: "Export CSV", exact: true }).click();
+    await page.getByRole("alert").filter({ hasText: "Refresh it before downloading" }).waitFor();
+    assert.equal(requests.at(-1).body.definition.locationIds[0], "second");
+  } finally { await page.close(); }
+});
+
+test("Ask refinements drive follow-ups and exports, while a provider outage preserves the last report", async () => {
+  const page = await newPage();
+  const pageErrors = []; page.on("pageerror", (error) => pageErrors.push(error.message));
+  try {
+    await page.goto(`${base}/?reportLocation=second`);
+    await page.getByRole("heading", { name: "Receipts for second", exact: true }).waitFor();
+    await page.getByRole("tab", { name: "Ask", exact: true }).click();
+    const question = page.getByRole("textbox", { name: "Question", exact: true });
+    await question.fill("last month"); await page.getByRole("button", { name: "Ask", exact: true }).click();
+    await page.getByRole("heading", { name: "Receipts for second", exact: true }).waitFor();
+    await question.fill("same purchases"); await page.getByRole("button", { name: "Ask", exact: true }).click();
+    await page.getByRole("heading", { name: "Receipts for second", exact: true }).waitFor();
+    const askRequests = requests.filter((request) => request.path.endsWith("/ask"));
+    assert.equal(askRequests.at(-1).body.definition.period.from, "2026-10-01");
+    assert.equal(new URL(page.url()).searchParams.get("reportFrom"), "2026-10-01", "the refined report period must survive reload");
+    await page.getByRole("button", { name: "Export", exact: false }).click();
+    await page.getByRole("menuitem", { name: "Export PDF", exact: true }).click();
+    await page.getByRole("alert").filter({ hasText: "Refresh it before downloading" }).waitFor();
+    assert.equal(requests.at(-1).body.definition.period.from, "2026-10-01");
+    await question.fill("fail"); await page.getByRole("button", { name: "Ask", exact: true }).click();
+    await page.getByRole("alert").filter({ hasText: "Ask is unavailable" }).waitFor();
+    assert.equal(await page.getByRole("heading", { name: "Receipts for second", exact: true }).count(), 1);
+    assert.deepEqual(pageErrors, [], "export/provider failures must be visible, not unhandled promises");
+  } finally { await page.close(); }
+});
+
+test("trend displays actual period values, supports a line chart and can return to contributing receipts", async () => {
+  const page = await newPage();
+  try {
+    await page.goto(`${base}/?reportLocation=second&reportView=trend&reportFrom=2026-11-01&reportTo=2026-11-29`);
+    await page.getByRole("heading", { name: "Receipt trend", exact: true }).waitFor();
+    await page.getByText("One period recorded", { exact: true }).waitFor();
+    const table = page.locator(".reports-table");
+    await table.getByText("November 2026", { exact: true }).waitFor();
+    assert.ok(await table.getByText("USD 150.00", { exact: true }).count());
+    await page.getByRole("button", { name: "November 2026", exact: true }).click();
+    await page.getByRole("heading", { name: "Receipts for second", exact: true }).waitFor();
+    assert.equal(requests.at(-1).body.kind, "received_purchase_lines");
+    assert.equal(requests.at(-1).body.filters.currency, "USD");
+    assert.deepEqual(requests.at(-1).body.period, { from: "2026-11-01", to: "2026-11-29", dateBasis: "received_at" });
+    assert.ok(await page.getByRole("link", { name: /QA receipt/ }).count());
+  } finally { await page.close(); }
+});
+
+
+test("receipt dates use the selected report timezone rather than the following UTC date", async () => {
+  const page = await newPage();
+  try {
+    await page.goto(`${base}/?reportLocation=second`);
+    await page.getByRole("heading", { name: "Receipts for second", exact: true }).waitFor();
+    await page.getByText("2026-11-29 18:00:00 GMT-08:00", { exact: true }).waitFor();
+    assert.ok(await page.getByText(/Updated 2026-11-29 19:30:00 GMT-08:00/).count());
+    assert.equal(await page.getByText("2026-11-30T02:00:00.000Z", { exact: true }).count(), 0);
+  } finally { await page.close(); }
+});
+
+test("a retained currency is visible and clearable after leaving expensive items", async () => {
+  const page = await newPage();
+  try {
+    await page.goto(`${base}/?reportLocation=second&reportView=expensive&reportCurrency=USD&reportMinUnitPrice=500`);
+    await page.getByRole("heading", { name: "Receipts for second", exact: true }).waitFor();
+    await page.locator(".reports-view .dropdown-select button").click();
+    await page.getByRole("option", { name: "Purchases", exact: true }).click();
+    await page.getByRole("heading", { name: "Receipts for second", exact: true }).waitFor();
+    await page.getByRole("button", { name: "Currency USD, clear filter", exact: true }).click();
+    await page.waitForTimeout(100);
+    assert.equal(requests.at(-1).body.filters.currency, undefined);
+    assert.equal(requests.at(-1).body.filters.minUnitPrice, undefined);
+  } finally { await page.close(); }
+});
+
+
+test("Ask chart drill-down opens contributing receipts rather than clearing the answer", async () => {
+  const page = await newPage();
+  try {
+    await page.goto(`${base}/?reportLocation=second&reportFrom=2026-11-01&reportTo=2026-11-29`);
+    await page.getByRole("heading", { name: "Receipts for second", exact: true }).waitFor();
+    await page.getByRole("tab", { name: "Ask", exact: true }).click();
+    await page.getByRole("textbox", { name: "Question", exact: true }).fill("trend");
+    await page.getByRole("button", { name: "Ask", exact: true }).click();
+    await page.getByRole("heading", { name: "Receipt trend", exact: true }).waitFor();
+    await page.getByRole("button", { name: "November 2026", exact: true }).click();
+    await page.getByRole("heading", { name: "Receipts for second", exact: true }).waitFor();
+    assert.equal(await page.getByRole("tab", { name: "Reports", exact: true }).getAttribute("aria-selected"), "true");
+    assert.equal(requests.at(-1).body.kind, "received_purchase_lines");
+    assert.equal(requests.at(-1).body.period.to, "2026-11-29");
+    assert.equal(requests.at(-1).body.filters.currency, "USD");
+  } finally { await page.close(); }
+});
+
+test("phone filters stay compact enough to reach the report without a long stacked form", async () => {
+  const page = await newPage({ viewport: { width: 390, height: 844 } });
+  try {
+    await page.goto(`${base}/?reportLocation=second&reportCurrency=USD`);
+    await page.getByRole("heading", { name: "Receipts for second", exact: true }).waitFor();
+    const bounds = await page.locator(".reports-controls").boundingBox();
+    assert.ok(bounds.height <= 300, `phone filters take ${bounds.height}px`);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+  } finally { await page.close(); }
+});
+
+test("report toolbar defers detailed filters and returns keyboard focus after editing", async () => {
+  const page = await newPage();
+  try {
+    await page.goto(`${base}/?reportLocation=second&reportCurrency=USD`);
+    await page.getByRole("heading", { name: "Receipts for second", exact: true }).waitFor();
+    assert.equal(await page.getByRole("button", { name: /Open calendar for Report from/ }).isVisible(), false);
+    await page.getByRole("button", { name: "Filters", exact: true }).click();
+    await page.getByRole("dialog", { name: "Filters", exact: true }).waitFor();
+    assert.ok(await page.getByRole("button", { name: /Open calendar for Report from/ }).isVisible());
+    await page.keyboard.press("Escape");
+    assert.equal(await page.getByRole("dialog", { name: "Filters", exact: true }).count(), 0);
+    await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Filters");
+    assert.ok(await page.locator(".reports-active-filters").getByText("USD", { exact: false }).count());
+  } finally { await page.close(); }
+});
+
+test("a single recorded period uses a compact honest summary instead of a mostly empty plot", async () => {
+  const page = await newPage();
+  try {
+    await page.goto(`${base}/?reportLocation=second&reportView=trend&reportFrom=2026-11-01&reportTo=2026-11-29`);
+    await page.getByRole("heading", { name: "Receipt trend", exact: true }).waitFor();
+    assert.equal(await page.locator(".reports-line-chart").count(), 0);
+    await page.getByText("One period recorded", { exact: true }).waitFor();
+    const chart = await page.locator(".reports-chart").boundingBox();
+    assert.ok(chart.height < 240);
+    await page.getByRole("button", { name: "November 2026", exact: true }).click();
+    await page.getByRole("heading", { name: "Receipts for second", exact: true }).waitFor();
+  } finally { await page.close(); }
+});
+
+
+test("multi-period charts have readable axes, inset markers and keyboard-accessible exact values", async () => {
+  const page = await newPage({ extraHTTPHeaders: { "x-multi-period": "1" }, viewport: { width: 768, height: 1024 } });
+  try {
+    await page.goto(`${base}/?reportLocation=second&reportView=trend&reportFrom=2026-11-01&reportTo=2026-11-29`);
+    const chart = page.getByRole("img", { name: "Received value line chart", exact: true });
+    await chart.waitFor();
+    assert.notEqual(await chart.getAttribute("preserveAspectRatio"), "none");
+    assert.equal(await chart.locator("text").count(), 5);
+    const markers = await chart.locator("circle").evaluateAll(nodes => nodes.map(node => ({ x: Number(node.getAttribute("cx")), y: Number(node.getAttribute("cy")) })));
+    assert.equal(markers.length, 3);
+    for (const width of [768, 390]) {
+      await page.setViewportSize({ width, height: 1024 });
+      const labelPixels = await chart.locator("text").first().evaluate(el => parseFloat(getComputedStyle(el).fontSize) * el.getScreenCTM().a);
+      assert.ok(labelPixels >= 11.5, `Chart labels render at ${labelPixels}px at ${width}px`);
+    }
+    assert.ok(markers.every(({ x, y }) => x >= 64 && x <= 616 && y >= 20 && y <= 150));
+    await page.getByText("View exact values", { exact: true }).click();
+    const point = page.getByRole("button", { name: "November 15", exact: true });
+    await point.focus(); await page.keyboard.press("Enter");
+    await page.getByRole("heading", { name: "Receipts for second", exact: true }).waitFor();
+    assert.equal(requests.at(-1).body.period.from, "2026-11-15");
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+  } finally { await page.close(); }
+});
+
+test("empty reports retain scope and source notes without drawing placeholder charts", async () => {
+  const page = await newPage({ extraHTTPHeaders: { "x-empty-report": "1" } });
+  try {
+    await page.goto(`${base}/?reportLocation=second`);
+    await page.getByText("No recorded receipts match this view.", { exact: true }).waitFor();
+    assert.equal(await page.locator(".reports-chart").count(), 0);
+    assert.ok(await page.locator(".reports-active-filters").getByText("Second shop", { exact: true }).count());
+    await page.getByText("About this report", { exact: true }).click();
+    await page.getByText(/Shows purchase-order receipts at recorded prices/).waitFor();
+  } finally { await page.close(); }
+});
+
+test("Reports and Ask tabs support arrow keys and one active keyboard stop", async () => {
+  const page = await newPage();
+  try {
+    await page.goto(`${base}/?reportLocation=second`);
+    await page.getByRole("heading", { name: "Receipts for second", exact: true }).waitFor();
+    await page.getByRole("tab", { name: "Reports", exact: true }).focus();
+    await page.keyboard.press("ArrowRight");
+    assert.equal(await page.getByRole("tab", { name: "Ask", exact: true }).getAttribute("aria-selected"), "true");
+    assert.ok(await page.getByRole("tab", { name: "Ask", exact: true }).evaluate(el => el === document.activeElement));
+    assert.equal(await page.getByRole("tab", { name: "Reports", exact: true }).getAttribute("tabindex"), "-1");
+    await page.keyboard.press("Home");
+    assert.equal(await page.getByRole("tab", { name: "Reports", exact: true }).getAttribute("aria-selected"), "true");
+  } finally { await page.close(); }
+});
+
+
+test("the compact quantity column keeps held and rejected evidence visible", async () => {
+  const page = await newPage({ extraHTTPHeaders: { "x-review-quantities": "1" } });
+  try {
+    await page.goto(`${base}/?reportLocation=second`);
+    await page.locator(".reports-table").getByText("Held 2.000", { exact: true }).waitFor();
+    await page.locator(".reports-table").getByText("Rejected 1.000", { exact: true }).waitFor();
+    assert.equal(await page.locator(".reports-table").getByText("Missing cost No", { exact: false }).count(), 0);
+  } finally { await page.close(); }
+});
+
+test("every advertised tab panel relationship resolves to an existing panel", async () => {
+  const page = await newPage();
+  try {
+    await page.goto(`${base}/?reportLocation=second`);
+    await page.getByRole("heading", { name: "Receipts for second", exact: true }).waitFor();
+    for (const name of ["Reports", "Ask"]) {
+      await page.getByRole("tab", { name, exact: true }).click();
+      const tabs = page.getByRole("tablist", { name: "Reports", exact: true }).getByRole("tab");
+      for (const tab of await tabs.all()) {
+        const target = await tab.getAttribute("aria-controls");
+        if (target) assert.equal(await page.locator(`[id="${target}"]`).count(), 1, `${name}: tab must reference a mounted panel`);
+      }
+      const active = page.getByRole("tab", { name, exact: true });
+      const panel = page.getByRole("tabpanel", { name, exact: true });
+      assert.equal(await panel.getAttribute("id"), await active.getAttribute("aria-controls"));
+    }
+  } finally { await page.close(); }
+});

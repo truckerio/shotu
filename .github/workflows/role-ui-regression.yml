@@ -42,6 +42,7 @@ jobs:
       - run: npm run test:customer-repair:db
       - run: npm run test:repair-tax-confirmation:db
       - run: npm run test:service-presets:browser
+      - run: npm run test:reports:browser
       - run: npm run test:workflow-recovery:browser
       - run: node scripts/qa/inventory-price-presentation.browser.js
       - run: npm run test:opentaxrate:db

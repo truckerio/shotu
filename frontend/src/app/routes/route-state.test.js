@@ -9,10 +9,21 @@ import {
   inspectionQueueRequested,
   inspectionQueueSearch,
   readInitialWorkspace,
+  reportRouteState,
   routeStartsLoading,
   workspaceSearchForRole,
   workorderDetailSearch,
 } from "./route-state.js";
+
+test("report route state restores only an accessible shop and preserves report filters", () => {
+  const shops = [{ id: "first" }, { id: "second" }];
+  assert.deepEqual(reportRouteState(new URLSearchParams("reportLocation=second&reportView=prices&reportPart=part-1&reportPage=3"), shops), {
+    locationId: "second", unavailableLocation: false, tab: "reports", view: "prices", from: "", to: "", partId: "part-1", partQuery: "", supplierId: "", minUnitPrice: "", currency: "", page: 3,
+  });
+  assert.equal(reportRouteState(new URLSearchParams("reportLocation=missing"), shops).locationId, "");
+  assert.equal(reportRouteState(new URLSearchParams("reportLocation=missing"), shops).unavailableLocation, true);
+  assert.equal(reportRouteState(new URLSearchParams(), shops).locationId, "first");
+});
 
 test("inspection queue routes retain the list view without any detail return context", () => {
   for (const role of ["admin", "office", "mechanic", "surveillance"]) {

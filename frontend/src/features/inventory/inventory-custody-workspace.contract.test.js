@@ -129,7 +129,7 @@ test("blocked release names the missing setup and gives admins a direct recovery
 
 test("custody history and available exact units use the server custody projection", async () => {
   const source = await readFile(new URL("./InventoryCustodyWorkspace.jsx", import.meta.url), "utf8");
-  assert.match(source, /event\.eventType/);
+  assert.match(source, /custodyEventLabel\(event\)/);
   assert.match(source, /details\.dispositionDate/);
   assert.match(source, /custodyLegacyAvailable === true/);
   assert.doesNotMatch(source, /unit\.ready/);

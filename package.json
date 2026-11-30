@@ -69,6 +69,7 @@
     "test:navigation:browser": "node --env-file-if-exists=.env scripts/qa/run-inspection-maintenance-integration.js --browser-script scripts/qa/simple-back-navigation.browser.js",
     "test:role-filters:browser": "node --env-file-if-exists=.env scripts/qa/run-inspection-maintenance-integration.js --browser-script scripts/qa/workorder-role-filters.browser.js",
     "test:service-presets:browser": "node --env-file-if-exists=.env scripts/qa/run-inspection-maintenance-integration.js --browser-script scripts/qa/service-presets.browser.js",
+    "test:reports:browser": "node --env-file-if-exists=.env scripts/qa/run-inspection-maintenance-integration.js --browser-script scripts/qa/reports-workflow.browser.js",
     "test:workflow-recovery:browser": "node --env-file-if-exists=.env scripts/qa/run-inspection-maintenance-integration.js --browser-script scripts/qa/workflow-recovery.browser.js",
     "test:opentaxrate:workflow:real": "RUN_REAL_OPENTAXRATE_WORKFLOW=1 node --env-file-if-exists=.env scripts/qa/run-inspection-maintenance-integration.js --browser-script scripts/qa/real-opentaxrate-workflow.browser.js",
     "test:repair-tax-confirmation:db": "node --env-file-if-exists=.env scripts/qa/run-inspection-maintenance-integration.js --browser-script scripts/qa/workorder-repair-tax-confirmation.integration.test.js"

@@ -196,6 +196,41 @@ function verifyCharges(projection, profileVersionId) {
   assert.equal(parts.tax, expectedTax);
   assert.equal(parts.taxTreatment, "exclusive");
   assert.ok(Math.abs(parts.taxComponents.reduce((sum, component) => sum + Number(component.rate), 0) - rate.rate * 100) < 1e-8);
+  assert.equal(labor.taxCategory, "ordinary_repair_labor");
+  assert.equal(parts.taxCategory, "replacement_part");
+  for (const line of [labor, parts]) {
+    assert.equal(line.source.taxCategoryCode, line.taxCategory);
+    assert.equal(line.source.transactionContext, "ordinary_retail_repair");
+    assert.ok(Number(line.source.taxSetupVersion) >= 1);
+  }
+}
+
+async function verifyStaffPdf(revisionId, label) {
+  const response = await page.request.post(`${base}/api/customer-documents/export`, { data: { revisionId } });
+  assert.equal(response.status(), 200, `${label} PDF export succeeds.`);
+  assert.match(response.headers()["content-type"] || "", /^application\/pdf/);
+  assert.match((await response.body()).subarray(0, 8).toString("ascii"), /^%PDF-/);
+}
+
+async function verifyMobileDocument(target, label) {
+  await target.setViewportSize({ width: 390, height: 844 });
+  await target.evaluate(() => document.fonts.ready);
+  const geometry = await target.evaluate(() => ({ document: document.documentElement.scrollWidth, viewport: innerWidth }));
+  assert.ok(geometry.document <= geometry.viewport + 1, `${label} fits the phone viewport.`);
+  await screenshot(target, `${label}-phone`);
+  await target.setViewportSize({ width: 1440, height: 900 });
+}
+
+function taxEvidence(projection) {
+  return projection.lines.map((line) => ({
+    type: line.type,
+    taxCategory: line.taxCategory,
+    tax: line.tax,
+    taxTreatment: line.taxTreatment,
+    transactionContext: line.source.transactionContext,
+    taxSetupVersion: line.source.taxSetupVersion,
+    taxPolicyVersion: line.source.taxPolicyVersion,
+  }));
 }
 
 try {
@@ -219,10 +254,25 @@ try {
     [customerAccountId, companyId, officeId],
   );
   await pool.query(
-    `insert into parts_catalog(id,company_id,normalized_part_number,part_number,description,uom_code,tracking_mode)
-     values($1,$2,'BRAKE1','BRAKE-1','Brake hose','ea','quantity')`,
+    `insert into parts_catalog(id,company_id,normalized_part_number,part_number,description,uom_code,tracking_mode,tax_category_code)
+     values($1,$2,'BRAKE1','BRAKE-1','Brake hose','ea','quantity','replacement_part')`,
     [catalogPartId, companyId],
   );
+  await pool.query(
+    "update local_labor_products set tax_category_code='ordinary_repair_labor' where company_id=$1 and id=$2",
+    [companyId, labor.id],
+  );
+  const { rows: [savedTaxCategories] } = await pool.query(
+    `select part.tax_category_code as part_category, labor.tax_category_code as labor_category
+       from parts_catalog part
+       join local_labor_products labor on labor.id=$2 and labor.company_id=part.company_id
+      where part.id=$1 and part.company_id=$3`,
+    [catalogPartId, labor.id, companyId],
+  );
+  assert.deepEqual(savedTaxCategories, {
+    part_category: "replacement_part",
+    labor_category: "ordinary_repair_labor",
+  }, "The real-tax fixture uses saved catalog categories, not per-job tax selectors.");
   await pool.query(
     `insert into inventory_part_selling_policy_versions
        (company_id,location_id,catalog_part_id,version,method,value,currency,reason,created_by,idempotency_key,request_hash)
@@ -267,11 +317,15 @@ try {
   const zipField = page.getByRole("textbox", { name: "ZIP code", exact: true });
   assert.equal(await zipField.inputValue(), zip, "The publicly listed shop address supplies the saved ZIP.");
   await zipField.fill(zip);
+  const standardRepairs = page.getByRole("checkbox", { name: "Standard customer repairs at this shop", exact: true });
+  await standardRepairs.check();
+  assert.equal(await standardRepairs.isChecked(), true, "The fixture explicitly enables saved categories for standard customer repairs.");
   assert.equal(await page.getByLabel("Business address", { exact: true }).count(), 0);
   await screenshot(page, "zip-entry");
   const { proposal } = await postByClick(page, "/setup/preview", page.getByRole("button", { name: "Find tax settings", exact: true }));
   assert.equal(proposal.address, shopAddress);
   assert.equal(proposal.profile.mode, "automatic");
+  assert.equal(proposal.defaultTransactionContext, "ordinary_retail_repair");
   assert.ok(Math.abs(proposal.profile.components.reduce((sum, component) => sum + Number(component.rate), 0) - rate.rate * 100) < 1e-8);
   await page.getByRole("heading", { name: "Review tax setup", exact: true }).waitFor();
   assert.deepEqual(await taxConfiguration(), prior, "Review alone leaves address, setup, saved rate versions and audit unchanged.");
@@ -287,6 +341,7 @@ try {
   assert.equal(location.taxSetup.status, "ready");
   assert.equal(location.taxSetup.taxProfileVersionId, profileVersionId);
   assert.equal(saved.setup.tax_profile_version_id, profileVersionId);
+  assert.equal(saved.setup.default_transaction_context, "ordinary_retail_repair");
   assert.equal(saved.address, shopAddress);
   assert.equal(saved.audits, prior.audits + 1);
   assert.equal(saved.versions, prior.versions + 1);
@@ -341,13 +396,9 @@ try {
   }
 
   async function workorderState(id, expected) {
-    const { rows: [row] } = await pool.query("select status,progress_version,form_data from operational_workorders where id=$1", [id]);
+    const { rows: [row] } = await pool.query("select status,progress_version from operational_workorders where id=$1", [id]);
     if (expected) assert.equal(row.status, expected);
-    const { laborTaxKind, partsTaxKind, repairTaxConfirmed } = row.form_data;
-    return {
-      version: Number(row.progress_version), status: row.status,
-      classification: { laborTaxKind, partsTaxKind, repairTaxConfirmed },
-    };
+    return { version: Number(row.progress_version), status: row.status };
   }
 
   const workflows = [];
@@ -368,7 +419,6 @@ try {
         formData: {
           customerCompanyName: "Brake Test Fleet", customerAccountId, unitNo, unitType: "Truck",
           laborHours: "1", laborProduct: { productId: labor.id, name: labor.name, code: labor.code, uomCode: labor.uom_code },
-          laborTaxKind: "ordinary_repair", partsTaxKind: "replacement_parts", repairTaxConfirmed: true,
           parts: [{
             catalogPartId, partNo: "BRAKE-1", qty: "2", uomCode: "ea",
             trackingMode: "quantity", repairOrder: "Replace and test brake hoses",
@@ -378,6 +428,8 @@ try {
       },
     } }));
     await page.goto(`${base}/?view=create&draft=${draft.id}`);
+    const categoryBlocker = page.getByText("Set the tax category for BRAKE-1 in Inventory before billing.", { exact: true });
+    assert.equal(await categoryBlocker.count(), 0, "Saved catalog tax categories must keep Documents available for billing.");
     const openDocuments = page.getByRole("button", { name: "Open documents", exact: true }).first();
     const issueEstimate = page.getByRole("button", { name: "Issue Estimate", exact: true });
     await issueEstimate.or(openDocuments).first().waitFor();
@@ -385,6 +437,7 @@ try {
     const { revision: estimate } = await postByClick(page, "/customer-documents/revisions", issueEstimate);
     const issuedEstimate = await savedRevision(estimate.id);
     verifyCharges(issuedEstimate.snapshot, profileVersionId);
+    await verifyStaffPdf(estimate.id, `${label} Estimate`);
     const quotedStock = await stockBalance(available, 0);
     const countUnitWorkorders = async () => (await pool.query(
       "select id from operational_workorders where company_id=$1 and asset_id=$2", [companyId, assetId],
@@ -403,6 +456,7 @@ try {
       const total = portal.getByRole("region", { name: "Document total", exact: true });
       await total.getByText(`$${expectedTax}`, { exact: true }).waitFor();
       await total.getByText(`$${expectedTotal}`, { exact: true }).waitFor();
+      await verifyMobileDocument(portal, `${label}-estimate`);
       if (required) {
         await portal.getByRole("button", { name: "Approve estimate", exact: true }).click();
         await portal.getByRole("region", { name: "Respond to this estimate" }).getByLabel("Your name", { exact: true }).fill("QA Fleet Manager");
@@ -431,7 +485,7 @@ try {
     assert.equal(await countUnitWorkorders(), 1);
     const reservedStock = await stockBalance(available, 2);
     await workorderStock(workorderId, "reserved");
-    const createdState = await workorderState(workorderId);
+    await workorderState(workorderId);
     assert.deepEqual(await savedRevision(estimate.id), issuedEstimate);
 
     stage = `${label} complete repairs and confirm installation`;
@@ -440,7 +494,7 @@ try {
     const confirm = page.getByRole("dialog", { name: "Are all parts installed?" });
     await postByClick(page, `/${workorderId}/mark-done`, confirm.getByRole("button", { name: "Yes, work is done", exact: true }));
     await confirm.waitFor({ state: "hidden" });
-    const completedState = await workorderState(workorderId, "mechanic_done");
+    await workorderState(workorderId, "mechanic_done");
     const installedStock = await stockBalance(available, 2);
     await workorderStock(workorderId, "installed_pending_approval");
 
@@ -459,33 +513,19 @@ try {
 
     if (required) await approveWorkorder();
     stage = `${label} Invoice review and issuance`;
-    const invoiceState = await workorderState(workorderId, required ? "closed" : "mechanic_done");
-    const expectedClassification = { laborTaxKind: "ordinary_repair", partsTaxKind: "replacement_parts", repairTaxConfirmed: true };
-    // If a workflow loses its classifications, preserve both the exact step
-    // where they disappeared and the resulting customer Invoice API failure.
-    if (invoiceState.classification.repairTaxConfirmed !== true
-      || invoiceState.classification.partsTaxKind !== expectedClassification.partsTaxKind) {
-      const diagnosis = await page.request.post(`${base}/api/customer-documents/previews`, { data: {
-        ...scope, documentType: "invoice",
-        source: { kind: "workorder", id: workorderId, expectedVersion: invoiceState.version },
-      } });
-      const { code, message } = await diagnosis.json();
-      await writeFile(join(artifacts, `${label}-classification-failure.json`), JSON.stringify({
-        createdState, completedState, invoiceState, invoicePreview: { status: diagnosis.status(), code, message },
-      }, null, 2) + "\n");
-    }
-    assert.deepEqual(createdState.classification, expectedClassification, "Exact quoted reservations preserve the confirmed repair tax treatment.");
-    assert.deepEqual(completedState.classification, expectedClassification, "Installing the same quoted parts preserves their confirmed tax treatment.");
-    assert.deepEqual(invoiceState.classification, expectedClassification, "Manager review preserves confirmed tax treatment for unchanged parts.");
+    await workorderState(workorderId, required ? "closed" : "mechanic_done");
     await openWorkorderTool("Documents");
     const { projection } = await postByClick(page, "/customer-documents/previews", page.getByRole("button", { name: "Review Invoice", exact: true }));
     verifyCharges(projection, profileVersionId);
     assert.deepEqual(projection.totals, issuedEstimate.snapshot.totals);
+    assert.deepEqual(taxEvidence(projection), taxEvidence(issuedEstimate.snapshot));
     const { revision: invoice } = await postByClick(page, "/customer-documents/revisions", page.getByRole("button", { name: "Issue final Invoice", exact: true }));
     assert.equal(invoice.approvedEstimateRevisionId, required ? estimate.id : null);
     const issuedInvoice = await savedRevision(invoice.id);
     verifyCharges(issuedInvoice.snapshot, profileVersionId);
     assert.deepEqual(issuedInvoice.snapshot.totals, issuedEstimate.snapshot.totals);
+    assert.deepEqual(taxEvidence(issuedInvoice.snapshot), taxEvidence(issuedEstimate.snapshot));
+    await verifyStaffPdf(invoice.id, `${label} Invoice`);
     await page.getByRole("button", { name: "Invoice", exact: true }).waitFor();
     const invoiceTotal = page.getByRole("article", { name: /^Invoice / }).getByRole("region", { name: "Document total", exact: true });
     await invoiceTotal.getByText(`$${expectedTax}`, { exact: true }).waitFor();
@@ -493,7 +533,7 @@ try {
     await page.setViewportSize({ ...viewport, height: 1160 });
     await invoiceTotal.scrollIntoViewIfNeeded();
     await screenshot(page, `${label}-invoice`);
-    await page.setViewportSize(viewport);
+    await verifyMobileDocument(page, `${label}-invoice`);
     if (!required) await approveWorkorder();
     assert.deepEqual(await savedRevision(estimate.id), issuedEstimate);
     assert.deepEqual(await savedRevision(invoice.id), issuedInvoice);

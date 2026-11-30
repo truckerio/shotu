@@ -33,6 +33,7 @@ import {
 import { handleConfigApi } from "./src/server/routes/config.routes.js";
 import { handleAdminApi } from "./src/server/routes/admin.routes.js";
 import { handleIntegrationsApi } from "./src/server/routes/integrations.routes.js";
+import { handleReportsApi } from "./src/server/routes/reports.routes.js";
 import { handleMechanicApi } from "./src/server/routes/mechanic.routes.js";
 import { handleOfficeApi } from "./src/server/routes/office.routes.js";
 import { handlePartsHelperApi } from "./src/server/routes/parts-helper.routes.js";
@@ -781,6 +782,7 @@ async function handleApi(req, res) {
   if (await handleCustomerDirectoryApi(req, res, url, helpers)) return;
   if (await handleVehiclesApi(req, res, url, helpers)) return;
   if (await handleIntegrationsApi(req, res, url, helpers)) return;
+  if (await handleReportsApi(req, res, url, helpers, { renderHtmlToPdf, tempDir })) return;
   if (await handleMechanicApi(req, res, url, helpers)) return;
   if (await handleInventoryUnitWorkorderApi(req, res, url, helpers)) return;
   if (await handleInventoryReuseApi(req, res, url, helpers)) return;

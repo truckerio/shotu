@@ -7,7 +7,6 @@ import './inventory-tables.css';
 import { InventoryPurchases } from './InventoryPurchases.jsx';
 import { consumePurchaseReceiptHandoff } from './purchase-receipt-handoff.js';
 import { InventoryStockTasks } from './InventoryStockTasks.jsx';
-import { InventoryReports } from './InventoryReports.jsx';
 import { InventoryTaskQueue } from './InventoryTaskQueue.jsx';
 import { Dropdown } from "../../components/forms/Dropdown.jsx";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
@@ -60,6 +59,7 @@ function loadInventoryCountPanel() {
   return inventoryCountPanelPromise;
 }
 const InventoryCountImportPanel = lazy(loadInventoryCountPanel);
+const ReportsWorkspace = lazy(() => import("../reports/ReportsWorkspace.jsx").then((module) => ({ default: module.ReportsWorkspace })));
 const INVENTORY_SECTIONS = [{ id: "stock", label: "Stock" }, { id: "purchases", label: "Purchasing" }, { id: "tasks", label: "Tasks" }, { id: "reports", label: "Reports" }];
 const normalizeInventorySection = (section) => section === "inbound" ? "purchases" : section;
 
@@ -619,7 +619,7 @@ export function InventoryWorkspace({ actorId = "", canApplyInventoryCount = fals
       </>}
       <section className="operational-collection-surface inventory-section-surface" aria-label={`${INVENTORY_SECTIONS.find((section) => section.id === inventorySection)?.label || "Stock"} workspace`}>
       {inventorySection==='purchases'?<InventoryPurchases locations={locations} actorId={actorId} view={inventorySection} initialReceiptHandoff={inboundReceiptHandoff} onReceiptHandoffConsumed={consumeInboundReceiptHandoff} initialPurchaseOrderId={reportPurchaseOrderId} initialPurchaseOrderNumber={reportPurchaseOrderNumber} initialPurchaseLocationId={reportPurchaseOrderLocationId} initialLocationId={purchaseLocationId} onLocationChange={changePurchaseLocation} initialInboundSource={inboundSource} initialInboundOpen={initialParams.get("inventorySection")==="inbound"||activeSection==="inbound"} initialInboundLocationId={initialParams.get("taskLocation")||""} onInvoice={(requestedLocationId,invoiceRunId="")=>openInvoiceWorkflow(invoiceRunId,requestedLocationId)} onStock={(requestedLocationId)=>setReceivingPart({receiptLocationId:requestedLocationId})}/>:null}
-      {inventorySection==='reports'?<InventoryReports locations={locations}/>:null}
+      {inventorySection==='reports'?<Suspense fallback={<p role="status">Loading reports…</p>}><ReportsWorkspace locations={locations}/></Suspense>:null}
       {inventorySection==='tasks'?taskWorkflow?<section className="inventory-task-owner"><IconButton icon={ArrowLeft} label="Back to My work" onClick={closeTaskOwner} />{taskWorkflow.kind==='custody'?<InventoryCustodyWorkspace locations={locations} actorId={actorId} initialTab="returns" initialLocationId={taskLocationId} initialCaseId={taskWorkflow.task.sourceId} onCaseChange={changeCustodyCase} hidePrimaryTabs/>:<InventoryStockTasks
           key={taskSection}
           locations={locations}
