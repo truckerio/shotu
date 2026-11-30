@@ -25,6 +25,7 @@ import { StoragePositionPicker } from "./StoragePositionPicker.jsx";
 import {
   clearCustodyRecovery,
   custodyCommandBody,
+  custodyEventLabel,
   custodyReleaseBlocker,
   readCustodyRecovery,
   saveCustodyRecovery,
@@ -984,7 +985,7 @@ export function InventoryCustodyWorkspace({
               {detail.timeline.map((event, index) => (
                 <li key={event.id || index}>
                   <strong>
-                    {event.label || event.eventType || event.type || "Updated"}
+                    {custodyEventLabel(event)}
                   </strong>
                   <span>
                     {event.at

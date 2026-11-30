@@ -38,7 +38,7 @@ try {
     await context.route("**/api/inventory-reuse/units/*", (route) => {
       const unitId = route.request().url().split("/units/")[1].split("?")[0];
       const item = cases.find((entry) => (entry.unitId || entry.takeoffItemId) === unitId);
-      return route.fulfill({ json: { case: item, unit: { id: item.unitId || item.takeoffItemId, serialNumber: item.serialNumber, status: item.takeoffItemId ? "released" : "removed", custodyHolderType: item.takeoffItemId ? "inventory_location" : "handoff", conditionCode: "unknown" }, capabilities: { receive: true }, timeline: [] } });
+      return route.fulfill({ json: { case: item, unit: { id: item.unitId || item.takeoffItemId, serialNumber: item.serialNumber, status: item.takeoffItemId ? "released" : "removed", custodyHolderType: item.takeoffItemId ? "inventory_location" : "handoff", conditionCode: "unknown" }, capabilities: { receive: true }, timeline: [{ eventType: "removed" }, { eventType: "reuse_received" }, { eventType: "reuse_routed" }, { eventType: "reuse_released" }, { type: "future_stock_event" }] } });
     });
     await context.route("**/api/inventory-reuse/cases/*", (route) => {
       const caseId = route.request().url().split("/cases/")[1].split("?")[0];
@@ -84,6 +84,8 @@ try {
     await status.getByText("Returned to stock", { exact: true }).waitFor();
     await status.getByText("QA returned bin", { exact: true }).waitFor();
     assert.equal(await status.getByText("Not available", { exact: true }).count(), 0, "a completed aggregate return must show its outcome, not exact-unit availability");
+    const history = page.locator(".inventory-custody-timeline strong");
+    assert.deepEqual(await history.allTextContents(), ["Part removed", "Part received", "Next step selected", "Returned to stock", "Future stock event"], "history must use plain language, including unknown event fallbacks");
   } finally {
     await context.close();
   }

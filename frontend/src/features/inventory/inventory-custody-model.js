@@ -107,3 +107,34 @@ export function clearCustodyRecovery(storage, scope) {
     return false;
   }
 }
+
+const CUSTODY_EVENT_LABELS = {
+  removed: "Part removed",
+  reuse_received: "Part received",
+  reuse_routed: "Next step selected",
+  reuse_released: "Returned to stock",
+  reuse_hold: "Placed on hold",
+  reuse_repair_started: "Repair started",
+  reuse_repair_completed: "Repair completed",
+  reuse_core_returned: "Core returned",
+  reuse_scrapped: "Part scrapped",
+  reuse_quarantine_resolved: "Quarantine resolved",
+  receipt_staged: "Receipt prepared",
+  receipt_confirmed: "Receipt confirmed",
+  receipt_recorded: "Added to inventory",
+  reconciliation_required: "Stock needs review",
+  reserved: "Part reserved",
+  issued: "Part issued",
+  installed_pending_approval: "Installation awaiting approval",
+  installed: "Part installed",
+  returned: "Part returned",
+  removed_returned_to_stock: "Returned to stock",
+  void: "Record voided",
+};
+
+export function custodyEventLabel(event = {}) {
+  const value = String(event?.label || event?.eventType || event?.type || "").trim();
+  if (!value) return "Updated";
+  if (Object.hasOwn(CUSTODY_EVENT_LABELS, value)) return CUSTODY_EVENT_LABELS[value];
+  return value.replaceAll("_", " ").replace(/^./, (first) => first.toUpperCase());
+}
