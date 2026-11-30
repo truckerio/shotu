@@ -2,18 +2,66 @@ import { z } from "zod";
 import { getPool } from "../../db/pool.js";
 import { inventoryNotFound } from "./inventory.errors.js";
 import { effectiveInventoryScope } from "./inventory-effective-scope.js";
+import { queryInventoryUsageAnalytics } from "./inventory-usage-analytics.service.js";
 
-const schema = z.object({
+const baseFields = {
   locationId: z.string().uuid(),
   page: z.coerce.number().int().positive().max(100000).default(1),
-  section: z.enum(["stock", "reconciliation"]).optional(),
-}).strict();
+};
+const dateField = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Enter a date in YYYY-MM-DD format.").refine((value) => {
+  const parsed = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(parsed.valueOf()) && parsed.toISOString().slice(0, 10) === value;
+}, "Enter a valid calendar date.");
+const timezoneField = z.string().trim().min(1).max(100).refine((value) => {
+  try { new Intl.DateTimeFormat("en-US", { timeZone: value }).format(); return true; } catch { return false; }
+}, "Enter a valid timezone.");
+const periodFields = { from: dateField.optional(), to: dateField.optional(), timezone: timezoneField.default("UTC") };
+const schema = z.union([
+  z.object({ ...baseFields, section: z.literal("usage"), ...periodFields,
+    currency: z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/, "Enter a three-letter currency code.").default("USD"),
+    includeEvidence: z.enum(["true", "false"]).transform((value) => value === "true").default("false"),
+    catalogPartId: z.string().uuid().optional(), evidenceFrom: dateField.optional(), evidenceTo: dateField.optional(),
+  }).strict(),
+  z.object({ ...baseFields, section: z.literal("stock"), ...periodFields }).strict(),
+  z.object({ ...baseFields, section: z.literal("reconciliation") }).strict(),
+  z.object({ ...baseFields, section: z.undefined().optional() }).strict(),
+]);
 
 const CUSTODY_LIMIT = 100;
 const REPORT_LIMIT = 100;
 
+function dateInTimezone(timezone, date = new Date()) {
+  const parts = new Intl.DateTimeFormat("en-CA", { timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(date);
+  const value = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  return `${value.year}-${value.month}-${value.day}`;
+}
+
+function shiftDate(date, days) {
+  const value = new Date(`${date}T00:00:00Z`);
+  value.setUTCDate(value.getUTCDate() + days);
+  return value.toISOString().slice(0, 10);
+}
+
+function resolvePeriod(input) {
+  const to = input.to || dateInTimezone(input.timezone);
+  const from = input.from || shiftDate(to, -29);
+  const span = Math.floor((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86400000) + 1;
+  if (span <= 0) throw new z.ZodError([{ code: "custom", path: ["to"], message: "The end date must be on or after the start date." }]);
+  if (span > 366) throw new z.ZodError([{ code: "custom", path: ["from"], message: "Usage report periods cannot exceed 366 days." }]);
+  const evidenceFrom = input.evidenceFrom || from;
+  const evidenceTo = input.evidenceTo || to;
+  if (evidenceFrom < from || evidenceTo > to || evidenceTo < evidenceFrom) {
+    throw new z.ZodError([{ code: "custom", path: ["evidenceFrom"], message: "Evidence dates must be an ordered range within the report period." }]);
+  }
+  return { from, to, timezone: input.timezone, evidenceFrom, evidenceTo };
+}
+
 export async function getInventoryReports(params, context, dependencies = {}) {
-  const { locationId, page, section } = schema.parse(Object.fromEntries(params));
+  const rawInput = Object.fromEntries(params);
+  const input = schema.parse(rawInput);
+  const { locationId, page, section } = input;
+  const period = section === "usage" || section === "stock" ? resolvePeriod(input) : null;
+  const explicitStockPeriod = section === "stock" && ["from", "to", "timezone"].some((key) => Object.hasOwn(rawInput, key));
   const client = await (dependencies.pool || getPool()).connect();
   try {
     await client.query("begin isolation level repeatable read read only");
@@ -29,7 +77,23 @@ export async function getInventoryReports(params, context, dependencies = {}) {
       message: "Reports require Office or Admin access.",
     });
 
+    if (section === "usage") {
+      const result = await (dependencies.queryUsageAnalytics || queryInventoryUsageAnalytics)(client, {
+        companyId: location.company_id, locationId, page,
+        ...period, currency: input.currency, includeEvidence: input.includeEvidence,
+        catalogPartId: input.catalogPartId, evidenceFrom: period.evidenceFrom, evidenceTo: period.evidenceTo,
+      });
+      await client.query("commit");
+      return result;
+    }
+
     if (section === "stock") {
+      const periodPredicate = explicitStockPeriod
+        ? "m.created_at>=($5::date::timestamp at time zone $7) and m.created_at<(($6::date+1)::timestamp at time zone $7)"
+        : "m.created_at>=now()-interval '30 days'";
+      const queryValues = explicitStockPeriod
+        ? [location.company_id, locationId, REPORT_LIMIT, (page - 1) * REPORT_LIMIT, period.from, period.to, period.timezone]
+        : [location.company_id, locationId, REPORT_LIMIT, (page - 1) * REPORT_LIMIT];
       const result = await client.query(`with filtered as (
         select i.id as inventory_item_id,p.id,p.part_number,p.description,i.uom_code,i.quantity_on_hand,i.quantity_reserved,i.company_id,i.location_id,i.catalog_part_id
         from inventory_items i join parts_catalog p on p.company_id=i.company_id and p.id=i.catalog_part_id
@@ -46,11 +110,12 @@ export async function getInventoryReports(params, context, dependencies = {}) {
         coalesce(used.quantity,0) as used_last_30_days,totals.total
       from totals left join page_rows on true
       left join lateral(select sum(quantity) as quantity from inventory_stock_tasks t where t.company_id=page_rows.company_id and t.location_id=page_rows.location_id and t.catalog_part_id=page_rows.catalog_part_id and t.kind='damage' and t.status in ('inspection','repair')) held on page_rows.inventory_item_id is not null
-      left join lateral(select -sum(quantity_delta) as quantity from inventory_stock_movements m where m.company_id=page_rows.company_id and m.location_id=page_rows.location_id and m.catalog_part_id=page_rows.catalog_part_id and m.movement_type='issue' and m.created_at>=now()-interval '30 days') used on page_rows.inventory_item_id is not null
-      order by page_rows.part_number nulls last,page_rows.id,page_rows.inventory_item_id`, [location.company_id, locationId, REPORT_LIMIT, (page - 1) * REPORT_LIMIT]);
+      left join lateral(select -sum(quantity_delta) as quantity from inventory_stock_movements m where m.company_id=page_rows.company_id and m.location_id=page_rows.location_id and m.catalog_part_id=page_rows.catalog_part_id and m.movement_type='issue' and ${periodPredicate}) used on page_rows.inventory_item_id is not null
+      order by page_rows.part_number nulls last,page_rows.id,page_rows.inventory_item_id`, queryValues);
       const total = Number(result.rows[0]?.total || 0);
       await client.query("commit");
-      return { items: result.rows.filter((row) => row.inventory_item_id).map(({ total: _total, ...row }) => row), total, page, pageCount: Math.ceil(total / REPORT_LIMIT), pageSize: REPORT_LIMIT };
+      return { items: result.rows.filter((row) => row.inventory_item_id).map(({ total: _total, ...row }) => row), total, page, pageCount: Math.ceil(total / REPORT_LIMIT), pageSize: REPORT_LIMIT,
+        ...(explicitStockPeriod ? { period: { from: period.from, to: period.to, timezone: period.timezone } } : {}) };
     }
 
     if (section === "reconciliation") {

@@ -1,0 +1,30 @@
+.inventory-reports { gap:0; }
+.inventory-reports-heading { display:flex; align-items:center; justify-content:space-between; gap:20px; flex-wrap:wrap; margin-bottom:24px; }
+.inventory-reports-heading h2 { margin:0; color:#1d1d1f; font-size:24px; font-weight:600; letter-spacing:-.6px; }
+.inventory-reports-heading p { margin:6px 0 0; color:#62626a; font-size:13px; line-height:1.5; }
+.inventory-reports .inventory-workflow-toolbar { gap:8px; }
+.inventory-reports .inventory-workflow-toolbar > label { margin-right:auto; }
+.inventory-reports .inventory-workflow-toolbar .button { min-height:44px; font-size:13px; }
+.inventory-reports > .checkpoint-collection { margin-bottom:24px; }
+.inventory-reports .inventory-report-table { border:0; border-radius:0; }
+.inventory-reports .inventory-report-table [role="columnheader"] { background:transparent; text-transform:none; font-weight:500; color:#62626a; font-size:12px; }
+.inventory-reports > details { border-top:1px solid #e8e8ed; }
+.inventory-reports > details > summary { display:flex; align-items:center; min-height:52px; gap:12px; padding:8px 4px; cursor:pointer; color:#1d1d1f; font-size:14px; font-weight:500; list-style:none; }
+.inventory-reports > details > summary::-webkit-details-marker { display:none; }
+.inventory-reports > details > summary::after { content:"⌄"; margin-left:auto; color:#62626a; font-size:18px; line-height:1; }
+.inventory-reports > details[open] > summary::after { transform:rotate(180deg); }
+.inventory-reports > details > :not(summary) { margin:0 0 16px; }
+.inventory-reports > details > p { color:#62626a; font-size:13px; line-height:1.5; }
+.inventory-reports .operational-data-cell-content strong,.inventory-reports .operational-data-cell-content small { display:block; overflow-wrap:anywhere; }
+.inventory-reports .operational-data-cell-content small { margin-top:4px; color:#62626a; font-size:12px; line-height:1.4; }
+.stock-usage-charts { margin:0 0 24px; }
+.stock-usage-coverage { margin:16px 0 0; color:#62626a; font-size:12px; line-height:1.5; }
+.stock-usage-evidence { margin-top:20px; padding-top:20px; border-top:1px solid #e8e8ed; }
+.stock-usage-evidence h3 { margin:0 0 12px; font-size:15px; }
+.stock-usage-evidence > header { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.stock-usage-evidence > header h3 { margin:0; }
+.stock-usage-evidence > header button { min-height:36px; border:0; background:transparent; color:#0071e3; font:inherit; cursor:pointer; }
+.inventory-reports [aria-label="Custody totals"] { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:8px 16px; margin:0 0 16px; padding:0; list-style:none; }
+.inventory-reports [aria-label="Custody totals"] li { color:#62626a; font-size:12px; }
+.inventory-reports [aria-label="Custody totals"] strong { color:#1d1d1f; font-variant-numeric:tabular-nums; }
+@media(max-width:700px){.inventory-reports-heading{align-items:flex-start;gap:16px}.inventory-reports-heading h2{font-size:22px}.inventory-reports-heading .inventory-workflow-toolbar{display:grid;grid-template-columns:auto minmax(0,1fr);width:100%}.inventory-reports .inventory-workflow-toolbar > label{grid-column:1/-1}.inventory-reports .inventory-workflow-toolbar .button{width:auto;min-width:0;font-size:12px}.inventory-reports > details > summary{min-height:48px}}

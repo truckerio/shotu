@@ -367,6 +367,67 @@ test("every advertised tab panel relationship resolves to an existing panel", as
 });
 
 
+test("stock uses its shop and scoped date filters while ignoring retained purchase filters", async () => {
+  const page = await newPage();
+  try {
+    await page.route("**/api/office/inventory/reports?*", route => route.fulfill({ contentType: "application/json", body: JSON.stringify({ items: [], page: 1, pageCount: 1, total: 0 }) }));
+    await page.goto(`${base}/?reportLocation=first&reportView=stock&reportCurrency=USD&reportSupplier=retained`);
+    const filters = page.getByRole("button", { name: "Filters", exact: true });
+    assert.equal((await filters.getAttribute("class")).includes("is-active"), false, "Hidden purchase filters do not mark Stock as filtered");
+    await filters.click();
+    const dialog = page.getByRole("dialog", { name: "Filters", exact: true });
+    assert.equal(await dialog.locator(".dropdown-select button").count(), 1);
+    assert.equal(await dialog.locator('input[type="date"]').count(), 2);
+    await dialog.locator(".dropdown-select button").click();
+    await page.getByRole("option", { name: "Second shop", exact: true }).click();
+    await page.getByRole("button", { name: "Done", exact: true }).click();
+    assert.equal(new URL(page.url()).searchParams.get("reportLocation"), "second");
+    await page.reload();
+    await page.locator('[aria-label="Report scope"]').getByText("Second shop", { exact: true }).waitFor();
+  } finally { await page.close(); }
+});
+
+test("highest parts cost retains its alternate view and exposes a cost-only currency", async () => {
+  const page = await newPage();
+  try {
+    await page.route("**/api/office/inventory/reports?*", route => route.fulfill({ contentType: "application/json", body: JSON.stringify({ items: [], page: 1, pageCount: 1, total: 0 }) }));
+    await page.goto(`${base}/?reportLocation=first&reportView=stock-cost`);
+    await page.getByRole("button", { name: "Filters", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Filters", exact: true });
+    assert.equal(await dialog.getByText("Cost currency", { exact: false }).count(), 1);
+    await page.getByRole("button", { name: "Done", exact: true }).click();
+    assert.equal(new URL(page.url()).searchParams.get("reportView"), "stock-cost");
+  } finally { await page.close(); }
+});
+
+test("one-sided Stock dates persist through reload instead of snapping to the default period", async () => {
+  const page = await newPage();
+  try {
+    await page.clock.setFixedTime(new Date("2026-11-30T12:00:00"));
+    await page.route("**/api/office/inventory/reports?*", route => route.fulfill({ contentType: "application/json", body: JSON.stringify({ items: [], page: 1, pageCount: 1, total: 0 }) }));
+    await page.goto(`${base}/?reportLocation=first&reportView=stock`);
+    await page.getByRole("button", { name: "Filters", exact: true }).click();
+    await page.getByRole("button", { name: /Open calendar for Report to/ }).click();
+    await page.getByRole("gridcell", { name: /November 29, 2026/ }).click();
+    await page.getByRole("button", { name: "Done", exact: true }).click();
+    assert.equal(new URL(page.url()).searchParams.get("reportTo"), "2026-11-29");
+    await page.reload();
+    await page.getByRole("button", { name: "Filters", exact: true }).click();
+    assert.match(await page.getByRole("dialog", { name: "Filters", exact: true }).innerText(), /To\n11\n\/\n29\n\/\n2026/);
+  } finally { await page.close(); }
+});
+
+test("selecting Stock from Ask returns to the Reports tab", async () => {
+  const page = await newPage();
+  try {
+    await page.goto(`${base}/?reportLocation=first&reportTab=ask`);
+    await page.getByRole("tab", { name: "Ask", exact: true }).waitFor();
+    await page.getByRole("button", { name: "Report view" }).click();
+    await page.getByRole("option", { name: "Stock", exact: true }).click();
+    assert.equal(await page.getByRole("tab", { name: "Reports", exact: true }).getAttribute("aria-selected"), "true");
+  } finally { await page.close(); }
+});
+
 test("choosing a real catalog result applies its normalized id and persists price-history scope", async () => {
   const page = await newPage();
   try {

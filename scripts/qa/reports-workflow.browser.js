@@ -7,6 +7,7 @@ import {
   copyFile,
   mkdir,
   mkdtemp,
+  readFile,
   symlink,
   writeFile,
 } from "node:fs/promises";
@@ -17,6 +18,7 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "playwright";
 import { seedInspectionMaintenanceBase } from "./inspection-maintenance-fixture.js";
+import { seedStockUsageAnalyticsFixture } from "./stock-usage-analytics-fixture.js";
 
 assert.equal(
   process.env.RUN_INSPECTION_MAINTENANCE_INTEGRATION,
@@ -153,6 +155,9 @@ async function login(ctx, credentials) {
   return p;
 }
 const post = (ctx, path, data) => ctx.request.post(`${base}${path}`, { data });
+const stockUsageReport = (ctx, locationId, options = {}) => ctx.request.get(`${base}/api/office/inventory/reports?${new URLSearchParams({
+  locationId, section: "usage", from: "2026-11-01", to: "2026-11-30", timezone: "America/Los_Angeles", currency: "USD", ...options,
+})}`);
 async function digest(companyId) {
   return JSON.stringify(
     (
@@ -288,6 +293,7 @@ try {
     special: { 1: "held", 2: "rejected", 3: "shortage" },
   });
   await receipt(f, { prefix: "CAD", currency: "CAD", count: 1 });
+  const stockUsage = await seedStockUsageAnalyticsFixture(pool, f);
   server = spawn(process.execPath, ["server.js"], {
     cwd: app,
     env: process.env,
@@ -297,6 +303,8 @@ try {
   browser = await chromium.launch();
   const office = await browser.newContext({
       viewport: { width: 1440, height: 900 },
+      timezoneId: "America/Los_Angeles",
+      locale: "en-US",
     }),
     mechanic = await browser.newContext(),
     other = await browser.newContext(),
@@ -318,6 +326,62 @@ try {
     const r = await post(ctx, "/api/office/reports/run", d);
     assert.equal(r.status(), status, `${label} report boundary`);
   }
+  for (const [ctx, status, label] of [[anon, 401, "anonymous"], [mechanic, 403, "mechanic"], [other, 404, "cross tenant"], [unassigned, 404, "unassigned"]]) {
+    const denied = await stockUsageReport(ctx, f.locationId);
+    assert.equal(denied.status(), status, `${label} Stock usage boundary`);
+  }
+  for (const invalid of [{ from: "2026-02-30" }, { from: "2026-12-01", to: "2026-11-30" }, { timezone: "not-a-timezone" }, { currency: "USD,CAD" }]) {
+    assert.equal((await stockUsageReport(office, f.locationId, invalid)).status(), 400, "Invalid usage scope is rejected");
+  }
+  assert.equal((await stockUsageReport(admin, f.locationId)).status(), 200, "Assigned Admin can read usage analytics");
+  const usageBefore = await digest(f.companyId);
+  const usageResponse = await stockUsageReport(office, f.locationId);
+  assert.equal(usageResponse.status(), 200, await usageResponse.text());
+  const usage = await usageResponse.json();
+  assert.equal(usage.mostUsedParts[0].catalogPartId, stockUsage.parts.topUsedId);
+  assert.equal(usage.mostUsedParts[0].workorderCount, stockUsage.expected.topUsedWorkorderCount);
+  assert.equal(usage.highestPartsCost[0].catalogPartId, stockUsage.parts.highestCostId);
+  assert.equal(usage.highestPartsCost[0].knownCostTotal, stockUsage.expected.highestCostTotal);
+  assert.ok(!usage.highestPartsCost.some(part => part.catalogPartId === stockUsage.parts.uomMismatchId), "Unknown-only costs must not be ranked as zero");
+  assert.equal(usage.highestPartsCost.find(part => part.catalogPartId === stockUsage.parts.zeroCostId)?.knownCostTotal, stockUsage.expected.zeroCostTotal, "A genuinely recorded zero cost remains distinct from unknown");
+  assert.equal(usage.mostUsedParts.find(part => part.catalogPartId === stockUsage.parts.serializedId)?.workorderCount, stockUsage.expected.serializedRemovedCount, "Genuine serialized removal retains historical installation usage");
+  assert.ok(!usage.mostUsedParts.some(part => part.catalogPartId === stockUsage.parts.reversedId), "Reversed usage is excluded");
+  assert.equal(usage.coverage.usageCount, stockUsage.expected.usageCount);
+  assert.equal(usage.coverage.unknownCostUsageCount, stockUsage.expected.unknownCostUsageCount);
+  assert.equal(usage.coverage.knownCostUsageCount, stockUsage.expected.knownCostUsageCount);
+  assert.equal(usage.coverage.partialCostUsageCount, stockUsage.expected.partialCostUsageCount);
+  assert.equal(usage.coverage.otherCurrencyUsageCount, stockUsage.expected.otherCurrencyUsageCount);
+  assert.equal(usage.coverage.legacyRemovalWithoutInstallEvidenceCount, stockUsage.expected.legacyRemovalWithoutInstallEvidenceCount);
+  assert.deepEqual([...usage.coverage.currencies].sort(), stockUsage.expected.currencies);
+  assert.ok(usage.usageOverTime.some(point => point.workorderCount === 0), "Calendar buckets retain days without recorded usage");
+  for (const point of usage.usageOverTime) assert.match(point.periodStart, /^\d{4}-\d{2}-\d{2}$/, "Trend bucket dates have a stable timezone-independent API representation");
+  assert.ok(usage.usageOverTime.some(point => point.periodStart === "2026-11-10"));
+  const weeklyUsage = await (await stockUsageReport(office, f.locationId, { to: "2027-01-31" })).json();
+  assert.equal(weeklyUsage.period.bucket, "week");
+  assert.equal(weeklyUsage.usageOverTime[0].periodStart, "2026-10-26", "Partial weeks retain their true calendar start for drilldown");
+  assert.equal(weeklyUsage.usageOverTime[0].workorderCount, 1);
+  const firstEvidence = await stockUsageReport(office, f.locationId, { includeEvidence: "true", catalogPartId: stockUsage.parts.topUsedId });
+  assert.equal(firstEvidence.status(), 200, await firstEvidence.text());
+  const evidence = (await firstEvidence.json()).evidence;
+  assert.equal(evidence.total, stockUsage.expected.topUsedEvidenceTotal);
+  assert.equal(evidence.pageCount, stockUsage.expected.topUsedPageCount);
+  assert.equal(evidence.items.length, 25);
+  const secondEvidence = (await (await stockUsageReport(office, f.locationId, { includeEvidence: "true", catalogPartId: stockUsage.parts.topUsedId, page: "2" })).json()).evidence;
+  assert.equal(secondEvidence.items.length, stockUsage.expected.topUsedEvidenceTotal - 25);
+  assert.ok([...evidence.items, ...secondEvidence.items].every(item => stockUsage.workorders.topUsed.includes(item.workorderId)));
+  const expandedLegacy = await (await stockUsageReport(office, f.locationId, { from: "2026-10-01", includeEvidence: "true", catalogPartId: stockUsage.parts.serializedId })).json();
+  assert.equal(expandedLegacy.coverage.legacyRemovalWithoutInstallEvidenceCount, 1, "Known installations outside the narrower period are not missing history");
+  assert.ok(expandedLegacy.evidence.items.some(item => item.workorderId === stockUsage.workorders.legacyReusedId), "Reused legacy units retain their later proven installation");
+  assert.equal((await stockUsageReport(office, f.locationId, { includeEvidence: "true", evidenceFrom: "2026-10-01" })).status(), 400, "Evidence cannot escape the selected period");
+  const cadUsage = await (await stockUsageReport(office, f.locationId, { currency: "CAD" })).json();
+  assert.ok(cadUsage.highestPartsCost.length > 0);
+  assert.ok(cadUsage.highestPartsCost.every(part => part.currency === "CAD"), "Cost ranking never mixes currencies");
+  const lateStockPage = await office.request.get(`${base}/api/office/inventory/reports?${new URLSearchParams({ locationId: f.locationId, section: "stock", from: stockUsage.period.from, to: stockUsage.period.to, timezone: stockUsage.period.timezone, page: "2" })}`);
+  assert.equal(lateStockPage.status(), 200, await lateStockPage.text());
+  const lateTopPart = (await lateStockPage.json()).items.find(item => item.id === stockUsage.parts.topUsedId);
+  assert.ok(lateTopPart, "Most-used part is outside the first loaded stock page");
+  assert.equal(lateTopPart.used_last_30_days, stockUsage.expected.topUsedSelectedIssueQuantity);
+  assert.equal(await digest(f.companyId), usageBefore, "Stock usage, costs and drilldowns are read-only");
   let r = await post(admin, "/api/office/reports/run", d);
   assert.equal(
     r.status(),
@@ -435,6 +499,7 @@ try {
     format: "csv",
   });
   assert.equal(r.status(), 409, "stale export");
+  const beforeUi = await digest(f.companyId);
   await page.goto(
     `${base}/?view=inventory&adminView=inventory&inventorySection=reports&reportLocation=${f.locationId}&reportFrom=2026-01-01&reportTo=2026-12-31&reportView=purchases&reportCurrency=USD`,
   );
@@ -547,6 +612,88 @@ try {
   // Half-width CSS viewport covers the reflow required by desktop 200% zoom.
   await page.setViewportSize({ width: 720, height: 450 });
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+  // Stock uses the shared Reports scope and preserves its operational evidence.
+  await page.goto(`${base}/?view=inventory&adminView=inventory&inventorySection=reports&reportView=stock&reportLocation=${f.locationId}&reportFrom=${stockUsage.period.from}&reportTo=${stockUsage.period.to}`);
+  await page.getByRole("heading", { name: "Stock and usage", exact: true }).waitFor();
+  await page.getByRole("heading", { name: "Most used parts", exact: true }).waitFor();
+  const usageChart = page.locator(".reports-chart").filter({ has: page.getByRole("heading", { name: "Most used parts", exact: true }) });
+  assert.equal(await usageChart.getByText(`${stockUsage.expected.topUsedWorkorderCount} jobs`, { exact: true }).count(), 1);
+  await page.getByRole("button", { name: "Export loaded report window", exact: true }).waitFor({ state: "visible" });
+  await page.getByRole("button", { name: "Export loaded report window", exact: true }).click({ trial: true });
+  assert.equal(await page.getByText("Location", { exact: true }).count(), 0, "Shared report filter owns the shop selector");
+  assert.equal(await page.locator(".inventory-reports").count(), 1);
+  assert.equal(await page.locator('.inventory-reports [data-label="Used (30 days)"]').count(), 0, "Scoped mobile cells use the selected-period label");
+  assert.equal(await page.locator(".inventory-reports details[open]").count(), 0, "Supporting stock evidence starts collapsed");
+  for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+    await page.setViewportSize(viewport);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `Stock report fits ${viewport.width}px`);
+    if (viewport.width === 390) {
+      const refresh = await page.getByRole("button", { name: "Refresh", exact: true }).boundingBox();
+      const download = await page.getByRole("button", { name: "Export loaded report window", exact: true }).boundingBox();
+      assert.ok(Math.abs(refresh.y - download.y) < 2, "Stock phone actions share one row with the full app styles");
+    }
+    await page.screenshot({ path: join(artifacts, `stock-${viewport.width}.png`), fullPage: false });
+  }
+  await usageChart.getByRole("button").filter({ hasText: stockUsage.partNumbers.topUsedId }).click();
+  const usageEvidence = page.getByRole("grid", { name: "Recorded usage workorders", exact: true });
+  await usageEvidence.getByRole("link", { name: evidence.items[0].workorderSerial, exact: true }).waitFor();
+  assert.equal(await usageEvidence.getByRole("row").count(), 26, "Contributing usage is paginated rather than silently truncated");
+  await page.locator(".stock-usage-evidence").getByRole("button", { name: "Next", exact: true }).click();
+  await usageEvidence.getByRole("link", { name: secondEvidence.items[0].workorderSerial, exact: true }).waitFor();
+  assert.equal(await usageEvidence.getByRole("row").count(), secondEvidence.items.length + 1);
+  await page.getByRole("button", { name: "Close details", exact: true }).click();
+  const usageTrend = page.locator(".reports-chart").filter({ has: page.getByRole("heading", { name: "Usage over time", exact: true }) });
+  await usageTrend.getByText("View exact values", { exact: true }).click();
+  const [trendEvidenceResponse] = await Promise.all([
+    page.waitForResponse(response => response.url().includes("/api/office/inventory/reports?") && new URL(response.url()).searchParams.get("evidenceFrom") === "2026-11-10"),
+    usageTrend.getByRole("button", { name: "2026-11-10", exact: true }).click(),
+  ]);
+  const trendEvidence = (await trendEvidenceResponse.json()).evidence;
+  assert.ok(trendEvidence.items.length > 0);
+  await usageEvidence.getByRole("link", { name: trendEvidence.items[0].workorderSerial, exact: true }).waitFor();
+  const usedDates = await usageEvidence.locator('[data-label="Used"]').allTextContents();
+  assert.equal(usedDates.length, trendEvidence.items.length);
+  assert.ok(usedDates.every(text => text.includes("Nov 10, 2026")), "Trend points show contributing usage in the selected local day");
+  await page.getByRole("button", { name: "Close details", exact: true }).click();
+  await usageTrend.getByText("View exact values", { exact: true }).click();
+  await page.locator(".reports-view .dropdown-select button").click();
+  await page.getByRole("option", { name: "Highest parts cost", exact: true }).click();
+  await page.getByRole("heading", { name: "Highest parts cost", exact: true }).waitFor();
+  const costChart = page.locator(".reports-chart").filter({ has: page.getByRole("heading", { name: "Highest parts cost", exact: true }) });
+  assert.ok((await costChart.innerText()).includes("1,000"), "Cost view uses the recorded inventory cost");
+  await page.reload();
+  await page.getByRole("heading", { name: "Highest parts cost", exact: true }).waitFor();
+  assert.equal(new URL(page.url()).searchParams.get("reportView"), "stock-cost");
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+    await page.screenshot({ path: join(artifacts, `stock-cost-${width}.png`), fullPage: false });
+  }
+  await page.getByRole("button", { name: "Filters", exact: true }).click();
+  await page.getByRole("dialog", { name: "Filters", exact: true }).getByRole("button", { name: /^USD\b/ }).click();
+  const cadChartResponse = page.waitForResponse(response => response.url().includes("/api/office/inventory/reports?") && new URL(response.url()).searchParams.get("section") === "usage" && new URL(response.url()).searchParams.get("currency") === "CAD");
+  await page.getByRole("option", { name: "CAD", exact: true }).click();
+  assert.equal((await cadChartResponse).status(), 200);
+  await page.getByRole("button", { name: "Done", exact: true }).click();
+  await costChart.getByText("CAD", { exact: true }).waitFor();
+  await page.reload();
+  await costChart.getByText("CAD", { exact: true }).waitFor();
+  assert.equal(new URL(page.url()).searchParams.get("reportCurrency"), "CAD");
+  const stockDownload = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Export loaded report window", exact: true }).click();
+  const stockFile = await stockDownload;
+  assert.equal(stockFile.suggestedFilename(), "inventory-report-loaded-window.csv");
+  assert.equal(await stockFile.failure(), null);
+  const stockCsv = await readFile(await stockFile.path(), "utf8");
+  assert.match(stockCsv, /Stock \(loaded window\)/);
+  assert.match(stockCsv, /USD-005/);
+  await page.locator(".inventory-reports > details > summary").filter({ hasText: /^Reconciliation/ }).focus();
+  await page.keyboard.press("Enter");
+  await page.getByRole("grid", { name: "Reconciliation status", exact: true }).waitFor();
+  const stockRefresh = page.waitForResponse(response => response.url().includes("/api/office/inventory/reports?") && !new URL(response.url()).searchParams.has("section"));
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  assert.equal((await stockRefresh).status(), 200);
+  assert.equal(await digest(f.companyId), beforeUi, "Report filters, stock disclosures, refresh and downloads do not change inventory");
   await page.goto(
     `${base}/?view=inventory&adminView=inventory&inventorySection=reports&reportLocation=${randomUUID()}`,
   );
@@ -567,6 +714,7 @@ try {
         username: users.office.username,
         password: users.office.password,
         scope: { companyId: f.companyId, locationId: f.locationId },
+        usagePeriod: stockUsage.period,
       }),
       { mode: 0o600 },
     );

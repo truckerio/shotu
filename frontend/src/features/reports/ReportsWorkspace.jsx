@@ -10,12 +10,13 @@ import { OperationalDataCell, OperationalDataRow, OperationalDataTable } from ".
 import { reportRouteState, replaceReportRoute } from "../../app/routes/route-state.js";
 import { InventoryReports } from "../inventory/InventoryReports.jsx";
 import { drilldownPeriod } from "./report-period.js";
+import { formatReportMoney, ReportChart } from "./ReportChart.jsx";
 import "./reports-workspace.css";
 
 const VIEWS = [
   ["overview", "Overview", "received_purchase_lines"], ["purchases", "Purchases", "received_purchase_lines"],
   ["trend", "Trend", "received_purchase_trend"], ["expensive", "Expensive items", "expensive_received_purchases"],
-  ["prices", "Price history", "part_price_history"], ["stock", "Stock", ""],
+  ["prices", "Price history", "part_price_history"], ["stock", "Stock", ""], ["stock-cost", "Highest parts cost", ""],
 ];
 const ROW_COLUMNS = [
   ["receivedAt", "Received"], ["reference", "Receipt"], ["supplier", "Supplier"], ["part", "Part"], ["quantity", "Usable"], ["unitCost", "Unit cost"], ["value", "Received purchase value"],
@@ -23,6 +24,11 @@ const ROW_COLUMNS = [
 const localDate = (date = new Date()) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 const ISO_TODAY = localDate();
 const ISO_MONTH_START = `${ISO_TODAY.slice(0, 8)}01`;
+function stockPeriod(state) {
+  const from = new Date(`${ISO_TODAY}T12:00:00`);
+  from.setDate(from.getDate() - 29);
+  return { from: state.from || localDate(from), to: state.to || ISO_TODAY };
+}
 
 function definitionFor(state, locations) {
   const location = locations.find((entry) => entry.id === state.locationId);
@@ -36,12 +42,7 @@ function definitionFor(state, locations) {
   return { version: 1, kind, companyId: location?.companyId || location?.company_id || "", locationIds: location ? [location.id] : [], period: { from: state.from || ISO_MONTH_START, to: state.to || ISO_TODAY, dateBasis: "received_at" }, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC", filters, sort, page: state.page || 1, pageSize: 25 };
 }
 
-function money(currency, value) {
-  if (value === null || value === undefined || value === "") return "Unknown";
-  const [integer, decimal] = String(value).split(".");
-  const formatted = integer.replace(/\B(?=(\d{3})+(?!\d))/g, ",") + (decimal === undefined ? "" : `.${decimal}`);
-  return `${currency ? `${currency} ` : ""}${formatted}`;
-}
+const money = formatReportMoney;
 function rowText(row, key) { return key ? String(row?.[key] ?? "Unknown") : "Unknown"; }
 
 export function ReportResultRenderer({ result, onPageChange, onPointAction }) {
@@ -90,27 +91,6 @@ export function ReportResultRenderer({ result, onPageChange, onPointAction }) {
   </section>;
 }
 
-function ReportChart({ chart, onPointAction }) {
-  const points = chart.points || [];
-  const maximum = Math.max(0, ...points.map((point) => Number(point.value) || 0));
-  const title = chart.id?.startsWith("received-purchase-trend:") ? "Purchases over time" : chart.id?.startsWith("received-purchase-suppliers:") ? "By supplier" : chart.title;
-  const action = (point) => point.href ? <a href={point.href}>{point.label}</a> : onPointAction ? <button type="button" onClick={() => onPointAction(chart, point)}>{point.label}</button> : point.label;
-  const position = (point, index) => ({ x: 64 + index / (points.length - 1) * 552, y: 150 - (maximum ? Number(point.value) / maximum * 130 : 0) });
-  const path = points.length > 1 ? points.map((point, index) => { const { x, y } = position(point, index); return `${index ? "L" : "M"}${x},${y}`; }).join(" ") : "";
-  return <section className={`reports-chart${points.length === 1 && chart.kind === "line" ? " is-single-period" : ""}`}>
-    <header><h3>{title}</h3><span>{chart.currency}</span></header>
-    {!points.length ? <p className="reports-empty">No recorded values for this period.</p> : chart.kind === "line" && points.length === 1 ? <div className="reports-single-period"><strong>{money(chart.currency, points[0].value)}</strong><div>{action(points[0])}<span>One period recorded</span></div></div> : <>
-      {chart.kind === "line" ? <svg className="reports-line-chart" viewBox="0 0 640 184" role="img" aria-label={`${chart.title} line chart`}>
-        {[0, .5, 1].map((ratio) => <g key={ratio}><line x1="64" x2="616" y1={150 - ratio * 130} y2={150 - ratio * 130} stroke="currentColor" className="reports-chart-grid" /><text x="52" y={154 - ratio * 130} textAnchor="end">{(maximum * ratio).toLocaleString(undefined, { maximumFractionDigits: 2, notation: "compact" })}</text></g>)}
-        <path d={path} fill="none" stroke="currentColor" strokeWidth="2.5" />
-        {points.map((point, index) => { const { x, y } = position(point, index); return <circle key={point.key} cx={x} cy={y} r="4" fill="currentColor" />; })}
-        <text x="64" y="178">{points[0].label}</text><text x="616" y="178" textAnchor="end">{points.at(-1).label}</text>
-      </svg> : null}
-      {chart.kind === "line" ? <details className="reports-point-values"><summary>View exact values</summary><ol aria-label={`${chart.title} exact values`}>{points.map((point) => <li key={point.key}>{action(point)}<strong>{money(chart.currency, point.value)}</strong></li>)}</ol></details> : <ol aria-label={`${chart.title} exact values`}>{points.map((point) => <li key={point.key}><div>{action(point)}<strong>{money(chart.currency, point.value)}</strong></div><span className="reports-bar" aria-hidden="true"><i style={{ "--report-bar": `${maximum ? Math.max(0, Number(point.value) / maximum * 100) : 0}%` }} /></span></li>)}</ol>}
-    </>}
-  </section>;
-}
-
 async function exportReport(definition, result, format) {
   const response = await fetch("/api/office/reports/export", { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json", accept: "application/octet-stream" }, body: JSON.stringify({ definition, expectedContentHash: result.export.contentHash, format }) });
   if (!response.ok) { const body = await response.json().catch(() => ({})); throw new Error(body.error?.message || body.error || body.message || "Could not export this report."); }
@@ -131,6 +111,8 @@ export function ReportsWorkspace({ locations = [] }) {
   const update = useCallback((patch) => { cancel(); setResult(null); setState((current) => { const next = { ...current, ...patch, unavailableLocation: false, page: patch.page === undefined && Object.keys(patch).some((key) => key !== "page") ? 1 : patch.page ?? current.page }; replaceReportRoute(next); return next; }); }, [cancel]);
   const definition = useMemo(() => definitionFor(state, locations), [state, locations]);
   const selectedLocation = locations.find((location) => location.id === state.locationId);
+  const isStockView = state.view === "stock" || state.view === "stock-cost";
+  const scopedStockPeriod = stockPeriod(state);
   const run = useCallback(async (path = "/api/office/reports/run", body = definition) => {
     if (!definition.locationIds.length) return;
     if (state.view === "expensive" && definition.filters.minUnitPrice && !definition.filters.currency) {
@@ -183,7 +165,7 @@ export function ReportsWorkspace({ locations = [] }) {
       if (sequence === requestRef.current) setBusy(false);
     }
   }, [cancel, definition, state.view]);
-  useEffect(() => { if (state.tab === "reports" && state.view !== "stock" && !state.unavailableLocation && !(state.view === "prices" && !state.partId)) void run(); }, [run, state.partId, state.tab, state.unavailableLocation, state.view]);
+  useEffect(() => { if (state.tab === "reports" && !isStockView && !state.unavailableLocation && !(state.view === "prices" && !state.partId)) void run(); }, [isStockView, run, state.partId, state.tab, state.unavailableLocation, state.view]);
   const selectPart = (part) => update({ partId: part.id, partQuery: part.partNumber });
   const download = async (format) => { if (!result) return; setExportBusy(true); setError(""); try { await exportReport(result.definition || definition, result, format); } catch (failure) { setError(failure.message); } finally { setExportBusy(false); } };
   const changePage = (page) => {
@@ -208,15 +190,15 @@ export function ReportsWorkspace({ locations = [] }) {
     update({ tab: next });
     event.currentTarget.querySelectorAll('[role="tab"]')[next === "reports" ? 0 : 1]?.focus();
   };
-  const filters = <OperationsFilterPopover label="Filters" ariaLabel="Filters" popoverClassName="reports-filter-popover" column active={Boolean(state.currency || state.supplierId || state.partId)}>
+  const filters = <OperationsFilterPopover label="Filters" ariaLabel="Filters" popoverClassName="reports-filter-popover" column active={isStockView ? Boolean(state.from || state.to || (state.view === "stock-cost" && state.currency)) : Boolean(state.currency || state.supplierId || state.partId)}>
     <label>Shop<Dropdown aria-label="Shop" value={state.locationId} onChange={(event) => update({ locationId: event.target.value })}>{locations.map((location) => <option key={location.id} value={location.id}>{location.name}</option>)}</Dropdown></label>
-    {state.view !== "stock" ? <>
+    {isStockView ? <><div className="reports-date-fields"><label>From<DatePicker aria-label="Report from" value={scopedStockPeriod.from} onChange={(event) => update({ from: event.target.value })} /></label><label>To<DatePicker aria-label="Report to" value={scopedStockPeriod.to} onChange={(event) => update({ to: event.target.value })} /></label></div>{state.view === "stock-cost" ? <label>Cost currency<CurrencySelector value={state.currency || "USD"} onChange={(event) => update({ currency: event.target.value })} /></label> : null}</> : <>
       <div className="reports-date-fields"><label>From<DatePicker aria-label="Report from" value={state.from || ISO_MONTH_START} onChange={(event) => update({ from: event.target.value })} /></label><label>To<DatePicker aria-label="Report to" value={state.to || ISO_TODAY} onChange={(event) => update({ to: event.target.value })} /></label></div>
       <label>Currency<CurrencySelector value={state.currency || (state.view === "expensive" ? "USD" : "")} onChange={(event) => update({ currency: event.target.value })} /></label>
       <PartCatalogCombobox locationId={state.locationId} purpose="master_match" allowAiFallback={false} allowManualEntry={false} catalogEndpoint="/api/office/inventory/catalog" label={isPriceHistory ? "Part" : "Part (optional)"} value={state.partQuery || ""} onChange={(value) => update({ partId: "", partQuery: value })} onSelect={selectPart} />
       {result?.options?.suppliers?.length || state.supplierId ? <label>Supplier<Dropdown aria-label="Supplier" value={state.supplierId} onChange={(event) => update({ supplierId: event.target.value })}><option value="">All suppliers</option>{state.supplierId && !result?.options?.suppliers?.some((supplier) => supplier.id === state.supplierId) ? <option value={state.supplierId}>{supplierName}</option> : null}{result?.options?.suppliers?.map((supplier) => <option key={supplier.id} value={supplier.id}>{supplier.name}</option>)}</Dropdown></label> : null}
       {state.view === "expensive" ? <label>Minimum unit price<input className="reports-price-filter" inputMode="decimal" value={state.minUnitPrice || "500"} onChange={(event) => update({ minUnitPrice: event.target.value })} /></label> : null}
-    </> : null}
+    </>}
   </OperationsFilterPopover>;
   return <section className="reports-workspace">
     <header className="reports-toolbar reports-controls">
@@ -225,7 +207,7 @@ export function ReportsWorkspace({ locations = [] }) {
         <button type="button" role="tab" id="reports-tab-ask" aria-controls={state.tab === "ask" ? "reports-content-ask" : undefined} tabIndex={state.tab === "ask" ? 0 : -1} aria-selected={state.tab === "ask"} onClick={() => update({ tab: "ask" })}>Ask</button>
       </div>
       <div className="reports-toolbar-actions">
-        <div className="reports-view"><Dropdown aria-label="Report view" value={state.view} onChange={(event) => update({ view: event.target.value })}>{VIEWS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</Dropdown></div>
+        <div className="reports-view"><Dropdown aria-label="Report view" value={state.view} onChange={(event) => { const view = event.target.value; update({ view, ...(["stock", "stock-cost"].includes(view) ? { tab: "reports" } : {}) }); }}>{VIEWS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</Dropdown></div>
         {filters}
         {result ? <MenuTrigger><AriaButton className="reports-export-trigger" isDisabled={exportBusy}>Export <span aria-hidden="true">⌄</span></AriaButton><Popover className="reports-export-popover" placement="bottom end"><Menu aria-label="Export report"><MenuItem onAction={() => download("csv")}>Export CSV</MenuItem><MenuItem onAction={() => download("pdf")}>Export PDF</MenuItem></Menu></Popover></MenuTrigger> : null}
       </div>
@@ -233,12 +215,12 @@ export function ReportsWorkspace({ locations = [] }) {
     {state.unavailableLocation ? <p role="alert">This shop is unavailable. Choose a shop.</p> : null}
     <div className="reports-active-filters" aria-label="Report scope">
       <span>{selectedLocation?.name || "Choose a shop"}</span>
-      {state.view !== "stock" ? <><span>{state.from || ISO_MONTH_START} – {state.to || ISO_TODAY}</span>
+      {isStockView ? <><span>{scopedStockPeriod.from} – {scopedStockPeriod.to}</span>{state.view === "stock-cost" ? <span>Cost currency {state.currency || "USD"}</span> : null}</> : <><span>{state.from || ISO_MONTH_START} – {state.to || ISO_TODAY}</span>
         {state.currency || state.view === "expensive" ? <button type="button" onClick={() => state.view !== "expensive" && update({ currency: "" })} disabled={state.view === "expensive"} aria-label={`Currency ${state.currency || "USD"}${state.view !== "expensive" ? ", clear filter" : ""}`}>{state.currency || "USD"}{state.view !== "expensive" ? <span aria-hidden="true"> ×</span> : null}</button> : <span>All currencies</span>}
         {state.supplierId ? <button type="button" onClick={() => update({ supplierId: "" })} aria-label={`Clear supplier filter: ${supplierName}`}>{supplierName} <span aria-hidden="true">×</span></button> : null}
         {state.partId ? <button type="button" onClick={() => update({ partId: "", partQuery: "" })} aria-label={`Clear part filter: ${partName}`}>{partName} <span aria-hidden="true">×</span></button> : null}
         {state.view === "expensive" ? <span>Unit price ≥ {state.minUnitPrice || "500"}</span> : null}
-      </> : null}
+      </>}
     </div>
     <div className="reports-tab-content" role="tabpanel" id={`reports-content-${state.tab}`} aria-labelledby={`reports-tab-${state.tab}`}>
     {error ? <p className="reports-error" role="alert">{error}</p> : null}
@@ -252,7 +234,7 @@ export function ReportsWorkspace({ locations = [] }) {
       {clarification ? <section className="reports-clarification"><p>{clarification.message || "Choose one option to continue."}</p>{clarification.choices?.map((choice) => <Button key={choice.id || choice.label} onClick={() => { setQuestion(choice.label || ""); if (choice.definition) void run("/api/office/reports/run", choice.definition); }}>{choice.label}</Button>)}</section> : null}
     </section> : <>
       {isPriceHistory && !state.partId ? <p className="reports-empty" role="status">Choose a part in Filters to see its recorded price history.</p> : null}
-      {state.view === "stock" ? <InventoryReports locations={locations} locationId={state.locationId} onLocationChange={(locationId) => update({ locationId })} /> : null}
+      {isStockView ? <InventoryReports embedded locations={locations} locationId={state.locationId} onLocationChange={(locationId) => update({ locationId })} period={scopedStockPeriod} timezone={Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"} usageView={state.view === "stock-cost" ? "cost" : "usage"} currency={state.currency || "USD"} /> : null}
     </>}
     {result ? <ReportResultRenderer result={result} onPageChange={changePage} onPointAction={openPoint} /> : null}
     </div>

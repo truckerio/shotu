@@ -114,6 +114,7 @@ test("section mode validates its name and returns exact bounded stock pages with
   assert.deepEqual(result, { items: [{ id: "part-1", inventory_item_id: "item-1", part_number: "A-1" }], total: 101, page: 2, pageCount: 2, pageSize: 100 });
   const projection = queries.find(({ sql }) => /with filtered as/.test(sql));
   assert.deepEqual(projection.values, [companyId, locationId, 100, 100]);
+  assert.match(projection.sql, /now\(\)-interval '30 days'/);
   assert.match(projection.sql, /count\(\*\)::integer total from filtered/);
   assert.match(projection.sql, /order by part_number,id,inventory_item_id/);
   assert.equal(queries.some(({ sql }) => /priced_commitment|inventory_supplier_bills|inventory_reuse_cases/.test(sql)), false);
@@ -174,4 +175,46 @@ test("section mode rejects an unauthorized effective role before its projection"
     (error) => error.statusCode === 403 && error.code === "INVENTORY_REPORTS_FORBIDDEN",
   );
   assert.equal(projectionQueries, 0);
+});
+
+test("usage section validates dates, timezone and currency before opening a report transaction", async () => {
+  const companyId = randomUUID();
+  const locationId = randomUUID();
+  let connections = 0;
+  const pool = { connect: async () => { connections += 1; throw new Error("must not connect"); } };
+  const request = (overrides) => getInventoryReports(new URLSearchParams({
+    locationId, section: "usage", from: "2026-11-01", to: "2026-11-30",
+    timezone: "America/Los_Angeles", currency: "USD", ...overrides,
+  }), context(companyId, locationId), { pool });
+  await assert.rejects(() => request({ from: "2026-11-31" }), /date/i);
+  await assert.rejects(() => request({ from: "2026-12-01", to: "2026-11-30" }), /date/i);
+  await assert.rejects(() => request({ from: "2025-01-01" }), /366/);
+  await assert.rejects(() => request({ timezone: "Mars\/Olympus" }), /timezone/i);
+  await assert.rejects(() => request({ currency: "US" }), /currency/i);
+  assert.equal(connections, 0);
+});
+
+test("usage section reuses the report transaction and effective location scope", async () => {
+  const companyId = randomUUID();
+  const locationId = randomUUID();
+  const calls = [];
+  const client = {
+    async query(sql) {
+      calls.push(sql);
+      if (/from locations/.test(sql)) return { rows: [{ company_id: companyId, name: "Shop" }] };
+      return { rows: [] };
+    },
+    release() {},
+  };
+  const result = await getInventoryReports(new URLSearchParams({
+    locationId, section: "usage", from: "2026-11-01", to: "2026-11-30",
+    timezone: "UTC", currency: "USD",
+  }), context(companyId, locationId), {
+    pool: { connect: async () => client },
+    queryUsageAnalytics: async (_client, scope) => ({ period: scope, mostUsedParts: [], usageOverTime: [], highestPartsCost: [], coverage: {} }),
+  });
+  assert.equal(result.period.companyId, companyId);
+  assert.equal(result.period.locationId, locationId);
+  assert.match(calls[0], /repeatable read read only/i);
+  assert.equal(calls.at(-1), "commit");
 });

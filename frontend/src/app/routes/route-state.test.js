@@ -23,6 +23,7 @@ test("report route state restores only an accessible shop and preserves report f
   assert.equal(reportRouteState(new URLSearchParams("reportLocation=missing"), shops).locationId, "");
   assert.equal(reportRouteState(new URLSearchParams("reportLocation=missing"), shops).unavailableLocation, true);
   assert.equal(reportRouteState(new URLSearchParams(), shops).locationId, "first");
+  assert.equal(reportRouteState(new URLSearchParams("reportView=stock-cost"), shops).view, "stock-cost");
 });
 
 test("inspection queue routes retain the list view without any detail return context", () => {

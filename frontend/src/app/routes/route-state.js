@@ -19,7 +19,7 @@ export function reportRouteState(value = currentRouteParams(), locations = []) {
     locationId: knownLocation?.id || (!requestedLocation ? locations[0]?.id || "" : ""),
     unavailableLocation: hasExplicitUnavailableLocation,
     tab: get("reportTab") === "ask" ? "ask" : "reports",
-    view: ["overview", "purchases", "trend", "expensive", "prices", "stock"].includes(get("reportView")) ? get("reportView") : "overview",
+    view: ["overview", "purchases", "trend", "expensive", "prices", "stock", "stock-cost"].includes(get("reportView")) ? get("reportView") : "overview",
     from: get("reportFrom") || "",
     to: get("reportTo") || "",
     partId: get("reportPart") || "",
