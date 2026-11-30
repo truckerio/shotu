@@ -76,6 +76,10 @@ before(async () => {
       }
       res.end(JSON.stringify(data)); return;
     }
+    if (url.pathname === "/api/office/inventory/catalog") {
+      res.setHeader("content-type", "application/json");
+      res.end(JSON.stringify({ items: [{ id: "selected-catalog-part", partNumber: "QA-CATALOG", description: "QA catalog selection", uomCode: "ea" }] })); return;
+    }
     const asset = outputFiles.find((file) => url.pathname === `/${file.path.split("/").at(-1)}`);
     res.setHeader("content-type", asset ? (url.pathname.endsWith(".css") ? "text/css" : "text/javascript") : "text/html");
     res.end(asset?.contents || '<html><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/reports.css"></head><body><div id="root"></div><script type="module" src="/reports.js"></script></body></html>');
@@ -359,5 +363,33 @@ test("every advertised tab panel relationship resolves to an existing panel", as
       const panel = page.getByRole("tabpanel", { name, exact: true });
       assert.equal(await panel.getAttribute("id"), await active.getAttribute("aria-controls"));
     }
+  } finally { await page.close(); }
+});
+
+
+test("choosing a real catalog result applies its normalized id and persists price-history scope", async () => {
+  const page = await newPage();
+  try {
+    await page.goto(`${base}/?reportLocation=second`);
+    await page.getByRole("heading", { name: "Receipts for second", exact: true }).waitFor();
+    await page.getByRole("button", { name: "Filters", exact: true }).click();
+    await page.getByRole("combobox", { name: "Part (optional)", exact: true }).fill("QA-CATALOG");
+    const selectedResponse = page.waitForResponse(response => response.url().endsWith("/api/office/reports/run") && JSON.parse(response.request().postData() || "{}").filters?.catalogPartId === "selected-catalog-part");
+    await page.getByRole("option", { name: /QA-CATALOG/ }).click();
+    await selectedResponse;
+    await page.getByRole("button", { name: "Done", exact: true }).click();
+    await page.getByRole("button", { name: "Clear part filter: QA-CATALOG", exact: true }).waitFor();
+    assert.equal(requests.at(-1).body.filters.catalogPartId, "selected-catalog-part");
+    assert.equal(new URL(page.url()).searchParams.get("reportPart"), "selected-catalog-part");
+    await page.locator(".reports-view .dropdown-select button").click();
+    const historyResponse = page.waitForResponse(response => response.url().endsWith("/api/office/reports/run") && JSON.parse(response.request().postData() || "{}").kind === "part_price_history");
+    await page.getByRole("option", { name: "Price history", exact: true }).click();
+    await historyResponse;
+    await page.getByRole("heading", { name: "Receipts for second", exact: true }).waitFor();
+    assert.equal(requests.at(-1).body.kind, "part_price_history");
+    assert.equal(requests.at(-1).body.filters.catalogPartId, "selected-catalog-part");
+    await page.reload();
+    await page.getByRole("heading", { name: "Receipts for second", exact: true }).waitFor();
+    assert.equal(requests.at(-1).body.filters.catalogPartId, "selected-catalog-part");
   } finally { await page.close(); }
 });

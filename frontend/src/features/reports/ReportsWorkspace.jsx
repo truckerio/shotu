@@ -184,7 +184,7 @@ export function ReportsWorkspace({ locations = [] }) {
     }
   }, [cancel, definition, state.view]);
   useEffect(() => { if (state.tab === "reports" && state.view !== "stock" && !state.unavailableLocation && !(state.view === "prices" && !state.partId)) void run(); }, [run, state.partId, state.tab, state.unavailableLocation, state.view]);
-  const selectPart = (part) => update({ partId: part.catalogPartId, partQuery: part.partNumber });
+  const selectPart = (part) => update({ partId: part.id, partQuery: part.partNumber });
   const download = async (format) => { if (!result) return; setExportBusy(true); setError(""); try { await exportReport(result.definition || definition, result, format); } catch (failure) { setError(failure.message); } finally { setExportBusy(false); } };
   const changePage = (page) => {
     if (!result) return;

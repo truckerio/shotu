@@ -11,7 +11,7 @@ const BASE_SELECT = `select
   purchaser.display_name as purchaser_name,
   supplier.id as supplier_id,supplier.name as supplier_name,
   location.id as location_id,location.name as location_name,
-  catalog.id as catalog_part_id,purchase_line.part_number,purchase_line.description,
+  coalesce(receipt_line.catalog_part_id,purchase_line.catalog_part_id) as catalog_part_id,purchase_line.part_number,purchase_line.description,
   coalesce(catalog.manufacturer,'') as manufacturer,
   receipt_line.currency,receipt_line.unit_cost,receipt_line.line_total,receipt_line.cost_source
 from inventory_purchase_delivery_lines delivery_line
@@ -25,10 +25,11 @@ join inventory_suppliers supplier
   on supplier.company_id=purchase.company_id and supplier.id=purchase.supplier_id
 join locations location
   on location.company_id=delivery.company_id and location.id=delivery.location_id
-left join parts_catalog catalog
-  on catalog.company_id=purchase_line.company_id and catalog.id=purchase_line.catalog_part_id
 left join inventory_receipt_lines receipt_line
   on receipt_line.company_id=delivery_line.company_id and receipt_line.id=delivery_line.receipt_line_id
+left join parts_catalog catalog
+  on catalog.company_id=purchase_line.company_id
+  and catalog.id=coalesce(receipt_line.catalog_part_id,purchase_line.catalog_part_id)
 left join user_profiles purchaser on purchaser.id=purchase.created_by`;
 
 export async function readPurchaseReceiptRows(client, definition, scope, { maximumRows = 5000 } = {}) {
@@ -43,7 +44,7 @@ where delivery.company_id=$1 and delivery.location_id=any($2::uuid[])
   and delivery.received_at >= ($3::date::timestamp at time zone $5)
   and delivery.received_at < (($4::date + 1)::timestamp at time zone $5)
   and ($6::uuid is null or purchase.supplier_id=$6)
-  and ($7::uuid is null or purchase_line.catalog_part_id=$7)
+  and ($7::uuid is null or coalesce(receipt_line.catalog_part_id,purchase_line.catalog_part_id)=$7)
   and ($8::text is null or receipt_line.currency=$8)
   and ($9::numeric is null or not $11::boolean or receipt_line.unit_cost >= $9::numeric)
 order by delivery.received_at desc,delivery_line.id desc

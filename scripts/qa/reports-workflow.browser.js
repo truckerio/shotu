@@ -250,7 +250,13 @@ async function receipt(f, { prefix, currency = "USD", count, special = {} }) {
     firstPart?.catalog_part_id,
     "First QA part has catalog identity after receipt.",
   );
-  return { partId: firstPart.catalog_part_id };
+  const knownPart = order.lines.find(line => line.part_number === `${prefix}-005`);
+  if (prefix === "USD") {
+    assert.ok(knownPart?.catalog_part_id);
+    // Historical PO lines may predate a catalog binding; the posted receipt owns identity.
+    await pool.query("update inventory_purchase_lines set catalog_part_id=null where id=$1 and company_id=$2", [knownPart.id, f.companyId]);
+  }
+  return { partId: firstPart.catalog_part_id, knownPartId: knownPart?.catalog_part_id };
 }
 try {
   const f = await seedInspectionMaintenanceBase(pool),
@@ -375,11 +381,15 @@ try {
     definition(f, {
       kind: "part_price_history",
       sort: "oldest",
-      filters: { currency: "USD", catalogPartId: main.partId },
+      filters: { currency: "USD", catalogPartId: main.knownPartId },
     }),
   );
   assert.equal(r.status(), 200);
-  assert.ok(Array.isArray((await r.json()).charts));
+  const partHistory = await r.json();
+  assert.equal(partHistory.rows.length, 1, "A received PO part resolves to its recorded catalog identity.");
+  assert.equal(partHistory.rows[0].part.catalogPartId, main.knownPartId);
+  assert.equal(partHistory.charts[0].points.length, 1);
+  assert.ok(Array.isArray(partHistory.charts));
   r = await post(office, "/api/office/reports/ask", {
     question: "Show received purchases",
     definition: d,
@@ -460,6 +470,27 @@ try {
   await page.getByRole("menuitem", { name: "Export CSV", exact: true }).click();
   const downloadedCsv = await download;
   assert.equal(await downloadedCsv.failure(), null);
+  await page.getByRole("button", { name: "Filters", exact: true }).click();
+  await page.getByRole("combobox", { name: "Part (optional)", exact: true }).fill("USD-005");
+  const selectedReport = page.waitForResponse(response => response.url().endsWith("/api/office/reports/run") && response.request().method() === "POST" && JSON.parse(response.request().postData() || "{}").filters?.catalogPartId);
+  await page.getByRole("option", { name: /USD-005/ }).click();
+  const selectedResponse = await selectedReport;
+  assert.equal(selectedResponse.status(), 200, await selectedResponse.text());
+  const selectedBody = await selectedResponse.json();
+  assert.equal(selectedBody.definition.filters.catalogPartId, main.knownPartId);
+  assert.equal(selectedBody.rows.length, 1);
+  assert.equal(selectedBody.rows[0].part.partNumber, "USD-005");
+  await page.getByRole("button", { name: "Done", exact: true }).click();
+  await page.getByRole("button", { name: "Clear part filter: USD-005", exact: true }).waitFor();
+  assert.ok(new URL(page.url()).searchParams.get("reportPart"));
+  await page.locator('.reports-table [data-label="Part"]').waitFor();
+  assert.equal((await page.locator('.reports-table [data-label="Part"]').innerText()).split("\n")[0], "USD-005");
+  assert.equal(await page.locator(".reports-table [role=row]").count(), 2);
+  await page.reload();
+  await page.locator('.reports-table [data-label="Part"]').waitFor();
+  assert.equal((await page.locator('.reports-table [data-label="Part"]').innerText()).split("\n")[0], "USD-005");
+  await page.getByRole("button", { name: "Clear part filter: USD-005", exact: true }).click();
+  await page.getByRole("heading", { name: "Received purchases", exact: true }).waitFor();
   await page.setViewportSize({ width: 768, height: 1024 });
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
   await page.screenshot({ path: join(artifacts, "tablet.png"), fullPage: false });
