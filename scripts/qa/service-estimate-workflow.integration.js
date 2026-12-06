@@ -33,6 +33,7 @@ import {
   submitUserWorkorderDraft,
 } from "../../src/server/modules/workorders/workorder-drafts.service.js";
 import { seedInspectionMaintenanceBase } from "./inspection-maintenance-fixture.js";
+import * as repairPortal from "../../src/server/modules/customer-repair-portal/customer-repair-portal.service.js";
 
 const enabled = process.env.RUN_CUSTOMER_REPAIR_INTEGRATION === "1";
 
@@ -266,7 +267,7 @@ async function publishChangedTaxProfile(scenario) {
   return saved;
 }
 
-async function startDraft(scenario, authorizationClassification, customerDocumentAdjustments) {
+async function startDraft(scenario, authorizationClassification, customerDocumentAdjustments, { typedUnit = false } = {}) {
   const { scope, office, assetId, mechanicId, catalogPartId, partNumber, productId, customerAccountId } = scenario;
   return createUserWorkorderDraft(office, {
     type: "workorder",
@@ -274,7 +275,7 @@ async function startDraft(scenario, authorizationClassification, customerDocumen
     authorizationClassification,
     payload: {
       ...scope,
-      assetId,
+      ...(typedUnit ? {} : { assetId }),
       concern: "Replace worn brake hoses",
       mechanicUserIds: [mechanicId],
       formData: {
@@ -282,6 +283,7 @@ async function startDraft(scenario, authorizationClassification, customerDocumen
         customerAccountId,
         ...(customerDocumentAdjustments ? { customerDocumentAdjustments } : {}),
         unitNo: "QA-MAINT-1",
+        ...(typedUnit ? { unitType: "Truck", vinNo: "QA-TYPED-VIN-1", licenseNo: "QA-TYPED-PLATE-1", model: "Cascadia" } : {}),
         laborHours: "1",
         laborProduct: { productId, code: "BRAKE", name: "Brake labor", uomCode: "hr" },
         parts: [{
@@ -484,7 +486,7 @@ async function completeWork(scenario, workorderId) {
 }
 
 async function assertIssuedInvoice(
-  { scope, office }, source, expectedAcceptedEstimateRevisionId, expectedTotal = "180.00",
+  { scope, office }, source, expectedAcceptedEstimateRevisionId, expectedTotal = "180.00", customerId = null,
 ) {
   const invoiceInput = { ...scope, documentType: "invoice", source };
   const invoicePreview = await previewCustomerDocument(office, invoiceInput);
@@ -495,7 +497,7 @@ async function assertIssuedInvoice(
     workorderId: source.id,
     expectedFinancialFingerprint: invoicePreview.projection.financialFingerprint,
     expectedReconciliationHash: invoicePreview.reconciliation.reconciliationHash,
-    recipient: { channel: "link", company: "Service Estimate Fleet" },
+    recipient: { channel: "link", company: "Service Estimate Fleet", ...(customerId ? { customerId } : {}) },
     idempotencyKey: randomUUID(),
   });
   assert.equal(invoice.revision.snapshot.totals.total, expectedTotal);
@@ -609,6 +611,51 @@ test("approval-not-required creates an informational Estimate and invoices compl
   const source = await completeWork(scenario, workorderId);
   await assertIssuedInvoice(scenario, source, null);
 });
+
+for (const classification of ["approval_not_required", "required_external_customer"]) {
+  test(`typed customer unit activates from an assetless Estimate and appears in its customer truck report (${classification})`, { skip: !enabled }, async () => {
+    const scenario = await seedScenario();
+    const draft = await startDraft(scenario, classification, undefined, { typedUnit: true });
+    assert.equal(draft.payload.assetId, undefined);
+    const preview = await previewDraft(scenario, draft);
+    const issued = await issueCustomerDocument(scenario.office, {
+      ...scenario.scope, source: preview.source, draftId: draft.id, documentType: "estimate",
+      expectedFinancialFingerprint: preview.projection.financialFingerprint,
+      recipient: { channel: "link", customerId: scenario.customerAccountId }, idempotencyKey: randomUUID(),
+    });
+    assert.equal(issued.revision.snapshot.unit.id, null, "issued Estimate keeps the pre-activation assetless snapshot");
+    if (classification === "required_external_customer") {
+      const grant = await createCustomerDocumentGrant(scenario.office, { ...scenario.scope, revisionId: issued.revision.id,
+        expiresAt: new Date(Date.now() + 86_400_000).toISOString(), idempotencyKey: randomUUID() });
+      await respondToCustomerDocument(grant.rawToken, { response: "accepted", customerName: "Fleet Manager", idempotencyKey: randomUUID() });
+    }
+    await assertNoOperationalEffects(scenario);
+    assert.equal((await scenario.pool.query("select count(*)::int n from assets where company_id=$1 and customer_account_id=$2", [scenario.companyId, scenario.customerAccountId])).rows[0].n, 0, "Draft and issued/approved Estimate do not create an asset");
+    await receiveStock(scenario);
+    const workorderId = classification === "required_external_customer"
+      ? (await activateApprovedCustomerEstimate(scenario.office, issued.revision.id, { ...scenario.scope, expectedDraftVersion: draft.version, idempotencyKey: randomUUID() })).workorderId
+      : (await submitUserWorkorderDraft(scenario.office, draft.id, quoteSubmission(draft, preview))).workorder.id;
+    const workorder = (await scenario.pool.query("select asset_id from operational_workorders where id=$1", [workorderId])).rows[0];
+    assert.ok(workorder.asset_id, "activation links the canonical typed asset");
+    assert.deepEqual((await scenario.pool.query("select snapshot from customer_document_revisions where id=$1", [issued.revision.id])).rows[0].snapshot, issued.revision.snapshot, "Activation preserves the immutable issued Estimate snapshot");
+    assert.equal((await scenario.pool.query("select count(*)::int n from assets where company_id=$1 and customer_account_id=$2 and unit_no='QA-MAINT-1'", [scenario.companyId, scenario.customerAccountId])).rows[0].n, 1);
+    const replay = classification === "required_external_customer"
+      ? await activateApprovedCustomerEstimate(scenario.office, issued.revision.id, { ...scenario.scope, expectedDraftVersion: draft.version, idempotencyKey: randomUUID() })
+      : await submitUserWorkorderDraft(scenario.office, draft.id, quoteSubmission(draft, preview));
+    assert.equal(classification === "required_external_customer" ? replay.workorderId : replay.workorder.id, workorderId);
+    await assertReserved(scenario, workorderId);
+    await completeWork(scenario, workorderId);
+    await closeOperationalWorkorder(workorderId, scenario.officeId, "Completed typed customer unit repair");
+    const closed = (await scenario.pool.query("select progress_version from operational_workorders where id=$1", [workorderId])).rows[0];
+    const source = { kind: "workorder", id: workorderId, expectedVersion: Number(closed.progress_version) };
+    const invoice = await assertIssuedInvoice(scenario, source, classification === "required_external_customer" ? issued.revision.id : null, "180.00", scenario.customerAccountId);
+    assert.equal(invoice.unit.id, workorder.asset_id);
+    const link = await repairPortal.createCustomerRepairLink(scenario.office, workorderId, { ...scenario.scope,
+      expiresAt: new Date(Date.now() + 86_400_000).toISOString(), idempotencyKey: randomUUID(), includeTruckReport: true });
+    const report = await repairPortal.readCustomerTruckReport(link.rawToken, { limit: 50 });
+    assert.equal(report.history.find((entry) => entry.serviceId === workorderId)?.invoice?.revisionId != null, true);
+  });
+}
 
 test("creating a Workorder for an unavailable quoted part generates demand without fabricating stock", { skip: !enabled }, async () => {
   const scenario = await seedScenario();

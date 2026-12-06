@@ -3,6 +3,9 @@ import test from "node:test";
 import { drilldownPeriod } from "./report-period.js";
 
 test("drilldownPeriod uses calendar endpoints and never escapes its parent report period", () => {
+  assert.deepEqual(drilldownPeriod({ key: "2026-11", grain: "month" }, { from: "2026-06-01", to: "2026-11-30" }), {
+    from: "2026-11-01", to: "2026-11-30",
+  });
   assert.deepEqual(drilldownPeriod({ key: "2026-11-01", grain: "month" }, { from: "2026-01-01", to: "2026-12-31" }), {
     from: "2026-11-01", to: "2026-11-30",
   });

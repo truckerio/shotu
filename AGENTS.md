@@ -20,3 +20,9 @@ Load and apply `/Users/karanpreetsingh/.codex/skills/engineering-orchestrator/SK
 - If automation is blocked, report the exact blocker and leave regression coverage incomplete; manual verification alone does not satisfy this rule.
 
 This requirement applies to each future fix, including the G2026 missing pricing totals issue when implementation is authorized. It does not authorize fixes, commits, pushes, or deployments by itself.
+
+## Evidence and findings rules
+
+- Read and follow `rules.md` and review `docs/FINDINGS.txt` at the start of every task, including planning and work delegated to other agents.
+- Keep every confirmed issue and material unresolved concern recorded with its reason, evidence and environment. Retain verified fixes in the findings file's FIXED HISTORY; never erase an issue to make a task look complete.
+- A change is justified by recorded evidence and verified behavior. A local fix is not proof of a staging fix. Preserve the user's current authority boundaries and existing business data.

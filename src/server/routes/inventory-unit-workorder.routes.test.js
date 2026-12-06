@@ -141,7 +141,7 @@ test("create-workorder part route lists exact units using location and catalog s
   let listed;
   await handleInventoryUnitWorkorderApi(
     { method: "GET" }, response,
-    new URL(`http://localhost/api/workorders/create-inventory/locations/${locationId}/parts/${catalogPartId}/units?limit=100`),
+    new URL(`http://localhost/api/workorders/create-inventory/locations/${locationId}/parts/${catalogPartId}/units?limit=100&unitId=${UNIT_ID}`),
     helpers(), dependencies({
       getLocation: async () => ({ id: locationId, company_id: "00000000-0000-4000-8000-000000000005" }),
       authorizeCreate: async () => {},
@@ -160,6 +160,20 @@ test("create-workorder part route lists exact units using location and catalog s
   assert.equal(listed.locationId, locationId);
   assert.equal(listed.catalogPartId, catalogPartId);
   assert.equal(listed.limit, 100);
+  assert.equal(listed.unitId, UNIT_ID);
+});
+
+test("create-workorder exact serialized unit filter rejects an invalid identity", async () => {
+  const locationId = "00000000-0000-4000-8000-000000000006";
+  const catalogPartId = "00000000-0000-4000-8000-000000000008";
+  const response = {};
+  await handleInventoryUnitWorkorderApi(
+    { method: "GET" }, response,
+    new URL(`http://localhost/api/workorders/create-inventory/locations/${locationId}/parts/${catalogPartId}/units?unitId=invalid`),
+    helpers(), dependencies({ listAvailableUnits: async () => assert.fail("Invalid input must not reach inventory") }),
+  );
+  assert.equal(response.status, 400);
+  assert.equal(response.payload.code, "validation_error");
 });
 
 test("mechanics can list units but are not offered the inventory-creation action", async () => {

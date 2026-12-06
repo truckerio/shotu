@@ -50,20 +50,21 @@ export function reportHtml(result) {
   const e = escape;
   const trend = result.kind === "received_purchase_trend";
   const headings = trend ? ["Period", "Received purchase value", "Contributing receipt lines"] : ["Received", "PO / supplier", "Shop", "Part", "Usable / unit", "Held / rejected / missing", "Recorded unit cost", "Received value"];
-  const body = result.rows.map((row) => trend
+  const rows = result.rows.map((row) => trend
     ? `<tr><td>${e(row.label)}</td><td>${e(money(row.value, row.currency))}</td><td>${e(row.evidenceIds?.length || 0)}</td></tr>`
     : `<tr><td>${e(row.receivedDisplay)}</td><td>${e(row.orderNumber)}<small>${e(row.supplier?.name)}</small></td>
       <td>${e(row.receivingLocation?.name)}</td><td>${e(row.part?.partNumber)}<small>${e(row.part?.description)}</small><small>${e(row.part?.manufacturer)}</small></td>
       <td>${e(row.usableQuantity)} ${e(row.uomCode)}</td><td>${e(row.heldQuantity)} / ${e(row.rejectedQuantity)} / ${e(row.shortageQuantity)}</td>
-      <td>${e(money(row.unitCost, row.currency))}</td><td>${e(money(row.receivedPurchaseValue, row.currency))}</td></tr>`).join("");
+      <td>${e(money(row.unitCost, row.currency))}</td><td>${e(money(row.receivedPurchaseValue, row.currency))}</td></tr>`);
+  const note = trend ? `${e(result.rows.length)} periods from ${e(result.coverage.rowCount)} receipt lines.` : `All ${e(result.coverage.rowCount)} matching records.`;
+  const lastRow = rows.pop() || `<tr><td colspan="${headings.length}">No matching received purchases.</td></tr>`;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${e(result.title)}</title><style>
     @page{size:A4 landscape;margin:12mm}*{box-sizing:border-box}body{font:10px/1.45 Arial,sans-serif;color:#172b4d;margin:0}
     h1{font-size:22px;margin:0 0 12px}dl{display:grid;grid-template-columns:90px 1fr;gap:3px 12px;margin:0 0 18px}dt{font-weight:bold}dd{margin:0;white-space:pre-wrap}
-    table{border-collapse:collapse;width:100%;table-layout:fixed}th,td{text-align:left;vertical-align:top;padding:7px 5px;border-bottom:1px solid #d7dde5;overflow-wrap:anywhere;white-space:pre-wrap}
-    th{font-size:9px;color:#52606d}thead{display:table-header-group}tr{break-inside:avoid}td small{display:block}footer{margin-top:14px;color:#52606d}
+    table{border-collapse:collapse;width:100%;table-layout:fixed}th,td{text-align:left;vertical-align:top;padding:6px 5px;border-bottom:1px solid #d7dde5;overflow-wrap:anywhere;white-space:pre-wrap}
+    th{font-size:9px;color:#52606d}thead{display:table-header-group}tr{break-inside:avoid}td small{display:block}tbody.closing{break-inside:avoid}.report-note{padding:14px 0 0;color:#52606d;border:0}
     </style></head><body><h1>${e(result.title)}</h1><dl>${metadata(result).map(([label, value]) => `<dt>${e(label)}</dt><dd>${e(value)}</dd>`).join("")}</dl>
-    <table aria-label="Report records"><thead><tr>${headings.map((label) => `<th>${e(label)}</th>`).join("")}</tr></thead><tbody>${body || `<tr><td colspan="${headings.length}">No matching received purchases.</td></tr>`}</tbody></table>
-    <footer>${trend ? `${e(result.rows.length)} periods from ${e(result.coverage.rowCount)} receipt lines.` : `All ${e(result.coverage.rowCount)} matching records.`} Historical receipt evidence; not proof of payment or current supplier offers.</footer></body></html>`;
+    <table aria-label="Report records"><thead><tr>${headings.map((label) => `<th>${e(label)}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody><tbody class="closing">${lastRow}<tr><td class="report-note" colspan="${headings.length}">${note} Historical receipt evidence; not proof of payment or current supplier offers.</td></tr></tbody></table></body></html>`;
 }
 
 export async function renderReportPdf(result, { renderHtmlToPdf, tempDir = tmpdir() } = {}) {

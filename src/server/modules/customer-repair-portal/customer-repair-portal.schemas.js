@@ -9,6 +9,13 @@ export const repairGrantSchema = repairScopeSchema
   .extend({
     expiresAt: z.string().datetime({ offset: true }),
     idempotencyKey: z.string().trim().min(8).max(120),
+    includeTruckReport: z.boolean().optional().default(false),
+  })
+  .strict();
+export const repairReportPageSchema = z
+  .object({
+    limit: z.coerce.number().int().min(1).max(50).optional().default(20),
+    cursor: z.string().trim().min(1).max(500).optional(),
   })
   .strict();
 export const repairEmailSchema = repairScopeSchema

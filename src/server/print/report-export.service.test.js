@@ -93,3 +93,47 @@ test("receipt exports display the report timezone and retain a labeled UTC CSV a
   assert.ok(html.includes("2026-11-29 19:30:00 GMT-08:00"));
   assert.ok(!html.includes("2026-11-30T02:00:00.000Z"));
 });
+
+// Exercise the same headless Chrome printing path as server.js, not an HTML mock.
+test("rendered receipt reports keep the closing note with a record and retain every row", async (t) => {
+  const { execFileSync } = await import("node:child_process");
+  const { existsSync } = await import("node:fs");
+  const { pathToFileURL } = await import("node:url");
+  const chrome = process.env.CHROME_PATH || (process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : "google-chrome");
+  try { execFileSync(chrome, ["--version"], { stdio: "ignore" }); execFileSync("pdftotext", ["-v"], { stdio: "ignore" }); }
+  catch { t.skip("Chrome and Poppler pdftotext are required for rendered PDF coverage"); return; }
+  const dir = await mkdtemp(join(tmpdir(), "report-pagination-"));
+  try {
+    const base = fixture();
+    base.effectiveScope.company.name = "DEMO — Shop workflow";
+    base.effectiveScope.locations = [{ name: "DEMO — Chino shop" }];
+    base.sourceFreshness.asOfDisplay = "2026-12-06 12:58:09 -08:00";
+    base.coverage.notices = [];
+    base.summaries = [{ label: "Received purchase value", currency: "USD", value: "2174.00", status: "known" }];
+    for (const count of [9, 30]) {
+      const report = structuredClone(base);
+      report.coverage.rowCount = count;
+      report.rows = Array.from({ length: count }, (_, i) => ({ ...base.rows[0],
+        receivedDisplay: "2026-12-06 12:46:50 -08:00", orderNumber: "PO-2777DD6A",
+        supplier: { name: "DEMO Fleet Parts Supply" }, receivingLocation: { name: "DEMO — Chino shop" },
+        part: { partNumber: `ROW-${String(i).padStart(3, "0")}`, description: count === 30 && i === 5 ? `${"long description ".repeat(150)}END-LONG-CONTENT` : i % 3 === 0 ? "DEMO ONLY — Commercial tire" : "DEMO ONLY — Fuel filter", manufacturer: "" },
+      }));
+      const bytes = await renderReportPdf(report, { tempDir: dir, renderHtmlToPdf: async (html, pdf) => {
+        execFileSync(chrome, ["--headless=new", "--no-sandbox", "--disable-gpu", "--disable-extensions", "--disable-background-networking", "--disable-component-update", "--disable-dev-shm-usage", "--disable-sync", "--noerrdialogs", "--no-first-run", "--no-default-browser-check", "--run-all-compositor-stages-before-draw", "--print-to-pdf-no-header", "--no-pdf-header-footer", `--user-data-dir=${join(dir, `profile-${count}`)}`, `--print-to-pdf=${pdf}`, pathToFileURL(html).href], { stdio: "ignore", timeout: 30000 });
+        assert.ok(existsSync(pdf));
+      } });
+      const pdf = join(dir, `${count}.pdf`);
+      await writeFile(pdf, bytes);
+      const pages = execFileSync("pdftotext", ["-layout", pdf, "-"], { encoding: "utf8" }).split("\f").filter((page) => page.trim());
+      for (let i = 0; i < count; i++) assert.equal((pages.join("\n").match(new RegExp(`ROW-${String(i).padStart(3, "0")}\\b`, "g")) || []).length, 1, `row ${i} appears exactly once`);
+      if (count === 30) {
+        assert.match(pages.join("\n"), /END-LONG-CONTENT/);
+        assert.ok(pages.filter((page) => page.includes("PO / supplier")).length >= 2, "table headers repeat on later pages");
+      }
+      assert.match(pages.at(-1), new RegExp(`ROW-${String(count - 1).padStart(3, "0")}\\b`), "last page must contain the final record");
+      assert.match(pages.at(-1), new RegExp(`All ${count} matching records`));
+      if (count === 9) assert.equal(pages.length, 1, "nine-row report should fit on one page");
+      if (count === 30) assert.ok(pages.length > 1, "larger report must exercise multi-page printing");
+    }
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});

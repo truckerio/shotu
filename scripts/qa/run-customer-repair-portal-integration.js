@@ -93,6 +93,7 @@ try {
     DATABASE_URL: disposableUrl.href,
     RUN_INSPECTION_MAINTENANCE_INTEGRATION: "1",
     RUN_CUSTOMER_REPAIR_INTEGRATION: "1",
+    RUN_CUSTOMER_TRUCK_REPORT_INTEGRATION: "1",
   };
 
   // A new Node process is intentional: migrate() caches success in-process.
@@ -100,7 +101,7 @@ try {
   runNode(["src/server/db/migrate.js"], environment);
   runNode(["src/server/db/migrate.js"], environment);
   runNode(
-    ["--test", "scripts/qa/customer-repair-portal.integration.test.js", "scripts/qa/service-estimate-workflow.integration.js"],
+    ["--test", "scripts/qa/customer-repair-portal.integration.test.js", "scripts/qa/service-estimate-workflow.integration.js", "scripts/qa/customer-unit-identity.integration.test.js", "scripts/qa/customer-truck-report.integration.test.js"],
     environment,
   );
   if (browserScript) runNode([browserScript], environment);

@@ -84,11 +84,11 @@ function workorderSummary(workorder) {
   };
 }
 
-function eligibility({ workorder, unit }) {
+function eligibility({ workorder, unit, usable }) {
   if (!workorder.assetId) return { canIssue: false, code: "WORKORDER_ASSET_REQUIRED", message: "Link an exact unit to this workorder before using a serialized part." };
   if (!ISSUE_STATUSES.has(workorder.status)) return { canIssue: false, code: "WORKORDER_INVENTORY_NOT_ACTIVE", message: "Serialized parts can only be issued to active work." };
   if (!isApplicationOwnedInventoryProvider(unit.provider)) return { canIssue: false, code: "INVENTORY_UNIT_PROVIDER_NOT_LOCAL", message: "This label is managed by an external inventory provider and cannot be issued here." };
-  if (unit.status !== "in_stock") return { canIssue: false, code: "INVENTORY_UNIT_NOT_AVAILABLE", message: "This serialized part is no longer available to issue." };
+  if (unit.status !== "in_stock" || usable === false) return { canIssue: false, code: "INVENTORY_UNIT_NOT_AVAILABLE", message: "This serialized part is no longer available to issue." };
   return { canIssue: true, code: "", message: "Ready to use on this workorder." };
 }
 
@@ -112,17 +112,18 @@ export async function resolveSerializedUnitForWorkorder(workorderId, rawInput, c
   const input = resolveWorkorderInventoryUnitSchema.parse(rawInput);
   const { authorization, scope } = await authorizeScanning(workorderId, context, dependencies, "write", "resolve");
   const unitId = unitIdFromCode(input.code, dependencies);
-  const unit = await (dependencies.resolveUnit || resolveWorkorderSerializedUnit)({
+  const candidate = await (dependencies.resolveUnit || resolveWorkorderSerializedUnit)({
     workorderId,
     unitId,
     actorId: context.actor.id,
     ...scope,
   });
-  if (!unit) throw inventoryNotFound();
+  if (!candidate) throw inventoryNotFound();
+  const { usable, ...unit } = candidate;
   return {
     workorder: workorderSummary(authorization.workorder),
     unit,
-    eligibility: eligibility({ workorder: authorization.workorder, unit }),
+    eligibility: eligibility({ workorder: authorization.workorder, unit, usable }),
   };
 }
 
@@ -190,6 +191,7 @@ export async function readAvailableSerializedUnitsForCreate(rawInput, context, d
   const result = await (dependencies.listAvailableUnits || listAvailableSerializedUnitsForCreate)({
     companyId: location.company_id,
     locationId: location.id,
+    unitId: input.unitId,
     catalogPartId: input.catalogPartId,
     queryText: input.q,
     after: input.after,

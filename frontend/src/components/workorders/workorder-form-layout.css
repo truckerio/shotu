@@ -234,3 +234,85 @@
   min-height: 44px;
   padding-block: 10px;
 }
+
+/* Align value text, including the inset of bordered narrative fields. Phone
+   Create retains its intentionally stacked unit/concern presentation. */
+@media (min-width: 701px) {
+  .control-panel[data-workorder-presentation="one-page"] .workorder-form-layout {
+    --workorder-label-width: 112px;
+    --workorder-field-gap: 16px;
+    --workorder-value-inset: 12px;
+  }
+
+  .control-panel[data-workorder-presentation="one-page"] .workorder-form-layout .workorder-compact-unit-fields {
+    --unit-label-width: var(--workorder-label-width);
+    --unit-field-gap: var(--workorder-field-gap);
+  }
+
+  .control-panel[data-workorder-presentation="one-page"] .workorder-form-layout :is(
+    .workorder-one-page-location-readonly,
+    .workorder-form-layout-location .operational-form-field,
+    .create-concern-one-page .operational-form-field,
+    .workorder-one-page-concern-fields > .operational-form-field
+  ) {
+    grid-template-columns: var(--workorder-label-width) minmax(0, 1fr);
+    column-gap: var(--workorder-field-gap);
+  }
+
+  .control-panel[data-workorder-presentation="one-page"] .workorder-form-layout .create-customer-directory-field {
+    column-gap: var(--workorder-field-gap);
+  }
+
+  .control-panel[data-workorder-presentation="one-page"] .workorder-form-layout :is(
+    .workorder-one-page-location-readonly > span:last-child,
+    .workorder-form-layout-location .dropdown-select-trigger,
+    .workorder-compact-unit-fields #workorder-unit,
+    .workorder-compact-unit-fields #customer-company-name,
+    .workorder-compact-unit-fields output
+  ) {
+    padding-left: var(--workorder-value-inset);
+  }
+
+  .control-panel[data-workorder-presentation="one-page"] .workorder-form-layout #workorder-concern {
+    padding-left: calc(var(--workorder-value-inset) - 1px);
+  }
+}
+
+/* Dates need room for their segments and calendar buttons, not the full tools
+   column. Keep the same compact controls when the header stacks on tablets. */
+.control-panel[data-workorder-presentation="one-page"] .workorder-form-layout .create-schedule-one-page-range {
+  grid-template-columns: max-content auto max-content;
+  width: max-content;
+  max-width: 100%;
+}
+
+.control-panel[data-workorder-presentation="one-page"] .workorder-form-layout .create-schedule-one-page-range :is(.date-picker, .date-picker-control) {
+  width: max-content;
+}
+
+.control-panel[data-workorder-presentation="one-page"] .workorder-form-layout .create-schedule-one-page-range .date-picker-input {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.control-panel[data-workorder-presentation="one-page"] .workorder-form-layout .create-assignment-one-page-field {
+  grid-template-columns: 80px minmax(0, 220px);
+}
+
+.control-panel[data-workorder-presentation="one-page"] .workorder-form-layout .create-assignment-one-page-dropdown > :is(summary, .create-mechanic-trigger) {
+  box-sizing: border-box;
+  width: 100%;
+}
+
+@container (min-width: 360px) {
+  .control-panel[data-workorder-presentation="one-page"] .workorder-form-layout .create-schedule-one-page-fields {
+    grid-template-columns: 80px max-content;
+    gap: 12px;
+  }
+}
+
+@container (max-width: 260px) {
+  .control-panel[data-workorder-presentation="one-page"] .workorder-form-layout .create-schedule-one-page-range {
+    grid-template-columns: max-content;
+  }
+}

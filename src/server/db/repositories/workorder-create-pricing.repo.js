@@ -2,7 +2,9 @@ import { createHash } from "node:crypto";
 import { getPool } from "../pool.js";
 import { calculateSellingUnitPrice, sellingPolicyCurrency } from "../../modules/inventory/inventory-selling-policy.js";
 import { workorderPricingSummary } from "../../modules/workorders/workorder-labor-pricing.service.js";
+import { APPLICATION_OWNED_STOCK_RECEIPT_PROVIDERS } from "../../../../shared/inventory-provider.js";
 import { validLaborQuantity } from "../../../../shared/labor-product.js";
+import { SERIALIZED_STOCK_USABLE_CONDITION_SQL } from "./inventory-unit-workorder-usage.repo.js";
 import { readEffectiveLaborPriceSources } from "./workorder-labor-price-sources.repo.js";
 
 const fixed = (value) => `${value / 10000n}.${String(value % 10000n).padStart(4, "0")}`;
@@ -187,12 +189,11 @@ export async function readCreatePricing(input, transactionClient = null) {
               and position.location_id=unit.location_id and position.id=unit.current_position_id
             where unit.company_id=$1 and unit.location_id=$2 and line.catalog_part_id=$3
               and unit.id=any($4::uuid[]) and unit.status='in_stock'
-              and receipt.provider in ('local','local_count','local_serialization')
+              and receipt.provider = any($5::text[])
               and unit.custody_holder_type='inventory_location'
-              and (unit.condition_code in ('new','serviceable_used','refurbished')
-                or (unit.condition_code='unknown' and unit.custody_legacy_available))
+              and ${SERIALIZED_STOCK_USABLE_CONDITION_SQL}
               and position.is_active and position.can_store and position.is_pickable`,
-          [scope[0], scope[1], scope[2], units.unitIds])).rows;
+          [scope[0], scope[1], scope[2], units.unitIds, APPLICATION_OWNED_STOCK_RECEIPT_PROVIDERS])).rows;
           if (rows.length !== 1 || units.unitIds.length !== 1) throw new Error("Selected unit is unavailable.");
           allocations = rows.map((row) => ({ receiptLineId: row.receipt_line_id, quantity: "1", unitCost: row.unit_cost, currency: row.currency }));
         } else if (position) {

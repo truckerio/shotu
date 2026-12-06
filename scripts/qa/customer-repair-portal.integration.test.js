@@ -393,3 +393,37 @@ test(
     }
   },
 );
+
+test('portal readers wait on the workorder before locking documents, matching staff financial transactions', { skip: !enabled }, async () => {
+  assertDisposable();
+  const pool = getPool();
+  let writer, reader, pending;
+  try {
+    const f = await seedMaintenanceFixture(pool);
+    await pool.query("update user_company_memberships set company_id=$2,role='admin' where user_id=$1", [f.otherOfficeId, f.companyId]);
+    const doc = await seedWorkorderDocumentsFixture(pool, f);
+    const context = { actor: { id: f.officeId, role: 'office' }, companyIds: new Set([f.companyId]), companyRoles: new Map([[f.companyId, 'office']]), locationIds: new Set([f.locationId]), permissions: permissionsForRole('office') };
+    const link = await service.createCustomerRepairLink(context, doc.workorderId, { companyId: f.companyId, locationId: f.locationId, expiresAt: new Date(Date.now() + 86400000).toISOString(), idempotencyKey: randomUUID() });
+    writer = await pool.connect(); reader = await pool.connect();
+    await writer.query('begin'); await reader.query('begin');
+    await writer.query('select id from operational_workorders where id=$1 for update', [doc.workorderId]);
+    const pid = (await reader.query('select pg_backend_pid() pid')).rows[0].pid;
+    pending = service.readCustomerRepairPortal(link.rawToken, {}, { client: reader }).then(value => ({ value }), error => ({ error }));
+    let waiting = false;
+    for (let attempt = 0; attempt < 100; attempt += 1) {
+      if ((await pool.query('select wait_event_type from pg_stat_activity where pid=$1', [pid])).rows[0]?.wait_event_type === 'Lock') { waiting = true; break; }
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    assert.equal(waiting, true, 'The portal waits for the staff workorder lock');
+    await assert.doesNotReject(writer.query('select id from customer_documents where id=$1 for update nowait', [doc.documentId]), 'The waiting portal must not hold the document that the staff transaction needs');
+    await writer.query('commit');
+    const result = await pending;
+    assert.equal(result.error, undefined);
+    assert.equal(result.value.documents.estimate.revisionId, doc.revisionId);
+  } finally {
+    if (writer) await writer.query('rollback');
+    if (pending) await pending;
+    if (reader) await reader.query('rollback');
+    writer?.release(); reader?.release(); await closePool();
+  }
+});

@@ -15,6 +15,11 @@ export function permissionForRequest(method, pathname) {
   if (pathname === "/api/customer-repair/portal" && method === "GET") return null;
   if (pathname === "/api/customer-repair/portal/responses" && method === "POST") return null;
   if (pathname === "/api/customer-repair/portal/chat" && ["GET", "POST"].includes(method)) return null;
+  if (method === "GET" && (
+    pathname === "/api/customer-repair/portal/truck-report"
+    || pathname === "/api/customer-repair/portal/truck-report/export"
+    || /^\/api\/customer-repair\/portal\/truck-report\/documents\/[^/]+(?:\/export)?$/.test(pathname)
+  )) return null;
   if (pathname === "/api/customer-repair/export" && method === "GET") return null;
   if (pathname === "/api/customer-portal/export" && method === "GET") return null;
   if (pathname === "/api/customer-documents/export" && method === "POST") return PERMISSION.CUSTOMER_DOCUMENT_READ;

@@ -40,6 +40,7 @@ jobs:
       - run: npm run test:inventory:workflows:db
       - run: npm run test:inventory:stock-ui:browser
       - run: npm run test:customer-repair:db
+      - run: npm run test:customer-truck-portal:browser
       - run: npm run test:repair-tax-confirmation:db
       - run: npm run test:service-presets:browser
       - run: npm run test:reports:browser

@@ -1,4 +1,4 @@
-const screens = new Set(['repair', 'chat', 'document']);
+const screens = new Set(['repair', 'chat', 'document', 'truck-report']);
 export function repairScreenFromLocation(location) {
   const screen = new URLSearchParams(location?.search || '').get('repairView');
   return screens.has(screen) ? screen : 'repair';

@@ -179,11 +179,12 @@ test("draft submission accepts a fresh pricing fingerprint and rejects arbitrary
 
 test("serialized preview requires local provider, reservable custody and a pickable physical position", async () => {
   let checkedUnits = false;
-  const client = { async query(sql) {
+  const client = { async query(sql, params) {
     assert.doesNotMatch(sql, /\b(insert|update|delete|for update)\b/i, "preview remains read only");
     if (sql.includes("from inventory_serialized_units")) {
       assert.match(sql, /join inventory_receipts receipt/);
-      assert.match(sql, /receipt.provider in \('local','local_count','local_serialization'\)/);
+      assert.match(sql, /receipt\.provider = any\(\$5::text\[\]\)/);
+      assert.deepEqual(params[4], ["local", "local_count", "local_serialization", "local_direct"]);
       assert.match(sql, /unit.custody_holder_type='inventory_location'/);
       assert.match(sql, /unit.condition_code in \('new','serviceable_used','refurbished'\)/);
       assert.match(sql, /position.is_active and position.can_store and position.is_pickable/);

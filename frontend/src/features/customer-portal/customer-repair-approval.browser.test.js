@@ -83,3 +83,53 @@ test("required pending estimate still offers customer approval", async () => {
     assert.equal(await response.getByRole("button", { name: "Confirm response", exact: true }).isVisible(), true);
   } finally { await page.close(); }
 });
+
+async function reportPortal({ failFirst = false } = {}) {
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  let reports = 0;
+  await page.route('**/api/customer-repair/portal', route => route.fulfill({ json: {
+    workorder: { unit: { label: 'QA Truck' }, status: 'In progress' }, documents: {}, truckReport: { enabled: true },
+  } }));
+  await page.route('**/api/customer-repair/portal/truck-report?*', route => {
+    reports += 1;
+    if (failFirst && reports === 1) return route.fulfill({ status: 503, json: { error: 'Report temporarily unavailable' } });
+    return route.fulfill({ json: { asset: { label: 'QA Truck', type: 'Truck' }, currentRepair: { status: 'Complete' }, coverage: { notice: 'Recorded shop work only.', hasMore: false }, history: [{ serviceId: 'service-1', completedAt: '2026-11-30T12:00:00Z', description: 'Filter service', invoice: { revisionId: 'invoice-1' } }] } });
+  });
+  await page.route('**/api/customer-repair/portal/truck-report/documents/invoice-1', route => route.fulfill({ json: { document: { document: { type: 'invoice', number: 'INV-QA', revision: 1, state: 'issued' }, totals: { currency: 'USD', subtotal: '100.00', tax: '0.00', total: '100.00' }, lines: [] }, canRespond: false } }));
+  await page.goto(base); await page.getByRole('button', { name: 'View truck report', exact: true }).click();
+  return { page, reports: () => reports };
+}
+
+test('truck report opens an invoice as one focused document and returns to history', async () => {
+  const { page } = await reportPortal();
+  try {
+    await page.getByRole('button', { name: 'View invoice', exact: true }).click();
+    await page.getByRole('region', { name: 'Invoice', exact: true }).waitFor();
+    assert.equal(await page.getByRole('heading', { name: 'Completed service', exact: true }).count(), 0, 'Invoice replaces the report instead of appearing below the fold');
+    assert.equal(await page.getByRole('button', { name: 'Approve estimate', exact: true }).count(), 0);
+    await page.getByRole('button', { name: 'Back to report', exact: true }).click();
+    await page.getByRole('heading', { name: 'Completed service', exact: true }).waitFor();
+  } finally { await page.close(); }
+});
+
+test('existing Refresh recovers a failed truck report without leaving the report screen', async () => {
+  const { page, reports } = await reportPortal({ failFirst: true });
+  try {
+    await page.getByRole('alert').filter({ hasText: 'Report temporarily unavailable' }).waitFor();
+    await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+    await page.getByRole('heading', { name: 'Completed service', exact: true }).waitFor();
+    assert.equal(reports(), 2);
+    assert.equal(new URL(page.url()).searchParams.get('repairView'), 'truck-report');
+  } finally { await page.close(); }
+});
+
+test('report refresh recovers independently when the repair status refresh fails', async () => {
+  const { page, reports } = await reportPortal({ failFirst: true });
+  try {
+    await page.getByRole('alert').filter({ hasText: 'Report temporarily unavailable' }).waitFor();
+    await page.route('**/api/customer-repair/portal', route => route.fulfill({ status: 409, json: { error: 'Repair status changed. Try again.' } }));
+    await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+    await page.getByRole('heading', { name: 'Completed service', exact: true }).waitFor({ timeout: 2500 });
+    assert.equal(reports(), 2, 'The report refresh is independent of the parent status refresh');
+  } finally { await page.close(); }
+});

@@ -1,7 +1,9 @@
 import { z } from "zod";
+import { DATABASE_UUID_PATTERN } from "../../db/company.js";
 import { isSupportedFinancialCurrency } from "../customer-documents/financial-money.js";
 
 const uuid = z.string().uuid();
+const companyId = z.string().regex(DATABASE_UUID_PATTERN, "Invalid company ID");
 const date = z.iso.date();
 const decimal = z.string().regex(/^\d{1,12}(?:\.\d{1,4})?$/, "Enter a nonnegative amount with up to four decimal places.");
 const currency = z.string().length(3).transform((value) => value.toUpperCase()).refine(isSupportedFinancialCurrency, "Unsupported currency.");
@@ -30,7 +32,7 @@ const filtersSchema = z.object({
 
 const common = {
   version: z.literal(1).default(1),
-  companyId: uuid,
+  companyId,
   locationIds: z.array(uuid).min(1).max(100).transform((values) => [...new Set(values)].sort()),
   period: periodSchema,
   timezone: z.string().min(1).max(100).refine(validTimezone, "Unknown timezone."),

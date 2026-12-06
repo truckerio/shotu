@@ -4,7 +4,7 @@ import {
   assertExactUnitHasReservablePosition,
   pickExactUnitForWorkorderInstallation,
 } from "./inventory-exact-position-lifecycle.repo.js";
-import { isApplicationOwnedInventoryProvider } from "../../../../shared/inventory-provider.js";
+import { APPLICATION_OWNED_INVENTORY_PROVIDERS, isApplicationOwnedInventoryProvider } from "../../../../shared/inventory-provider.js";
 import { assertCurrentExternalEstimateAccepted } from "./workorder-customer-authorization.repo.js";
 
 const ISSUE_STATUSES = new Set(["accepted", "in_progress"]);
@@ -12,6 +12,30 @@ const CREATE_RESERVATION_STATUSES = new Set(["open", "accepted", "in_progress"])
 const FINALIZE_STATUSES = new Set(["accepted", "in_progress", "waiting_office", "parts_requested"]);
 const RETURN_STATUSES = new Set([...FINALIZE_STATUSES, "mechanic_done"]);
 const REMOVAL_STATUSES = new Set(["closed", "odoo_entered"]);
+
+// PO receiving records usable quantities separately from held stock and does
+// not classify a tire as new or used. Acceptance applies only to the accepted
+// ordinals from that exact posted receipt line.
+export const SERIALIZED_STOCK_USABLE_CONDITION_SQL = `(
+  unit.condition_code in ('new','serviceable_used','refurbished')
+  or (unit.condition_code = 'unknown' and (
+    unit.custody_legacy_available or exists (
+      select 1
+      from inventory_purchase_delivery_lines accepted
+      join inventory_purchase_deliveries delivery
+        on delivery.company_id = accepted.company_id and delivery.id = accepted.delivery_id
+      join inventory_receipt_lines accepted_line
+        on accepted_line.company_id = accepted.company_id and accepted_line.id = accepted.receipt_line_id
+      join inventory_receipts original_receipt
+        on original_receipt.company_id = accepted_line.company_id and original_receipt.id = accepted_line.receipt_id
+      where accepted.company_id = unit.company_id and accepted.receipt_line_id = unit.receipt_line_id
+        and original_receipt.id = unit.receipt_id and original_receipt.provider = 'local_direct'
+        and original_receipt.status = 'confirmed' and original_receipt.location_id = delivery.location_id
+        and delivery.status = 'posted' and delivery.order_id is not null and delivery.invoice_run_id is null
+        and accepted.purchase_line_id is not null and unit.unit_ordinal <= accepted.usable_quantity
+    )
+  ))
+)`;
 
 function publicUsage(row) {
   if (!row) return null;
@@ -60,6 +84,7 @@ function publicCandidate(row) {
     locationId: row.location_id,
     locationName: row.location_name || "",
     provider: row.provider,
+    usable: row.usable,
     updatedAt: row.updated_at,
   };
 }
@@ -101,7 +126,8 @@ export async function resolveWorkorderSerializedUnit({
   const result = await query(
     `select unit.id, unit.serial_number, unit.status, unit.condition_code, unit.location_id, unit.updated_at,
             line.catalog_part_id, line.part_number, line.description, line.uom_code,
-            receipt.provider, location.name as location_name
+            receipt.provider, location.name as location_name,
+            (unit.custody_holder_type = 'inventory_location' and ${SERIALIZED_STOCK_USABLE_CONDITION_SQL}) as usable
      from operational_workorders workorder
      join inventory_serialized_units unit
        on unit.company_id = workorder.company_id and unit.location_id = workorder.location_id
@@ -219,18 +245,18 @@ export async function listAvailableSerializedUnitsForWorkorder({
          on line.company_id = unit.company_id and line.id = unit.receipt_line_id
        join inventory_receipts receipt
          on receipt.company_id = unit.company_id and receipt.id = unit.receipt_id
-        and receipt.provider in ('local', 'local_count', 'local_serialization', 'legacy_tracking')
+        and receipt.provider = any($8::text[])
        where unit.company_id = $2 and unit.location_id = $3
          and line.catalog_part_id = selected_part.id and unit.status = 'in_stock'
          and unit.custody_holder_type = 'inventory_location'
-         and (unit.condition_code in ('new','serviceable_used','refurbished') or (unit.condition_code='unknown' and unit.custody_legacy_available))
+         and ${SERIALIZED_STOCK_USABLE_CONDITION_SQL}
          and ($5::text = '' or unit.serial_number ilike '%' || replace(replace(replace($5, '\\', '\\\\'), '%', '\\%'), '_', '\\_') || '%' escape '\\')
          and ($6::text = '' or unit.serial_number > $6)
        order by unit.serial_number, unit.id
        limit $7
      ) child on true
      order by child.serial_number, child.id`,
-    [workorderId, companyId, locationId, catalogPartId, queryText, after, limit + 1],
+    [workorderId, companyId, locationId, catalogPartId, queryText, after, limit + 1, APPLICATION_OWNED_INVENTORY_PROVIDERS],
   );
   if (!result.rows.length) return { kind: "missing", units: [] };
   const selected = result.rows[0];
@@ -269,6 +295,7 @@ export async function listAvailableSerializedUnitsForCreate({
   companyId,
   locationId,
   catalogPartId,
+  unitId = null,
   queryText = "",
   after = "",
   limit = 50,
@@ -289,7 +316,7 @@ export async function listAvailableSerializedUnitsForCreate({
                    and tracking_line.uom_code = part.uom_code
                    and tracking_line.tracking_mode = 'serial'
                    and tracking_receipt.location_id = location.id
-                   and tracking_receipt.provider in ('local', 'local_count', 'local_serialization', 'legacy_tracking')
+                   and tracking_receipt.provider = any($7::text[])
               )) as serialization_required
        from parts_catalog part
        join locations location on location.company_id = part.company_id
@@ -314,18 +341,19 @@ export async function listAvailableSerializedUnitsForCreate({
          on line.company_id = unit.company_id and line.id = unit.receipt_line_id
        join inventory_receipts receipt
          on receipt.company_id = unit.company_id and receipt.id = unit.receipt_id
-        and receipt.provider in ('local', 'local_count', 'local_serialization', 'legacy_tracking')
+        and receipt.provider = any($7::text[])
        where unit.company_id = $1 and unit.location_id = $2
+         and ($8::uuid is null or unit.id = $8)
          and line.catalog_part_id = selected_part.id and unit.status = 'in_stock'
          and unit.custody_holder_type = 'inventory_location'
-         and (unit.condition_code in ('new','serviceable_used','refurbished') or (unit.condition_code='unknown' and unit.custody_legacy_available))
+         and ${SERIALIZED_STOCK_USABLE_CONDITION_SQL}
          and ($4::text = '' or unit.serial_number ilike '%' || replace(replace(replace($4, '\\', '\\\\'), '%', '\\%'), '_', '\\_') || '%' escape '\\')
          and ($5::text = '' or unit.serial_number > $5)
        order by unit.serial_number, unit.id
        limit $6
      ) child on true
      order by child.serial_number, child.id`,
-    [companyId, locationId, catalogPartId, queryText, after, limit + 1],
+    [companyId, locationId, catalogPartId, queryText, after, limit + 1, APPLICATION_OWNED_INVENTORY_PROVIDERS, unitId],
   );
   if (!result.rows.length) return { kind: "missing", units: [] };
   const selected = result.rows[0];
@@ -370,7 +398,8 @@ export async function reserveSerializedUnitsForCreatedWorkorder(input, client) {
 
   const unitIds = input.selections.flatMap((selection) => selection.unitIds);
   const unitsResult = await client.query(
-    `select unit.id, unit.status, line.catalog_part_id, line.uom_code, receipt.provider
+    `select unit.id, unit.status, line.catalog_part_id, line.uom_code, receipt.provider,
+            (unit.custody_holder_type = 'inventory_location' and ${SERIALIZED_STOCK_USABLE_CONDITION_SQL}) as usable
        from inventory_serialized_units unit
        join inventory_receipt_lines line
          on line.company_id = unit.company_id and line.id = unit.receipt_line_id
@@ -384,7 +413,7 @@ export async function reserveSerializedUnitsForCreatedWorkorder(input, client) {
   if (unitsResult.rows.length !== unitIds.length) return { kind: "missing" };
   const unitsById = new Map(unitsResult.rows.map((unit) => [unit.id, unit]));
   if (unitsResult.rows.some((unit) => !isApplicationOwnedInventoryProvider(unit.provider))) return { kind: "provider_not_local" };
-  if (unitsResult.rows.some((unit) => unit.status !== "in_stock")) return { kind: "unit_state" };
+  if (unitsResult.rows.some((unit) => unit.status !== "in_stock" || !unit.usable)) return { kind: "unit_state" };
 
   for (const selection of input.selections) {
     const units = selection.unitIds.map((unitId) => unitsById.get(unitId));
@@ -428,10 +457,10 @@ export async function reserveSerializedUnitsForCreatedWorkorder(input, client) {
       );
     }
     const updatedUnits = await client.query(
-      `update inventory_serialized_units
+      `update inventory_serialized_units unit
           set status = 'reserved', custody_holder_type='inventory_location', custody_location_id=$3, custody_asset_id=null, custody_version=custody_version+1, updated_at = now()
         where company_id = $1 and id = any($2::uuid[]) and status = 'in_stock' and custody_holder_type='inventory_location'
-          and (condition_code in ('new','serviceable_used','refurbished') or (condition_code='unknown' and custody_legacy_available))
+          and ${SERIALIZED_STOCK_USABLE_CONDITION_SQL}
         returning id`,
       [workorder.company_id, selection.unitIds, workorder.location_id],
     );
@@ -610,7 +639,8 @@ export async function issueSerializedUnitToWorkorder(input, transactionClient = 
     }
     const unitResult = await client.query(
       `select unit.id, unit.status, unit.location_id, line.catalog_part_id, line.uom_code, line.description,
-              receipt.provider
+              receipt.provider,
+              (unit.custody_holder_type = 'inventory_location' and ${SERIALIZED_STOCK_USABLE_CONDITION_SQL}) as usable
        from inventory_serialized_units unit
        join inventory_receipt_lines line
          on line.company_id = unit.company_id and line.id = unit.receipt_line_id
@@ -629,7 +659,7 @@ export async function issueSerializedUnitToWorkorder(input, transactionClient = 
       await finish("rollback");
       return { kind: "provider_not_local" };
     }
-    if (unit.status !== "in_stock") {
+    if (unit.status !== "in_stock" || !unit.usable) {
       await finish("rollback");
       return { kind: "unit_state" };
     }
@@ -667,7 +697,12 @@ export async function issueSerializedUnitToWorkorder(input, transactionClient = 
     );
     const usageId = inserted.rows[0].id;
     const updatedUnit = await client.query(
-      "update inventory_serialized_units set status = 'reserved', custody_holder_type='inventory_location', custody_location_id=$3, custody_asset_id=null, custody_version=custody_version+1, updated_at = now() where company_id = $1 and id = $2 and status = 'in_stock' and custody_holder_type='inventory_location' and (condition_code in ('new','serviceable_used','refurbished') or (condition_code='unknown' and custody_legacy_available)) returning id",
+      `update inventory_serialized_units unit
+          set status = 'reserved', custody_holder_type='inventory_location', custody_location_id=$3,
+              custody_asset_id=null, custody_version=custody_version+1, updated_at=now()
+        where company_id=$1 and id=$2 and status='in_stock' and custody_holder_type='inventory_location'
+          and ${SERIALIZED_STOCK_USABLE_CONDITION_SQL}
+        returning id`,
       [workorder.company_id, unit.id, workorder.location_id],
     );
     if (!updatedUnit.rows[0]) throw new Error("Serialized inventory unit changed while it was being reserved.");

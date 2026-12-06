@@ -18,7 +18,9 @@ import {
   repairResponseSchema,
   repairChatSchema,
   repairStaffChatSchema,
+  repairReportPageSchema,
 } from "./customer-repair-portal.schemas.js";
+import { z } from "zod";
 import { emailRepairLink } from "./customer-repair-email.service.js";
 export function repairCustomerStatus(status) {
   return (
@@ -48,6 +50,14 @@ async function execute(fn) {
   try {
     return await fn();
   } catch (error) {
+    if (error.code === "CUSTOMER_TRUCK_REPORT_INELIGIBLE")
+      throw new AuthError(
+        400,
+        error.code,
+        "Truck report sharing requires a saved unit and selected customer account.",
+      );
+    if (error.code === "CUSTOMER_TRUCK_REPORT_PAGE_INVALID")
+      throw new AuthError(400, error.code, "The truck report page is invalid.");
     if (
       [
         "CUSTOMER_REPAIR_UNAVAILABLE",
@@ -173,6 +183,45 @@ export async function readCustomerRepairPortal(
       status: repairCustomerStatus(result.workorder.status),
     },
   };
+}
+export async function readCustomerTruckReport(rawToken, rawInput = {}, deps = {}) {
+  const parsed = repairReportPageSchema.safeParse(rawInput);
+  if (!parsed.success) throw new AuthError(400, "CUSTOMER_TRUCK_REPORT_PAGE_INVALID", "The truck report page is invalid.");
+  const input = parsed.data;
+  const result = await execute(() =>
+    (deps.readTruckReport || repo.readCustomerTruckReport)({
+      rawToken: token(rawToken),
+      limit: input.limit,
+      cursor: repo.decodeTruckReportCursor(input.cursor),
+    }, deps),
+  );
+  return {
+    ...result,
+    currentRepair: {
+      ...result.currentRepair,
+      status: repairCustomerStatus(result.currentRepair.status),
+    },
+  };
+}
+export async function readCustomerTruckReportExport(rawToken, deps = {}) {
+  const result = await execute(() =>
+    (deps.readTruckReportExport || repo.readCustomerTruckReportExport)({ rawToken: token(rawToken) }, deps),
+  );
+  return {
+    ...result,
+    currentRepair: {
+      ...result.currentRepair,
+      status: repairCustomerStatus(result.currentRepair.status),
+    },
+  };
+}
+export async function readCustomerTruckReportDocument(rawToken, rawRevisionId, deps = {}) {
+  const revisionId = z.string().uuid().parse(rawRevisionId);
+  return execute(() =>
+    (deps.readTruckReportDocument || repo.readCustomerTruckReportDocument)({
+      rawToken: token(rawToken), revisionId,
+    }, deps),
+  );
 }
 export async function respondToCustomerRepairEstimate(
   rawToken,

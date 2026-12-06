@@ -65,6 +65,7 @@ export async function handleInventoryUnitWorkorderApi(req, res, url, helpers, de
       helpers.sendJson(res, 200, await readAvailableSerializedUnitsForCreate(
         {
           locationId: route.locationId,
+          unitId: url.searchParams.get("unitId") ?? undefined,
           catalogPartId: route.catalogPartId,
           q: url.searchParams.get("q") || undefined,
           after: url.searchParams.get("cursor") || url.searchParams.get("after") || undefined,

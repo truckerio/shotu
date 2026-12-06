@@ -787,16 +787,30 @@ export async function createCustomerDocumentGrant(input, dependencies = {}) {
   });
 }
 
+async function lockDocumentGrant(client, digest, parentRepairGrantId) {
+  const grant = (await client.query(
+    `select *, exists (
+       select 1 from customer_repair_revision_grants link
+        where link.revision_grant_id=customer_document_access_grants.id
+          and ($2::uuid is null or link.repair_grant_id=$2::uuid)
+     ) repair_link_matches
+       from customer_document_access_grants where token_hash=$1 for update`,
+    [digest, parentRepairGrantId],
+  )).rows[0];
+  // Standalone callers require an independent grant. The repair transaction
+  // supplies its already-authorized parent and requires that exact link.
+  if (!grant || Boolean(grant.repair_link_matches) !== Boolean(parentRepairGrantId)) {
+    throw domainError("CUSTOMER_DOCUMENT_GRANT_UNAVAILABLE");
+  }
+  return grant;
+}
+
 export async function recordCustomerDocumentResponse(input, dependencies = {}) {
   requireHash(input.requestHash, "requestHash");
   if (!RESPONSE_TYPES.has(input.responseType)) throw domainError("CUSTOMER_DOCUMENT_RESPONSE_INVALID");
   const digest = tokenHash(input.rawToken);
   return transact(dependencies, async (client) => {
-    const grant = (await client.query(
-      "select * from customer_document_access_grants where token_hash=$1 for update",
-      [digest],
-    )).rows[0];
-    if (!grant) throw domainError("CUSTOMER_DOCUMENT_GRANT_UNAVAILABLE");
+    const grant = await lockDocumentGrant(client, digest, dependencies.client ? dependencies.parentRepairGrantId ?? null : null);
     if (grant.revoked_at || new Date(grant.expires_at).getTime() <= Date.now()
       || !grant.allowed_actions.includes("respond_revision")) {
       throw domainError("CUSTOMER_DOCUMENT_GRANT_UNAVAILABLE");
@@ -1129,6 +1143,10 @@ export async function resolveCustomerDocumentGrant(input, dependencies = {}) {
          on document.company_id=grant_row.company_id and document.id=grant_row.document_id
       where grant_row.token_hash=$1 and grant_row.revoked_at is null and grant_row.expires_at>now()
         and $2=any(grant_row.allowed_actions)
+        and not exists (
+          select 1 from customer_repair_revision_grants link
+           where link.revision_grant_id=grant_row.id
+        )
       limit 1`,
     [digest, input.capability || "view_revision"],
   );
@@ -1140,11 +1158,8 @@ export async function viewCustomerDocumentGrant(input, dependencies = {}) {
   requireHash(input.requestHash, "requestHash");
   const digest = tokenHash(input.rawToken);
   return transact(dependencies, async (client) => {
-    const grant = (await client.query(
-      "select * from customer_document_access_grants where token_hash=$1 for update",
-      [digest],
-    )).rows[0];
-    if (!grant || grant.revoked_at || new Date(grant.expires_at).getTime() <= Date.now()
+    const grant = await lockDocumentGrant(client, digest, dependencies.client ? dependencies.parentRepairGrantId ?? null : null);
+    if (grant.revoked_at || new Date(grant.expires_at).getTime() <= Date.now()
       || !grant.allowed_actions.includes("view_revision")) {
       throw domainError("CUSTOMER_DOCUMENT_GRANT_UNAVAILABLE");
     }

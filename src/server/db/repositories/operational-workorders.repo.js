@@ -1,9 +1,12 @@
+import { APPLICATION_OWNED_STOCK_RECEIPT_PROVIDERS } from "../../../../shared/inventory-provider.js";
 import { captureWorkorderPartFitment } from "./workorder-part-fitment.repo.js";
 import { quotationUnitIds } from './quotation-workorders.repo.js';
 import { readLockedWorkorderFinancialSource } from './customer-document-workorder-source.repo.js';
 import { createHash, randomUUID } from "node:crypto";
 import { assertWorkorderLaborQuantity } from "./workorder-labor-quantity.js";
 import { createPricingFingerprint } from "./workorder-create-pricing.repo.js";
+import { resolveWorkorderCustomerIdentity } from "./customer-directory.repo.js";
+import { resolveCustomerUnitIdentity } from "./customer-unit-identity.repo.js";
 import { saveWorkorderPartPriceSnapshot } from "./workorder-part-pricing.repo.js";
 import { saveWorkorderLaborPriceSnapshot } from "./workorder-labor-pricing.repo.js";
 import { getPool, query } from "../pool.js";
@@ -885,6 +888,15 @@ export async function assertWorkorderAuthorizationPolicy(input, client) {
 }
 
 export async function createOperationalWorkorderInTransaction(input, client) {
+  // Direct native creation and draft activation converge here.  Resolve only
+  // during commit so draft autosave cannot create orphan customer assets.
+  const customerIdentity = await resolveWorkorderCustomerIdentity({
+    companyId: input.companyId || DEFAULT_COMPANY_ID,
+    actorId: input.createdByUserId,
+    formData: input.formData,
+  }, client);
+  input = { ...input, formData: customerIdentity.formData };
+  const originalAssetId = input.assetId || null;
   const quotation = input.pricing?.mode === "quotation";
   if (quotation) {
     if (!input.customerQuote?.revisionId) throw new Error("Trusted quotation evidence is required.");
@@ -899,7 +911,22 @@ export async function createOperationalWorkorderInTransaction(input, client) {
     })}};
   }
   assertWorkorderLaborQuantity(input.formData);
-  const authorizationEvidence = await assertWorkorderAuthorizationPolicy(input, client);
+  const authorizationEvidence = await assertWorkorderAuthorizationPolicy({ ...input, assetId: originalAssetId }, client);
+  const unitIdentity = await resolveCustomerUnitIdentity({
+    companyId: input.companyId || DEFAULT_COMPANY_ID,
+    locationId: input.locationId || null,
+    assetId: input.assetId || null,
+    customerId: customerIdentity.customer?.id || null,
+    customerName: customerIdentity.customer?.name || null,
+    formData: input.formData,
+  }, client);
+  input = { ...input, assetId: unitIdentity.assetId, formData: unitIdentity.formData };
+  // Required-estimate matching must use the pre-activation asset snapshot, but
+  // a mechanic self-create must still be checked against a just-created
+  // customer-owned asset before it can proceed.
+  if (input.authorizationAuthority === "mechanic_self_create" && !originalAssetId && input.assetId) {
+    await assertWorkorderAuthorizationPolicy(input, client);
+  }
   const pricingUsages = new Map();
   const companyId = input.companyId || DEFAULT_COMPANY_ID;
   const mechanicUserIds = [...new Set(input.mechanicUserIds || [])];
@@ -931,8 +958,8 @@ export async function createOperationalWorkorderInTransaction(input, client) {
            on receipt.company_id = line.company_id and receipt.id = line.receipt_id
         where line.company_id = $1 and receipt.location_id = $2
           and line.catalog_part_id = any($3::uuid[]) and line.tracking_mode = 'serial'
-          and receipt.provider in ('local', 'local_count', 'local_serialization')`,
-      [companyId, input.locationId, catalogPartIds],
+          and receipt.provider = any($4::text[])`,
+      [companyId, input.locationId, catalogPartIds, APPLICATION_OWNED_STOCK_RECEIPT_PROVIDERS],
     )
     : { rows: [] };
   const serializedCatalogPartIds = new Set(serializedCatalogResult.rows.map((row) => row.catalog_part_id));

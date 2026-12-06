@@ -17,6 +17,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "playwright";
+import { DEFAULT_COMPANY_ID } from "../../src/server/db/company.js";
 import { seedInspectionMaintenanceBase } from "./inspection-maintenance-fixture.js";
 import { seedStockUsageAnalyticsFixture } from "./stock-usage-analytics-fixture.js";
 
@@ -286,6 +287,11 @@ try {
     unassigned: await account(unassignedId, "unassigned"),
     admin: await account(adminId, "admin"),
   };
+  const legacy = { ...f, companyId: DEFAULT_COMPANY_ID, locationId: randomUUID() };
+  await pool.query("insert into locations(id,company_id,name) values($1,$2,'QA legacy reports shop')", [legacy.locationId, legacy.companyId]);
+  await pool.query("insert into user_company_memberships(user_id,company_id,role) values($1,$2,'admin')", [adminId, legacy.companyId]);
+  await pool.query("insert into user_location_memberships(user_id,location_id,company_id) values($1,$2,$3)", [adminId, legacy.locationId, legacy.companyId]);
+  const legacyMain = await receipt(legacy, { prefix: "LEGACY", count: 1 });
   const main = await receipt(f, { prefix: "USD", count: 100 });
   await receipt(f, {
     prefix: "USD2",
@@ -294,6 +300,19 @@ try {
   });
   await receipt(f, { prefix: "CAD", currency: "CAD", count: 1 });
   const stockUsage = await seedStockUsageAnalyticsFixture(pool, f);
+  // The fixture records historical usage in aggregate reservation timestamps,
+  // while stock movement rows default created_at to insertion time. Align the
+  // disposable ledger timestamps so selected-period stock reporting exercises
+  // the same historical window as usage analytics (and remains deterministic).
+  await pool.query(`
+    update inventory_stock_movements movement
+       set created_at = usage.reserved_at
+      from workorder_aggregate_part_usages usage
+     where movement.company_id = $1
+       and usage.company_id = movement.company_id
+       and usage.id = movement.aggregate_usage_id
+       and usage.reserved_at is not null
+  `, [f.companyId]);
   server = spawn(process.execPath, ["server.js"], {
     cwd: app,
     env: process.env,
@@ -454,6 +473,31 @@ try {
   assert.equal(partHistory.rows[0].part.catalogPartId, main.knownPartId);
   assert.equal(partHistory.charts[0].points.length, 1);
   assert.ok(Array.isArray(partHistory.charts));
+  const legacyDefinition = definition(legacy);
+  r = await post(other, "/api/office/reports/run", legacyDefinition);
+  assert.equal(r.status(), 404, "Legacy-company reports retain tenant scope.");
+  r = await post(admin, "/api/office/reports/run", { ...legacyDefinition, companyId: "not-a-uuid" });
+  assert.equal(r.status(), 400, "Malformed company IDs remain rejected.");
+  r = await post(admin, "/api/office/reports/run", legacyDefinition);
+  assert.equal(r.status(), 200, await r.text());
+  const legacyReport = await r.json();
+  assert.equal(legacyReport.definition.companyId, DEFAULT_COMPANY_ID);
+  assert.equal(legacyReport.rows.length, 1);
+  assert.equal(legacyReport.rows[0].part.catalogPartId, legacyMain.partId);
+  r = await post(admin, "/api/office/reports/ask", { question: "Show received purchases", definition: legacyDefinition });
+  assert.equal(r.status(), 200, await r.text());
+  assert.equal((await r.json()).state, "complete");
+  for (const format of ["csv", "pdf"]) {
+    r = await post(admin, "/api/office/reports/export", {
+      definition: legacyDefinition,
+      expectedContentHash: legacyReport.export.contentHash,
+      format,
+    });
+    assert.equal(r.status(), 200, await r.text());
+    const bytes = Buffer.from(await r.body());
+    if (format === "csv") assert.match(bytes.toString("utf8"), /LEGACY-001/);
+    else assert.match(bytes.subarray(0, 5).toString("ascii"), /^%PDF-/);
+  }
   r = await post(office, "/api/office/reports/ask", {
     question: "Show received purchases",
     definition: d,
@@ -521,6 +565,36 @@ try {
     .getByRole("heading", { name: "Received purchases", exact: true })
     .first()
     .waitFor();
+  await page.goto(
+    `${base}/?view=inventory&adminView=inventory&inventorySection=reports&reportLocation=${f.locationId}&reportFrom=2026-06-01&reportTo=2026-11-30&reportView=trend&reportCurrency=USD`,
+  );
+  await page
+    .getByRole("heading", { name: "Received purchase value over time", exact: true })
+    .waitFor();
+  await page.getByText("View exact values", { exact: true }).click();
+  const [monthlyResponse] = await Promise.all([
+    page.waitForResponse((response) => {
+    if (!response.url().endsWith("/api/office/reports/run") || response.request().method() !== "POST") return false;
+    const body = JSON.parse(response.request().postData() || "{}");
+    return body.kind === "received_purchase_lines";
+    }),
+    page.locator(".reports-chart .reports-point-values").getByRole("button", { name: "2026-11", exact: true }).click(),
+  ]);
+  const monthlyDefinition = JSON.parse(monthlyResponse.request().postData() || "{}");
+  assert.equal(monthlyDefinition.period.from, "2026-11-01");
+  assert.equal(monthlyDefinition.period.to, "2026-11-30");
+  assert.equal(monthlyResponse.status(), 200, await monthlyResponse.text());
+  assert.equal(new URL(page.url()).searchParams.get("reportFrom"), "2026-11-01");
+  assert.equal(new URL(page.url()).searchParams.get("reportTo"), "2026-11-30");
+  await page.getByRole("heading", { name: "Received purchases", exact: true }).waitFor();
+  await page.reload();
+  await page.getByRole("heading", { name: "Received purchases", exact: true }).waitFor();
+  assert.equal(new URL(page.url()).searchParams.get("reportFrom"), "2026-11-01");
+  assert.equal(new URL(page.url()).searchParams.get("reportTo"), "2026-11-30");
+  await page.goto(
+    `${base}/?view=inventory&adminView=inventory&inventorySection=reports&reportLocation=${f.locationId}&reportFrom=2026-01-01&reportTo=2026-12-31&reportView=purchases&reportCurrency=USD`,
+  );
+  await page.getByRole("heading", { name: "Received purchases", exact: true }).waitFor();
   const chartBounds = await page.locator(".reports-chart").evaluateAll(nodes => nodes.map(node => {const b=node.getBoundingClientRect(); return {x:b.x,y:b.y,width:b.width};}));
   assert.equal(chartBounds.length, 2);
   assert.ok(chartBounds[1].x > chartBounds[0].x + chartBounds[0].width);

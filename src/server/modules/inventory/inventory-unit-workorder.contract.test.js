@@ -130,7 +130,9 @@ test("part-location serialized rows expose their canonical condition and custody
 test("available child listing stays workorder, company, location, catalog, provider, and size scoped", () => {
   assert.match(repository, /workorder\.id = \$1 and workorder\.company_id = \$2/);
   assert.match(repository, /workorder\.location_id = \$3 and part\.id = \$4/);
-  assert.match(repository, /receipt\.provider in \('local', 'local_count', 'local_serialization', 'legacy_tracking'\)/);
+  assert.match(repository, /receipt\.provider = any\(\$8::text\[\]\)/);
+  assert.match(repository, /limit \+ 1, APPLICATION_OWNED_INVENTORY_PROVIDERS\]/);
+  assert.match(repository, /unit\.custody_holder_type = 'inventory_location'\s+and \$\{SERIALIZED_STOCK_USABLE_CONDITION_SQL\}/);
   assert.match(repository, /unit\.status = 'in_stock'/);
   assert.match(repository, /child\.condition_code/);
   assert.match(repository, /conditionCode: row\.condition_code \|\| "unknown"/);

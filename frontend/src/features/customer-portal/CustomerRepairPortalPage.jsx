@@ -5,7 +5,7 @@ import { customerDocumentMoney, customerDocumentProjection } from "../customer-d
 import { downloadCustomerDocument, printCustomerDocument } from "../customer-documents/customer-document-export.js";
 import { ChatThread } from "../../components/workorders/ChatThread.jsx";
 import { ChatComposer } from "../../components/workorders/ChatComposer.jsx";
-import { loadRepairPortal, loadRepairChat, repairHeaders, repairRequestKey, respondRepairEstimate, sendRepairChat } from "./customer-repair-api.js";
+import { loadRepairPortal, loadRepairChat, loadTruckReport, loadTruckReportInvoice, repairHeaders, repairRequestKey, respondRepairEstimate, sendRepairChat, truckReportExportEndpoint, truckReportInvoiceExportEndpoint } from "./customer-repair-api.js";
 import { repairDocumentFromLocation, repairScreenFromLocation, repairScreenUrl } from "./repair-navigation.js";
 import "./customer-repair-portal.css";
 
@@ -47,6 +47,53 @@ function RepairDiscussion({ grant, visible }) {
     <ChatComposer textareaLabel="Message to shop" sendLabel="Send message to shop" onSend={send} sending={state.sending} disabled={state.loading} allowAttachments={false} maxLength={5000} />
   </section>;
 }
+function reportDate(value) { return value ? new Date(value).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }) : "Date unavailable"; }
+function TruckReport({ grant, onBack, refreshVersion }) {
+  const [state, setState] = useState({ loading: true, loadingMore: false, data: null, error: "", downloading: false });
+  const [invoice, setInvoice] = useState(null);
+  const active = useRef(true);
+  const loadedCursors = useRef(new Set());
+  const pendingCursors = useRef(new Set());
+  const requestGeneration = useRef(0);
+  const load = useCallback(async (cursor) => {
+    if (cursor && (loadedCursors.current.has(cursor) || pendingCursors.current.has(cursor))) return;
+    if (cursor) pendingCursors.current.add(cursor);
+    const generation = requestGeneration.current;
+    setState((current) => ({ ...current, loading: !current.data, loadingMore: Boolean(cursor), error: "" }));
+    try {
+      const result = await loadTruckReport(grant, { cursor });
+      if (cursor && generation === requestGeneration.current) { pendingCursors.current.delete(cursor); loadedCursors.current.add(cursor); }
+      if (active.current && generation === requestGeneration.current) setState((current) => ({ ...current, loading: false, loadingMore: false, data: cursor && current.data ? { ...result, history: [...(current.data.history || []), ...(result.history || [])] } : result }));
+    } catch (error) { if (cursor && generation === requestGeneration.current) pendingCursors.current.delete(cursor); if (active.current && generation === requestGeneration.current) setState((current) => ({ ...current, loading: false, loadingMore: false, error: error.message })); }
+  }, [grant]);
+  useEffect(() => { active.current = true; requestGeneration.current += 1; loadedCursors.current = new Set(); pendingCursors.current = new Set(); setInvoice(null); void load(); return () => { active.current = false; }; }, [load, refreshVersion]);
+  async function openInvoice(entry) {
+    try { const result = await loadTruckReportInvoice(grant, entry.invoice.revisionId); if (active.current) setInvoice({ entry, document: result.document }); }
+    catch (error) { if (active.current) setState((current) => ({ ...current, error: error.message })); }
+  }
+  async function download(endpoint, projection = {}) {
+    setState((current) => ({ ...current, downloading: true, error: "" }));
+    try { await downloadCustomerDocument(null, { method: "GET", endpoint, headers: repairHeaders(grant), projection }); }
+    catch (error) { if (active.current) setState((current) => ({ ...current, error: error.message })); }
+    finally { if (active.current) setState((current) => ({ ...current, downloading: false })); }
+  }
+  if (state.loading) return <section className="truck-report-state" aria-label="Truck report"><button type="button" className="repair-back" aria-label="Back to repair" onClick={onBack}>← Back to repair</button><p role="status">Loading truck report…</p></section>;
+  const report = state.data;
+  if (!report) return <section className="truck-report-state" aria-label="Truck report"><button type="button" className="repair-back" aria-label="Back to repair" onClick={onBack}>← Back to repair</button><p role="alert">{state.error || "Truck report unavailable."}</p><button type="button" onClick={() => void load()}>Try again</button></section>;
+  if (invoice) return <section className="truck-report-invoice-preview" aria-label="Invoice"><button type="button" className="repair-back" aria-label="Back to report" onClick={() => setInvoice(null)}>← Back to report</button><CustomerDocumentRenderer projection={customerDocumentProjection(invoice.document)} /></section>;
+  return <section className="truck-report" aria-label="Truck report"><button type="button" className="repair-back" aria-label="Back to repair" onClick={onBack}>← Back to repair</button>
+    <header className="truck-report-identity" aria-label="Vehicle identity">{report.asset?.vinLast6 ? <span>VIN ending {report.asset.vinLast6}</span> : null}{report.asset?.plate ? <span> · {report.asset.plate}</span> : null}</header>
+    {report.currentRepair ? <section className="truck-report-current"><p>Current repair</p><strong>{report.currentRepair.status || "In progress"}</strong><span>{report.currentRepair.updatedAt ? `Updated ${reportDate(report.currentRepair.updatedAt)}` : ""}</span></section> : null}
+    <section className="truck-report-history"><div><h2>Completed service</h2>{report.coverage?.asOf ? <p>Updated through {reportDate(report.coverage.asOf)}</p> : null}</div>
+      {report.history?.length ? report.history.map((entry) => <article key={entry.serviceId}><div className="truck-report-service-heading"><strong>{reportDate(entry.completedAt)}</strong>{entry.recordedMileage?.value != null ? <span>{entry.recordedMileage.value.toLocaleString()} {entry.recordedMileage.unit || "miles"}</span> : null}</div><p>{entry.description || "Completed service"}</p>{entry.parts?.length ? <p><b>Parts</b> {entry.parts.map((part) => part.description).join(", ")}</p> : null}{entry.labor?.length ? <p><b>Labor</b> {entry.labor.map((labor) => labor.description).join(", ")}</p> : null}{entry.invoice ? <div className="truck-report-invoice"><button type="button" onClick={() => void openInvoice(entry)}>View invoice</button><button type="button" disabled={state.downloading} onClick={() => void download(truckReportInvoiceExportEndpoint(entry.invoice.revisionId))}>Download invoice</button></div> : null}</article>) : <p className="repair-empty">No completed service is available in this report.</p>}
+      {report.coverage?.hasMore ? <button type="button" disabled={state.loadingMore} onClick={() => void load(report.coverage.nextCursor)}>{state.loadingMore ? "Loading…" : "Load more service"}</button> : null}
+    </section>
+    {report.coverage?.notice ? <p className="truck-report-notice">{report.coverage.notice}</p> : null}
+    <button type="button" className="primary truck-report-download" disabled={state.downloading} onClick={() => void download(`${truckReportExportEndpoint}?${new URLSearchParams({ timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone })}`)}> {state.downloading ? "Preparing…" : "Download report"}</button>
+    {state.error ? <p role="alert" className="repair-error">{state.error}</p> : null}
+
+  </section>;
+}
 export function CustomerRepairPortalPage({ grant }) {
   const [state, setState] = useState({ data: null, loading: true, error: "", fresh: false });
   const [selection, setSelection] = useState(() => typeof window === "undefined" ? "estimate" : repairDocumentFromLocation(window.location));
@@ -79,6 +126,7 @@ export function CustomerRepairPortalPage({ grant }) {
   const [note, setNote] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [exportBusy, setExportBusy] = useState(false);
+  const [reportRefreshVersion, setReportRefreshVersion] = useState(0);
   const active = useRef(true);
   const responseKey = useRef("");
   const requestSequence = useRef(0);
@@ -100,6 +148,7 @@ export function CustomerRepairPortalPage({ grant }) {
     return () => { active.current = false; clearInterval(timer); window.removeEventListener("focus", poll); document.removeEventListener("visibilitychange", poll); };
   }, [refresh]);
   const data = state.data;
+  function manualRefresh() { setReportRefreshVersion((version) => version + 1); void refresh().catch(() => {}); }
   const selected = data?.documents?.[selection] || data?.documents?.estimate || data?.documents?.invoice;
   const documentProjection = selected ? customerDocumentProjection(selected.document || selected.snapshot || selected.projection) : null;
   const canRespond = state.fresh && repairEstimateCanRespond(data, selected);
@@ -128,10 +177,11 @@ export function CustomerRepairPortalPage({ grant }) {
   const invoice = data.documents?.invoice;
   const responseLabel = (document) => document.response?.status === "accepted" ? "Approved" : document.approvalRequired === false || document.response?.status === "not_applicable" ? "No approval required" : document.response?.status && document.response.status !== "pending" ? document.response.status.replaceAll("_", " ") : document.canRespond ? "Awaiting your approval" : "Approval unavailable";
   return <main className={`customer-repair-page is-${screen}`}>
-    <header className="repair-heading"><div><p>{screen === "chat" ? "Chat with the shop" : screen === "document" ? "Repair document" : "Your repair"}</p><h1 ref={heading} tabIndex={-1}>{data.workorder.unit?.label || data.workorder.unit?.name || "Your vehicle"}</h1></div><button type="button" onClick={() => void refresh().catch(() => {})}>Refresh</button></header>
+    <header className="repair-heading"><div><p>{screen === "chat" ? "Chat with the shop" : screen === "document" ? "Repair document" : screen === "truck-report" ? "Truck report" : "Your repair"}</p><h1 ref={heading} tabIndex={-1}>{data.workorder.unit?.label || data.workorder.unit?.name || "Your vehicle"}</h1></div><button type="button" onClick={manualRefresh}>Refresh</button></header>
     <nav className="repair-navigation" aria-label="Repair navigation"><button type="button" aria-current={screen !== "chat" ? "page" : undefined} onClick={() => navigate("repair")}><FileCheck02 aria-hidden="true" />Repair</button><button type="button" aria-current={screen === "chat" ? "page" : undefined} onClick={() => navigate("chat")}><MessageChatCircle aria-hidden="true" />Chat</button></nav>
     {state.error ? <p className="repair-error" role="alert">{state.error}</p> : null}
     {screen === "repair" ? <div className="repair-home">
+      {data.truckReport?.enabled ? <button type="button" className="repair-truck-report-link" onClick={() => navigate("truck-report")}>View truck report</button> : null}
       <section className="repair-progress" aria-label="Vehicle status"><strong>{data.workorder.statusLabel || String(data.workorder.status || "").replaceAll("_", " ")}</strong><span>{state.fresh ? "Up to date" : "Updates unavailable"}{data.workorder.updatedAt ? ` · ${new Date(data.workorder.updatedAt).toLocaleString()}` : ""}</span></section>
       <section className="repair-document-summaries" aria-label="Repair documents">
         {[ ["estimate", estimate], ["invoice", invoice] ].filter(([, document]) => document).map(([type, document]) => {
@@ -142,6 +192,7 @@ export function CustomerRepairPortalPage({ grant }) {
       </section>
       {data.history?.length > 1 ? <details className="repair-history"><summary>Document history ({data.history.length})</summary>{data.history.map((item) => <p key={item.revisionId || item.id}>{item.documentNumber || item.number} · R{item.revisionNumber || item.revision} {item.response?.status || ""}</p>)}</details> : null}
     </div> : null}
+    {screen === "truck-report" ? <TruckReport grant={grant} onBack={backToRepair} refreshVersion={reportRefreshVersion} /> : null}
     {screen === "document" ? <div className="repair-document-screen">
       <button type="button" className="repair-back" aria-label="Back to repair" onClick={backToRepair}>← Back to repair</button>
       <section className="repair-document-workspace" aria-label="Document preview"><div className="repair-document-toolbar"><div role="group" aria-label="Document type">{estimate ? <button type="button" aria-pressed={documentProjection?.type === "estimate"} onClick={() => selectDocument("estimate")}>Estimate</button> : null}{invoice ? <button type="button" aria-pressed={documentProjection?.type === "invoice"} onClick={() => selectDocument("invoice")}>Invoice</button> : null}</div>{selected ? <><button type="button" onClick={() => { try { printCustomerDocument(documentProjection); } catch (error) { setState((s) => ({ ...s, error: error.message })); } }}>Print</button><button type="button" disabled={exportBusy} onClick={download}>{exportBusy ? "Preparing…" : "Download PDF"}</button></> : null}</div>

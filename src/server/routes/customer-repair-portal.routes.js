@@ -6,6 +6,9 @@ export async function handleCustomerRepairPortalApi(
   helpers,
   deps = {},
 ) {
+  if (url.pathname === "/api/customer-repair/portal" || url.pathname.startsWith("/api/customer-repair/portal/")) {
+    res.setHeader("cache-control", "private, no-store");
+  }
   const { readBody, requestContext, sendJson } = helpers;
   const call = (name, ...args) => (deps[name] || service[name])(...args);
   const token = req.headers?.["x-customer-repair-grant"] || "";
@@ -64,6 +67,36 @@ export async function handleCustomerRepairPortalApi(
   }
   if (url.pathname === "/api/customer-repair/portal" && req.method === "GET") {
     sendJson(res, 200, await call("readCustomerRepairPortal", token));
+    return true;
+  }
+  if (
+    url.pathname === "/api/customer-repair/portal/truck-report" &&
+    req.method === "GET"
+  ) {
+    sendJson(
+      res,
+      200,
+      await call(
+        "readCustomerTruckReport",
+        token,
+        Object.fromEntries(url.searchParams),
+      ),
+    );
+    return true;
+  }
+  const reportDocument = /^\/api\/customer-repair\/portal\/truck-report\/documents\/([^/]+)$/.exec(
+    url.pathname,
+  );
+  if (reportDocument && req.method === "GET") {
+    sendJson(
+      res,
+      200,
+      await call(
+        "readCustomerTruckReportDocument",
+        token,
+        decodeURIComponent(reportDocument[1]),
+      ),
+    );
     return true;
   }
   if (

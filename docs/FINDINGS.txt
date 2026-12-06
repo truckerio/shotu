@@ -1,0 +1,513 @@
+WORKORDER GENERATOR — FINDINGS AND FIXED HISTORY
+Updated: 2026-12-01 America/Los_Angeles (task began November 30)
+
+Purpose: one durable record of what is wrong, why it matters, the evidence,
+what changed, and what is actually verified. Read rules.md before updating.
+Status terms: Open / Investigating / Fixing / Awaiting verification / Fixed.
+Fixed history retains the original ID and evidence. Reopen an ID if it returns.
+
+OPEN FINDINGS
+=============
+
+F-20261130-001 — Chino/older source data missing from staging reports
+Status: Open — historical source unavailable
+Priority: foundational data/report correctness; finish before dependent features.
+Reported: user says Chino and older data do not appear in staging reports.
+Expected: reports reconcile all supported recorded sources for authorized shops
+and dates; unavailable/unimported data is distinguished from zero activity.
+Confirmed source audit, staging read-only transaction, November 30:
+- Chino: 1,115 current stock rows, 6,434 on hand. Three opening batches from
+  chino-manager-inventory.csv contain 1,148 lines/6,434 quantity; every cost is
+  unknown. Related movements are adjustments, not purchase receipts.
+- Native Chino POs/posted PO deliveries/report-eligible purchase lines: zero
+  all time. Two in-progress jobs; zero consumed/serialized usage, one pending
+  usage. Starting stock and pending reservations are not historical purchases/use.
+- Odoo service snapshot: 11,148 orders, 27,541 lines, Nov23 2024-Aug4 2026;
+  24,714 catalog-linked. No reliable order-level shop/warehouse attribution.
+- Odoo purchase snapshot: zero orders/lines; sync failed with
+  ODOO_PURCHASE_HISTORY_UNAVAILABLE. Actual Odoo source audit remains deferred
+  by user until access is restored. A warehouse mapping cannot assign all orders.
+Reason: converting these records into purchases, costs or consumed parts would
+misstate financial/stock reports. Legacy validation defect is tracked separately
+as F-20261130-003; fixing it will not create absent purchase history.
+Assigned: audit completed by staging_report_audit; root owns scope and delivery.
+F003 is fixed and truthful empty purchase/usage results alongside stock verified.
+Next: audit actual Odoo purchase/invoice and shop evidence when access returns;
+prepare reviewed source mapping/import plan without mutating current inventory.
+Boundaries: preserve all inventory and unrelated portal changes; no Odoo import,
+stock rewrite, guessed location mapping or broad unrelated deployment.
+Verification: read-only source reconciliation and live pre-fix Stock/Purchases
+checks completed. Historical purchase import remains unavailable, not fixed.
+
+December1 follow-up: cached Odoo service history CAN support report-only charts
+without changing inventory. Fresh staging REPEATABLE READ READ ONLY audit saved
+externally at /tmp/chino-odoo-report-audit-20261201.json:
+-11,148 Odoo orders, all status sale;6,439 carry effective-date completion
+ evidence and4,709 recorded only.13,572 goods lines across7,262 orders;13,567
+ catalog-linked,13,565 positive-and-linked. Keep unmatched/nonpositive review.
+-Order raw metadata has dates/state/vehicle/sourceID only; no warehouse/shop.
+ Chino mapping28/CHI exists, but zero exact native outbound-order links to the
+ imported orders. Current vehicle location is not historical repair-shop proof.
+-All27,541 saved line payloads lack qty_delivered and price/cost fields.
+ Ordered quantities can support Parts listed on Odoo service orders; they are
+ not verified stock consumption/installation, supplier purchases or job cost.
+-History dates span Nov23,2024–Aug4,2026; November-only filters cannot show it.
+-Current usage analytics ACTUAL_USAGE_CTE reads confirmed native aggregate/
+ serialized usage, not service_history_orders/lines. This explains empty usage
+ graphs despite cached service records. Earlier shorthand missing usage data
+ must not imply that all historical service data is absent.
+Feasible minimal direction (not implemented): reuse existing history read model
+and chart components for clearly labeled Odoo service-history counts/quantities,
+no inventory receipts/reservations/movements. Obtain verified per-order warehouse
+or reviewed historical shop association before Chino-specific inclusion; keep
+unassigned history company-authorized only. Respect event dates/source labels,
+exclude canceled/unverified completion claims, deduplicate exact sourceIDs and
+native export links. Cached history needs no live Odoo call to display; restored
+API is needed to recover missing shop/delivery/financial evidence when required.
+Do not mark F001 fixed: Chino attribution/report reader still unbuilt/unverified.
+
+F-20261130-002 — Customers page lacks linked units and customer/shop revenue
+Status: Open — planned; implementation deferred until report basics are verified.
+Reported: user wants customer list/detail with expandable units, vehicle history,
+revenue/work done by customer and shop, and a customer-facing vehicle record.
+Current source evidence: CustomersWorkspace displays customer/address/contacts;
+Reports schemas currently cover purchase receipts/price history, not customer
+sales. This is a capability gap, not proof that an existing revenue total is wrong.
+Reason: shop and customer views should use canonical customer/unit/document
+identities and consistent metric definitions, not separate financial ledgers.
+Plan saved: docs/specs/CUSTOMER_VEHICLE_PASSPORT_PORTAL_PLAN.md includes staff
+Customers/expandable vehicles, shop/customer revenue, metrics, widgets and gates.
+Fresh isolated Office QA confirms customer list and Address/Contacts detail only.
+Next: build only after separate authorization and foundational report verification. Keep invoice sales, tax, cash collected and profit distinct;
+no payment or margin totals without actual supporting data.
+Boundary: plan only; no customer-portal or revenue feature implementation yet.
+
+F-20261130-005 — Staging Ask Reports provider key is rejected
+Status: Open — requires credential replacement by user
+Environment: staging junior service, Nov30; observed on deployment318c9509.
+Observed: real QA Ask request displays provider authentication is not configured.
+Read-only configuration check confirms OPENAI_API_KEY exists, with no report-key
+or endpoint override. Direct official /v1/models authentication probe returns
+HTTP401, error.code invalid_api_key (secret never printed or written to repo).
+Reason: the report interpreter cannot authenticate; ordinary report definitions,
+filters, charts and downloads are independent and still work.
+Next: user replace OPENAI_API_KEY in Railway staging junior service; retest real
+Ask after provider deploy. Do not paste credentials in chat or repo. Local fake
+provider regressions are not proof that the hosted credential works.
+
+F-20261201-006 — Phone navigation labels are crowded
+Status: Open — shared navigation UX, not changed by the reports data fixes
+Observed: real390x844 staging screenshot /tmp/staging-reports-mobile-final.png
+shows Inventory/Locations labels crowded in the six-item bottom navigation.
+Report controls, monthly drill-down and PDF remain usable.
+Reason: readability on small phones; do not describe all mobile UI as flawless.
+Next: inspect canonical shared navigation sizing and add a rendered interaction/
+geometry regression before a separately scoped fix. No speculative CSS changes
+were bundled into the report/company/date fixes.
+
+F-20261201-007 — Working Odoo API access required for source audit
+Status: Open — user deferred until tomorrow
+Evidence: docs/specs/ODOO_IMPORT_AUDIT_AND_REHEARSAL_PLAN.md section1 records
+the configured Odoo.sh endpoint refusing the read-only transport connection.
+This is not evidence of rejected credentials. No fresh remote probe was made
+in the current reports fix; current endpoint availability is unverified.
+Reason: purchases, original invoices, source shop/customer mappings and inventory
+reconciliation cannot be audited against actual Odoo without working access.
+Next: user provide working Odoo URL/start its build and restore API access; then
+resume read-only audit and import plan. No import authorized by this reminder.
+User requested December1: retain this and F005 as issues; remind tomorrow.
+One-time reminder scheduled for December2,2026 at09:00 America/Los_Angeles
+in this chat (automation review-openai-and-odoo-access). No secrets in chat.
+
+FIXED HISTORY
+=============
+
+F-20261206-011 — PO-received serialized tires rejected for workorder issue
+Status: Fixed — staging verified on deployment84194241-a894-4ece-8527-0472812f7df0
+Original observation retained below:
+Original status: Open — reproduced against exact staging source in disposable PostgreSQL
+Environment/date: Dec6, deployed source a698460; local disposable DB rehearsal.
+Observed: canonical PO receiving creates inventory_receipts.provider=local_direct;
+issueSerializedUnitForWorkorder rejects the received exact unit with
+INVENTORY_UNIT_PROVIDER_NOT_LOCAL because application-owned provider recognition
+excludes local_direct. Expected: authorized shop can issue its received tire.
+Evidence: scripts/demo/stock-scenarios.test.js integration assertions against
+canonical receive/issue services; local-inventory.repo.js receipt provider and
+inventory-unit-workorder service provider gate. No live staging issue attempt yet.
+Reason: blocks a normal purchase-to-install workflow. Do not alter real stock or
+rewrite receipt provenance to bypass it. Demo keeps purchased tires on hand and
+uses separate supported local intake with unknown acquisition cost for custody.
+Next: scoped provider ownership fix with RED/GREEN regression and deployed live
+purchase-to-install verification when authorized; remains unfixed here.
+
+Fix/verification December6: shared application-owned allowlist includes local_direct;
+Create/Details/QR, billing preview and row-locked reservations agree. Unknown
+condition remains unknown. Only exact posted PO delivery receipt-line accepted
+usable quantities/ordinals qualify; held, foreign, unposted, external and unrelated
+unclassified inventory remain blocked. No receipt provider/legacy flag rewritten.
+Exact-ID server lookup prevents Create scanner false success/truncated searches.
+RED: actual PO pickers empty/provider failure, provider-only unknown-condition
+failure; scanner false draft selection. GREEN:87focused/77disposableDB checks,
+including cost237.50 fixture, retry/concurrency/single movement, both pickers and
+Create reserve; normal demo DB and positive existing-demo fixture1pass each.
+Live staged existing demo picker now3units versus0 before, all3untouched. New
+isolated QA company completed both estimate/optionalapproval paths over hosted
+HTTP, exact PO tires installed on their intended trucks with original local_direct
+receipt and USD240 cost; invoiceUSD731.13 each. Existing380006rows unchanged.
+Next: closed; retain regression in normal unit+inventory DB runners.
+
+F-20261206-012 — No-approval invoice portal explanatory copy says estimate
+Status: Fixed — staging verified on deployment84194241-a894-4ece-8527-0472812f7df0
+Original observation retained below:
+Original status: Open — live staging copy defect, financial content correct
+Environment/date: Dec6 staging a698460, DEMO-INV-000002 customer link.
+Observed: invoice document and $383.13 amount render correctly, followed by
+No approval needed and This estimate is for your review. Expected: invoice copy
+must refer to the issued invoice rather than an estimate.
+Evidence: live signed-link desktop check and mobile screenshot at external task
+artifacts/customer-invoice-no-approval-mobile.jpg; authorization remains optional.
+Reason: confusing customer-facing wording; does not change authorization/tax.
+Next: adjust shared customer-document response copy by document type with a
+behavioral regression and deployed verification when workflow fixes authorized.
+No product copy/code was changed in this demo-data task.
+
+Fix/verification December6: invoice response applicability is document-type-aware,
+regardless of inherited approval-required authorization flag. Invoice state says
+Invoice / This invoice is for your records; chat copy refers to the invoice.
+Estimates retain required/optional/pending/accepted/void behavior and confirmation.
+RED rendered invoice showed This estimate; realistic required-approval invoice
+showed Response unavailable. GREEN rendered portal15checks and final87focused
+checks include both flags and chat interaction. Live actual hosted invoices after
+both new flows show invoice copy, no estimate approval buttons; desktop and389CSSpx
+mobile snapshots pass without page overflow. No authorization ledger was changed.
+Next: closed; behavioral browser regression discovered by normal test:unit.
+
+F-20261206-013 — Purchase report PDF leaves its footer alone on page two
+Status: Fixed — staging verified on deployment84194241-a894-4ece-8527-0472812f7df0
+Original observation retained below:
+Original status: Open — live staging PDF layout issue
+Environment/date: Dec6 staging a698460, nine-line DEMO received-purchases export.
+Observed: all nine rows fit on first A4 landscape page, but final All 9 matching
+records / historical receipt evidence note appears alone on a second page.
+Expected: keep the short footer with the report table where space allows and
+avoid a nearly empty trailing page. Totals/records/content remain correct.
+Evidence: actual staging /api/office/reports/export PDF (HTTP200,65,793bytes),
+Poppler pdfinfo2pages, rendered purchases-page2.png in external demo artifacts.
+Reason: poor presentation for customer demonstrations and unnecessary printing.
+Next: adjust print layout with a real PDF pagination regression and staged export
+verification when report fixes authorized. No report-renderer code changed here.
+
+Fix/verification December6: print table groups its last record and closing note
+in one break-avoiding tbody; cell vertical padding6px preserves legibility while
+fitting the actual9line report. CSV/full row export semantics unchanged.
+RED real Chrome/Poppler reproduction: note-only page2. GREEN print suite6checks;
+9rows1page,30rows/longcontent retain each row once, repeated headers, finalrow
+with note; independent917character/75line last-row scenario retains continuation.
+Live original DEMO nine-line PDF changed2pages→1page; actual browser ExportPDF
+saved report-45dc9082...pdf and Poppler confirms1page, all9records+note retained.
+Hosted four estimate/invoice PDFs return200; rendered/extracted A4 documents and
+mobile full-paper previews checked. No PDF clipping or dropped records observed.
+Next: closed; real rendered regression included in normal test:unit (requires
+Chrome+Poppler; explicitly skips when unavailable, ran0skips on this host).
+
+
+Previously completed work remains documented in PRODUCT_WORKFLOW_JOURNAL.md.
+New and reopened findings must be retained through verification and closure.
+
+F-20261130-003 — Reports reject the legacy company identifier
+Status: Fixed — staging verified
+Environment/date: staging + current source, 2026-11-30 America/Los_Angeles.
+Observed: fresh signed-in staging Chino Stock shows 1,115 rows for Jun1-Nov30;
+Purchases for the same shop/period shows "Check the report filters and try again."
+Source: reports.schemas.js validates companyId with z.string().uuid(), while
+src/server/db/company.js defines DEFAULT_COMPANY_ID as
+00000000-0000-0000-0000-000000000001 and DATABASE_UUID_PATTERN for DB identities.
+The standard RFC UUID validator rejects that persisted legacy company format.
+Root schema reproduction: received_purchase_lines with valid Chino location,
+dates, timezone, pagination and DEFAULT_COMPANY_ID fails only at companyId.
+Impact/reason: existing/older-company shops cannot run purchase/trend/export/Ask
+report definitions even if source records exist. This is different from records
+that were never imported and from missing stock-installation evidence.
+Change direction: accept canonical database company UUID format for companyId
+only; retain location/entity validation and tenant/location permissions.
+Assigned: report_legacy_company_fix agent (Terra), independent source audit Sol.
+Local regression: schema baseline rejects legacy ID; old deployed-HEAD artifact
+with strengthened real HTTP test returns400 REPORT_REQUEST_INVALID. Fixed
+artifact passes real authenticated report/Ask/CSV/PDF, with tenant404 and
+malformed400 negatives. Normal npm run test:reports:browser includes the test
+and role-ui CI runs it. Independent focused report/auth suite34/34; Sol review
+PASS. Release excludes all pending portal edits/migrations.
+Hosted verification: deployment318c9509-3aa1-4e3f-89ce-4e625473c3e4 SUCCESS.
+Fresh Chino Purchases desktop and actual390x844 Chrome device emulation load
+(no400), honest empty PO result; CSV and PDF download. Pamona likewise loads;
+existing QA shop shows USD20 receipt and matching supplier/period charts on
+desktop/mobile. Chino Stock still1115 rows. Read-only fingerprints across19
+inventory datasets identical before/after (d05ded1f...34f3c1).
+Broad exact-artifact verify4074pass/157default-skipped/0fail, units59, freshbuild,
+real reports browser PASS; independent review PASS. No commit/push or portal
+deploy; source baselineHEAD9249 plus isolated reviewed reports patch.
+Parent coverage F001 stays Open; newly found chart drill-down is F004.
+
+
+F-20261130-004 — Monthly purchase chart drill-down creates an invalid date
+Status: Fixed — staging verified December 1
+Environment: staging deployment318c9509-3aa1-4e3f-89ce-4e625473c3e4, Nov30.
+Observed: QA Stock Release Shop1129, Jun1-Nov30, Purchases shows one USD20
+receipt and a monthly point2026-11. Clicking that point changes reportFrom to
+2026-11 (missing day), then UI shows Check the report filters and try again.
+Expected: monthly point opens valid Nov1-Nov30 dates clipped to parent scope;
+report rows/totals remain authorized and reloadable.
+Cause: server's monthly period key is YYYY-MM; frontend drilldownPeriod treats
+it as a date without normalizing to month start. Existing unit fixture used
+YYYY-MM-01, so missed the real producer/consumer contract.
+Reason: normal chart navigation breaks report filtering, even with source data.
+Assigned: report_legacy_company_fix Terra, bounded helper + regression/browser.
+Local evidence: unit RED/GREEN plus isolated real browser RED exit1 (old helper
+sends2026-11) and GREEN exit0 (Nov1-Nov30,200,URL/reload). An initial wrong
+test label was independently rejected and corrected; final exact-release browser
+PASS, broad4074pass/157skip/0fail, independent Sol review PASS.
+Change: normalize exact monthly YYYY-MM key to first day in existing helper.
+No grouping, totals, auth or stock changes. Final staging deployment
+f4172941-4c77-4187-aaf7-7e7356eda9f8 SUCCESS, exact deployed HEAD9249 plus
+five reviewed report files (source freeze8b6de816...00c078; not a new Git commit).
+Live actual390x844 Chrome emulation: click2026-11 opens Nov1-Nov30, USD20
+and one receipt preserved; reload succeeds; filtered PDF40261bytes has PDF
+signature. Desktop same monthly click and reload pass. Final Chino reload
+loads honest empty receipt report. Device override reset, temporary tab closed.
+Screenshots: /tmp/staging-reports-mobile-final.png and
+/tmp/staging-reports-desktop-final.png. Final inventory fingerprints across19
+datasets equal original d05ded1f...34f3c1. No commit/push or portal deploy.
+
+F-20261201-008 — Workorder header value text has inconsistent left alignment
+Status: Fixed — isolated local browser verified; hosted runtime unverified
+Environment/date: user screenshot December1,2026; current local source inspected.
+Screenshot runtime URL, viewport and deployed revision are unknown; no live
+browser reproduction or save/reload check performed for this diagnosis.
+Observed: Chino shop, G2021, SPG Transportation Inc and inspection start at
+different horizontal positions despite vertically aligned labels.
+Source: workorder-form-layout.css uses112px label+16px gap for readonly Location
+and Concern; workorder-object-page.css uses120px label+16px gap for Unit/Customer.
+Unit/Customer retain input padding after one-page styling removes their borders;
+Concern retains bordered textarea padding; readonly Location has no such inset.
+Create CustomerDirectoryField additionally uses8px grid gaps in
+create-workorder-page.css versus Unit's16px gap. Screenshot is consistent with
+these compounded grid and text-inset differences; exact runtime cascade untested.
+Reason: related values cannot be scanned along one vertical text edge.
+Expected: Location, Unit, Customer and Concern share a consistent value-text edge.
+Next: when authorized, unify scoped label/gap/text-inset rules and verify rendered
+text geometry plus selection/typing behavior with a RED/GREEN browser regression.
+No application code, business data, commit, push or deployment changed.
+
+December1 authorized implementation and regression:
+- Shared WorkorderFormLayout CSS now uses112px label,16px gap and12px value
+  text inset above700px. Input/output/readonly Location and bordered Concern
+  text share one edge; Create directory gap follows the same shared variable.
+- Regression renders actual CreateUnit/CreateConcern/CreateLocation,
+  WorkorderUnit/WorkorderConcern/WorkorderLocation and CustomerDirectoryField
+  components with production CSS on isolated127.0.0.1 ephemeral-port Chromium.
+  Measures border+padding-aware text starts after entrance animation settles.
+  Create/basic, Create/directory and editable Detail at820/1000/1600px all match
+  within1px; keyboard unit/customer selection and concern typing pass.390px
+  phone Create typing/visibility/no-horizontal-overflow passes; phone CSS unchanged.
+- RED: node --test frontend/src/components/workorders/workorder-field-alignment.browser.test.js
+  against original CSS: exit1,9 alignment failures/1 phone pass. GREEN fixed
+  CSS: same10 tests pass. Final focused command adds one-page presentation,
+  mobile-layout and CSS-ownership contracts:37pass/0fail. npm run build passes.
+  Logs /tmp/workorder-alignment-red-final.log,
+  /tmp/workorder-alignment-green-final.log and /tmp/workorder-alignment-build.log.
+- Regression automatically discovered by normal npm run test:unit; discovery
+  verified explicitly. Full test:unit suite not run for this scoped CSS change.
+- No authenticated full-app save/reload, staging or physical-device verification;
+  no persistence logic changed. No business data writes, commit, push or deploy.
+
+
+F-20261201-009 — Work dates wraps while scheduling controls stretch unnecessarily
+Status: Fixed — isolated local browser verified; hosted environment unverified
+Reported: user December1 screenshot shows Work dates label above long date range,
+with a stretched mechanic selector below; requested compact controls without wrap.
+Cause: date range1fr tracks and date inputs flex-grow fill available column;
+workorder-object-page.css @container(max-width:540px) stacks the label even in
+its420px scheduling column. Mechanic selector stretches across remaining width.
+Change: shared WorkorderFormLayout CSS scopes content-sized range/date controls
+and220px maximum mechanic column to one-page layout. Work dates label inline
+when schedule container>=360px; smaller containers retain deliberate stacking,
+with date endpoints stacked only below260px. Calendar buttons retain44px targets.
+Evidence: actual CreateSchedule/CreateAssignment and WorkorderSchedule/
+WorkorderAssignment modules rendered with production styles/typography in
+isolated ephemeral-port localhost Chromium fixture; no business data writes.
+Regression: workorder-field-alignment.browser.test.js now includes8 schedule
+checks at390/820/1000/1600px in Create/Detail: date range<=300px, mechanic<=220px,
+label inline desktop/tablet, no clipped date segments or page overflow; calendar
+open/Escape, day ArrowUp editing and checkbox mechanic selection all pass.
+RED final: node --test --test-name-pattern='schedule controls'
+frontend/src/components/workorders/workorder-field-alignment.browser.test.js
+with pre-task CSS: exit1,8fail. Same tests fixed CSS:8pass. An initial calendar
+selector expected an exact accessible name; corrected to actual trigger locator
+before final RED/GREEN. No geometry assertion weakened.
+Final focused command: node --test
+frontend/src/components/workorders/workorder-field-alignment.browser.test.js
+frontend/src/features/create-workorder/one-page-presentation.contract.test.js
+frontend/src/features/create-workorder/create-workorder-mobile-layout.test.js
+frontend/src/features/workorder-detail/css-ownership-contract.test.js
+Result45pass/0fail, including prior F008 text alignment. npm run build exit0.
+Normal npm run test:unit discovery includes regression; full unit suite not run.
+Logs /tmp/workorder-scheduling-red-final.log, /tmp/workorder-scheduling-final.log,
+/tmp/workorder-scheduling-build.log. Screenshot /tmp/workorder-compact-scheduling.png.
+Limits: localhost full app remained kiosk-gated on preceding screenshot request;
+no authenticated save/reload, staging, or physical-device check in this fix.
+No persistence/API/assignment business logic changed; no commit/push/deployment.
+
+F-20261202-010 — Staging CI Reports browser step failed after layout push
+Status: Investigating — failure details unavailable; no fix authorized
+Environment: origin/staging commit a698460a19fc782b473d4d81aeaa4b56b426a858;
+GitHub Role UI regression run46777181978 concluded failure at
+Run npm run test:reports:browser. Other later CI steps skipped/not established.
+Reason: complete CI cannot be claimed green despite45 focused layout tests passing.
+Evidence: gh run view --json status,conclusion,jobs identifies the failed step;
+https://github.com/truckerio/shotu/actions/runs/46777181978 . Fetching log via
+gh run view --log-failed timed out at api.github.com; root cause unconfirmed.
+No claim that the CSS change caused Reports failure. No reports/data fix bundled.
+Next: retrieve failed log when network returns, reproduce its precise failure,
+then obtain implementation scope if needed. Preserve prior F001/F003/F004 history.
+
+December2 post-push checks for F008/F009 (task started December1):
+- Exact pushed commit isolated checkout: focused browser alignment/compact controls
+  plus one-page/mobile/CSS ownership contracts45pass/0fail after push;
+  /tmp/layout-postpush-tests.log. No additional code or business-data changes.
+- Railway deployment90c27160-d7e7-4d23-ae55-30dc6f7a4f5b SUCCESS reports exact
+  commit a698460. /health/ready returned200 ready/database available/latency2ms.
+- First fresh signed-in Chrome G2021 detail loaded OLD layout during deployment;
+  this is not a failed test of the final artifact. Refreshed after success, but
+  still loading when Mac locked and automatic unlock failed. No calendar,
+  assignment, save/reload or phone final-artifact interaction claim made.
+- Subsequent CSS asset request failed DNS resolution; cannot establish served
+  asset parity. /tmp/layout-staging-assets.json records the blocker.
+- F008/F009 remain local-browser verified, hosted layout verification incomplete.
+  User unlock + restored network needed to finish. No data edited or saved.
+  Own temporary Chrome tab remains open while Mac is locked; user tabs/draft
+  preserved. Close own extra staging tab after finishing checks.
+
+F-20261206-014 — Expanded truck-report link bypasses customer scope via repair view
+Status: Fixing — release review blocker; not deployed
+Environment: frozen79file pending release, main9249f27; independent source review.
+Observed: report readers reject a corrected customer's prior customer's invoice,
+but ordinary repair portal selects that invoice and issues child grants without
+recipient/saved expanded-scope enforcement; repair PDF uses the same reader.
+Old expanded grants also continue seeing live asset identity after reassignment.
+Reason: customer-private documents/vehicle data can cross the saved sharing scope.
+Evidence: customer-truck-report.integration.test.js corrected B/A invoice fixture
+only checks report list/export; customer-repair-portal.repo.js main read path.
+Expected: expanded scope/ownership and child-document customer boundary apply to
+main repair, report, exports and related actions, retaining intended legacy scope.
+Next: canonical scope fix with actual main-portal/export reassignment/transfer
+RED/GREEN tests; independent review before commit/push/deploy.
+
+F-20261206-015 — Strong automatic vehicle match retains contradictory intake
+Status: Fixing — pending release; not deployed
+Observed: existing101/VIN V/plate A can match typed102/VIN V/different plate when
+only VIN matches and typed number has no separate match. Selected-asset path
+checks metadata but automatic strong match skips equivalent validation.
+Reason: wrong canonical unit/intake can corrupt customer repair history.
+Evidence: customer-unit-identity.repo.js strong matching branch111–140.
+Expected: reject contradictory number/VIN/plate with normal409; retain normalized
+exact match and current customer/company/type ownership boundaries.
+Next: focused real disposable identity regressions RED/GREEN and review.
+
+F-20261206-016 — Truck history prefers unpublished mutable staff text
+Status: Fixing — pending release; not deployed
+Observed: publicHistoryEntry prefers current work_performed then invoice repair
+text then concern, including missing/void invoices. Internal changes can outrank
+an issued customer-visible description.
+Reason: customer history should expose approved public content, not staff notes.
+Evidence: customer-truck-report.public.js57–70 and source projection order.
+Expected: prefer immutable approved customer projection, otherwise safe generic
+completion text unless an explicit customer-visible source is available.
+Next: private/changed/no-invoice/void-invoice RED/GREEN regressions and review.
+
+F-20261206-017 — Truck report cursor loses PostgreSQL timestamp precision
+Status: Fixing — pending release; not deployed
+Observed: cursor serializes row.closed_at from JS Date (milliseconds), then sorts
+by PostgreSQL timestamptz+id; closely timed services can be skipped across pages.
+Reason: customer history must not omit legitimate records when paginating.
+Evidence: customer-repair-portal.repo.js253–275; current test fetches one page and
+invalid cursor, not next page for same/sub-millisecond timestamps.
+Expected: preserve exact database timestamp key through cursor serialization and
+validation; fetch every scoped row once in deterministic order.
+Next: tied/sub-ms real PostgreSQL next-page RED/GREEN test and review.
+
+December6 pre-release local follow-up F014–F017 (awaiting hosted verification):
+- F015 automatic identity contradiction: guarded disposable PG RED26pass/1fail
+  (missing expected rejection), GREEN27pass/0fail/0skip; normalized legitimate
+  number/VIN/plate matching, tenant/type/rollback/concurrency remain covered.
+  Independent read-only review PASS, exact resolver7436c318 and testcfabf946.
+- F014 ordinary repair/PDF/actions now enforce saved recipient and expanded
+  asset/customer scope; filter immutable document/chat recipient. Additive225
+  records recipient at issuance for new pre-document repair links. Existing
+  canonical links without any verifiable issuance-time recipient fail closed
+  and require a newly issued link; old scoped-document grants remain independent.
+  Existing assets/grants are not backfilled or assigned guessed ownership.
+- F016 public history uses issued immutable invoice repairDescription, otherwise
+  Completed service; unpublished staff text/void-invoice contents not exposed.
+- F017 exact PostgreSQL timestamp text retained in cursor; sub-millisecond/tied
+  next pages covered in real PostgreSQL. Combined RED27pass/4fail on old owners;
+  added pre-document compatibility RED31pass/1fail; final DB32pass/0fail/0skip.
+  Commands: DATABASE_URL=postgresql://localhost:5433/postgres npm run
+  test:customer-repair:db and test:customer-truck-portal:browser.
+  Final browser/independent review/full verification results pending below.
+  Logs held privately /tmp/portal-release-{red,scope-red,browser-final}.log.
+
+F-20261206-018 — Reports fixture dates disagree across stock usage ledgers
+Status: Investigating — full staging release gate
+Environment: pending release, local disposable PostgreSQL/actual browser runner.
+Observed: npm run test:reports:browser reproduced historical CI failure at
+reports-workflow.browser.js389: stock page2 used_last_30_days expected27.000,
+actual0, although selected historical usage analytics assertions passed.
+Reason: must distinguish a rolling stock metric from selected historical usage;
+fixed November fixtures may age out. No production metric change justified yet.
+Evidence: independent verifier13prerequisite checks pass; failing artifact
+reports-workflow-8KCEKE and report source hash56a101176d6c9bae.
+Next: inspect canonical contract, make clock-deterministic behavioral coverage
+without weakening checks, retest full reports browser and independent review.
+
+F014 independent re-review extension (release remains blocked): deterministic
+child document capabilities derived from a repair link can be calculated by its
+holder; standalone document view/respond/chat/export accepted them without the
+parent scope checks. Explicit parent revoke already cascades, but reassignment
+scope mismatch alone does not. Canonical document capability readers must reject
+repair-derived grants from standalone paths; only trusted internal repair calls
+after parent authorization may use them. Independent directly issued historical
+document grants retain their original immutable access. Actual derived-token
+negative regressions and full repair flows required before re-review/deployment.
+
+F018 diagnosis correction and local verification: the moving-clock explanation
+above was an initial hypothesis, not the cause. Canonical stock report correctly
+uses its explicit selected period against inventory_stock_movements.created_at.
+Disposable analytics fixture backdated aggregate usage reservations but left
+movement dates at insertion time. Fix only aligns QA movement timestamps to the
+fixture's reserved_at; production service unchanged. Strict27.000 assertion kept.
+RED oldfixture0!==27.000, GREEN npm run test:reports:browser:13/13 PostgreSQL
+prerequisites, build and complete browser flow PASS; artifacts reports-workflow-
+3C2lcV. No business records edited. Awaiting independent review/pushed CI.
+
+F014 linked-grant defensive boundary: customer-documents canonical lock now
+rejects repair-linked grants from standalone calls; internal repair view/respond
+passes its authorized parent ID only in an existing transaction and requires an
+exact ledger relationship. Canonical resolver denies linked grants for standalone
+chat. HTTP schemas expose no bypass option. Separate document grants unaffected.
+New real route+PostgreSQL tests exercise reader/respond/chat read/write/PDF after
+customer reassignment and truck ownership transfer; independent estimate access,
+chat and acceptance still work. Root reproduced RED on original document owner:
+32pass/2fail (five standalone paths incorrectly granted access). Original fixed
+owner restored from exact private backup; GREEN/browser/independentreview pending.
+
+December6 final pre-push release gate F014–F018: independent review PASS on
+frozen81source/docs paths (SHA256 manifest163309fac6a595934da8976eccee52d33966dc
+881a0188369f84aebd652fcc32). Linked-grant final regression GREEN34/34 PostgreSQL,
+no skips, plus actual Chromium approval=false/true at1440/390/320 including PDFs.
+Root npm run verify passed (4122unit,59units-directory,5backup,13performance,
+structure/syntax/build); final unit rerun after linked-grant edit underway.
+Inventory disposable DB77/77,0skip. Reports fixture correction independently
+reviewed PASS. All fixes await this release's staging deployment/live evidence;
+source/review is not claimed as hosted proof. Pre-existing213excluded generated
+or private files retain original hashes. Only synthetic credentials occur in CI
+and guard-test sample URLs; private staging auth/backups remain outside Git.

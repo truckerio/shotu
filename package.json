@@ -7,6 +7,9 @@
     "node": ">=22.0.0"
   },
   "scripts": {
+    "demo:environment": "node scripts/demo/run-demo.js",
+    "test:demo": "node --test scripts/demo/*.test.js",
+    "test:demo:db": "node scripts/demo/run-integration.js",
     "start": "node server.js",
     "build": "vite build --config frontend/vite.config.js",
     "setup:local": "npm ci && npm run build",
@@ -60,6 +63,7 @@
     "test:inventory:workflows:browser": "node scripts/qa/inventory-workspace-browser.js",
     "test:inventory:stock-ui:browser": "node scripts/qa/run-inventory-stock-ui-browser.js",
     "inventory:import-chino-manager": "node --env-file=.env scripts/inventory/import-chino-manager-inventory.js",
+    "test:customer-truck-portal:browser": "node --env-file-if-exists=.env scripts/qa/run-customer-repair-portal-integration.js --browser-script scripts/qa/customer-truck-portal.browser.js",
     "test:customer-repair:db": "node --env-file-if-exists=.env scripts/qa/run-customer-repair-portal-integration.js",
     "test:opentaxrate:db": "node --env-file-if-exists=.env scripts/qa/run-inspection-maintenance-integration.js --browser-script scripts/qa/opentaxrate-location.integration.test.js",
     "test:opentaxrate:browser": "node --env-file-if-exists=.env scripts/qa/run-inspection-maintenance-integration.js --browser-script scripts/qa/opentaxrate-location.browser.js",

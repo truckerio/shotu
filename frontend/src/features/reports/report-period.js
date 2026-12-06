@@ -19,7 +19,7 @@ function monthEnd(value) {
 }
 
 export function drilldownPeriod(point, parentPeriod) {
-  const start = point?.key?.slice(0, 10);
+  const start = point?.grain === "month" && /^\d{4}-\d{2}$/.test(point?.key || "") ? `${point.key}-01` : point?.key?.slice(0, 10);
   if (!start || !parentPeriod?.from || !parentPeriod?.to) return null;
   const end = point.grain === "month" ? monthEnd(start) : point.grain === "week" ? addDays(start, 6) : start;
   return { from: start < parentPeriod.from ? parentPeriod.from : start, to: end > parentPeriod.to ? parentPeriod.to : end };

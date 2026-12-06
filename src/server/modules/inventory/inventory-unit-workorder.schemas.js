@@ -26,6 +26,7 @@ export const listWorkorderInventoryUnitsSchema = z.object({
 
 export const listCreateInventoryUnitsSchema = z.object({
   locationId: inventoryWorkorderEntityIdSchema,
+  unitId: inventoryWorkorderEntityIdSchema.optional(),
   catalogPartId: inventoryWorkorderEntityIdSchema,
   q: z.string().trim().max(120).optional().default(""),
   after: z.string().trim().max(200).optional().default(""),

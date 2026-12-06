@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Scan, XClose } from "@untitledui/icons";
 import { isApplicationOwnedInventoryProvider } from "../../../../../shared/inventory-provider.js";
 import { Button } from "../../../components/ui/Button.jsx";
@@ -14,6 +14,9 @@ export function CreatePartScanner({ disabled = false, locationId, locale = "en",
   const [open, setOpen] = useState(false);
   const [resetKey, setResetKey] = useState(0);
   const [message, setMessage] = useState("");
+  const scanRequest = useRef(null);
+
+  useEffect(() => () => scanRequest.current?.abort(), [locationId]);
 
   function openScanner() {
     setMessage("");
@@ -26,14 +29,18 @@ export function CreatePartScanner({ disabled = false, locationId, locale = "en",
   }
 
   function closeScanner() {
+    scanRequest.current?.abort();
     setOpen(false);
     setResetKey((value) => value + 1);
   }
 
   async function resolve(code) {
+    const request = new AbortController();
+    scanRequest.current = request;
     const result = await api("/api/inventory/resolve", {
       method: "POST",
       body: JSON.stringify({ code }),
+      signal: request.signal,
     });
     const unit = result.unit;
     if (!unit || !isApplicationOwnedInventoryProvider(unit.receipt?.provider)) {
@@ -41,6 +48,15 @@ export function CreatePartScanner({ disabled = false, locationId, locale = "en",
     }
     if (unit.locationId !== locationId) throw new Error(t("create.parts.scanWrongLocation"));
     if (unit.status !== "in_stock") throw new Error(t("create.parts.scanUnavailable"));
+    if (!unit.catalogPartId || !unit.id) throw new Error(t("create.parts.scanUnavailable"));
+    const availability = await api(
+      `/api/workorders/create-inventory/locations/${encodeURIComponent(locationId)}/parts/${encodeURIComponent(unit.catalogPartId)}/units?unitId=${encodeURIComponent(unit.id)}`,
+      { signal: request.signal },
+    );
+    if (request.signal.aborted) return;
+    if (!availability.units?.some((candidate) => candidate.id === unit.id)) {
+      throw new Error(t("create.parts.scanUnavailable"));
+    }
     onScanned(unit);
     setMessage(t("create.parts.scanAdded"));
     closeScanner();

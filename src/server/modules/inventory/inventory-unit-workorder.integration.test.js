@@ -21,6 +21,17 @@ import {
   saveWorkorderLaborPriceSnapshot,
 } from "../../db/repositories/workorder-labor-pricing.repo.js";
 
+import { createInventoryQrToken } from "./inventory-qr.js";
+import { receivePurchaseOrder, savePurchase, savePurchaseApprovalSettings } from "./inventory-purchasing.service.js";
+import {
+  finalizeSerializedUnitForWorkorder,
+  issueSerializedUnitForWorkorder,
+  readAvailableSerializedUnitsForCreate,
+  readAvailableSerializedUnitsForWorkorder,
+  resolveSerializedUnitForWorkorder,
+} from "./inventory-unit-workorder.service.js";
+import { previewWorkorderPartPricing, selectWorkorderPartPrice } from "../workorders/workorder-part-pricing.service.js";
+
 const runPostgres = process.env.RUN_POSTGRES_INTEGRATION === "1";
 
 after(async () => {
@@ -515,4 +526,209 @@ test("real PostgreSQL reserves until approval, returns unused parts, and rejects
     await query("delete from companies where id = $1", [companyId]).catch(() => {});
     await query("delete from user_profiles where id = $1", [actorId]).catch(() => {});
   }
+});
+
+test("PO-received serialized tires can be priced and installed without changing receipt ownership or duplicating stock", { skip: !runPostgres }, async (t) => {
+  const database = new URL(process.env.DATABASE_URL);
+  assert.ok(["127.0.0.1", "localhost", "[::1]"].includes(database.hostname)
+    && /^\/(?:receipt_test_|demo_tire_test_)[0-9a-f]{32}$/.test(database.pathname),
+  "Run the purchase-to-install regression in the disposable inventory workflow database.");
+
+  const companyId = randomUUID(), locationId = randomUUID(), actorId = randomUUID();
+  const otherCompanyId = randomUUID(), otherLocationId = randomUUID(), otherActorId = randomUUID();
+  const assetId = randomUUID(), workorderId = randomUUID(), catalogPartId = randomUUID();
+  const laborProductId = randomUUID();
+  const partNumber = "QA-PO-TIRE";
+  const serials = ["QA-PO-TIRE-1", "QA-PO-TIRE-2", "QA-PO-TIRE-HELD"];
+  const qrOptions = { signingKey: "a".repeat(64) };
+  const contextFor = (id, company, location, role) => ({
+    actor: { id, role }, companyIds: new Set([company]), locationIds: new Set([location]),
+  });
+  const context = contextFor(actorId, companyId, locationId, "admin");
+  const outside = contextFor(otherActorId, otherCompanyId, otherLocationId, "admin");
+  await query("insert into companies(id,slug,name) values($1,$1::uuid::text,'QA tire shop company'),($2,$2::uuid::text,'QA other company')", [companyId, otherCompanyId]);
+  await query("insert into locations(id,company_id,name) values($1,$2,'QA tire shop'),($3,$4,'QA other shop')", [locationId, companyId, otherLocationId, otherCompanyId]);
+  await query("insert into user_profiles(id,display_name) values($1,'QA tire admin'),($2,'QA other admin')", [actorId, otherActorId]);
+  await query("insert into user_company_memberships(user_id,company_id,role) values($1,$2,'admin'),($3,$4,'admin')", [actorId, companyId, otherActorId, otherCompanyId]);
+  await query("insert into user_location_memberships(user_id,location_id,company_id) values($1,$2,$3),($4,$5,$6)", [actorId, locationId, companyId, otherActorId, otherLocationId, otherCompanyId]);
+  await query("insert into assets(id,company_id,location_id,provider,name,unit_no) values($1,$2,$3,'manual','QA truck','PO-TIRE-TRUCK')", [assetId, companyId, locationId]);
+  await query(`insert into operational_workorders(id,company_id,location_id,asset_id,created_by_user_id,serial,concern,status)
+    values($1,$2,$3,$4,$5,'QA-PO-TIRE-WORKORDER','Replace a tire','in_progress')`, [workorderId, companyId, locationId, assetId, actorId]);
+  await query(`insert into parts_catalog(id,company_id,normalized_part_number,part_number,description,uom_code,tracking_mode)
+    values($1,$2,'QAPOTIRE',$3,'QA serialized tire','ea','serialized')`, [catalogPartId, companyId, partNumber]);
+
+  const sendPurchase = (body) => savePurchase({ locationId, idempotencyKey: randomUUID(), ...body }, context);
+  const { supplier } = await sendPurchase({ action: "supplier", name: "QA tire supplier" });
+  await savePurchaseApprovalSettings({
+    locationId, expectedVersion: 0, approvalLimit: "1000", currency: "USD",
+    approverUserIds: [actorId], approverRoles: [],
+  }, context);
+  const { order } = await sendPurchase({
+    action: "create", supplierId: supplier.id, currency: "USD", placeOrder: true,
+    lines: [{ catalogPartId, quantity: 3, unitPrice: "237.50" }],
+  });
+  assert.equal(order.status, "ordered");
+  await receivePurchaseOrder(order.id, {
+    locationId, expectedVersion: order.version, idempotencyKey: randomUUID(), reference: "QA serialized delivery",
+    lines: [{ purchaseLineId: order.lines[0].id, acceptedQuantity: 2, heldQuantity: 1,
+      outcome: "damaged", notes: "QA visibly damaged tire", holdLocation: "QA hold", serialNumbers: serials }],
+  }, context, { qrOptions });
+  const readReceiptUnits = async () => (await query(`select unit.id,unit.serial_number,unit.receipt_id,unit.receipt_line_id,
+      receipt.provider,receipt.invoice_run_id,line.unit_cost,line.currency,delivery.order_id
+    from inventory_serialized_units unit
+    join inventory_receipts receipt on receipt.company_id=unit.company_id and receipt.id=unit.receipt_id
+    join inventory_receipt_lines line on line.company_id=unit.company_id and line.id=unit.receipt_line_id
+    join inventory_purchase_delivery_lines delivery_line on delivery_line.company_id=line.company_id and delivery_line.receipt_line_id=line.id
+    join inventory_purchase_deliveries delivery on delivery.company_id=delivery_line.company_id and delivery.id=delivery_line.delivery_id
+    where unit.company_id=$1 and line.catalog_part_id=$2 order by unit.serial_number`, [companyId, catalogPartId])).rows;
+  const received = await readReceiptUnits();
+  assert.deepEqual(received.map(({ serial_number, provider, invoice_run_id, unit_cost, currency, order_id }) =>
+    ({ serial_number, provider, invoice_run_id, unit_cost, currency, order_id })), serials.map((serial_number) => ({
+    serial_number, provider: "local_direct", invoice_run_id: null, unit_cost: "237.5000", currency: "USD", order_id: order.id,
+  })));
+  const [first, second, held] = received;
+  const issueInput = { unitId: first.id, idempotencyKey: randomUUID() };
+  await assert.rejects(issueSerializedUnitForWorkorder(workorderId, issueInput, outside), { statusCode: 404 });
+  const noRole = { ...context, companyRoles: new Map() };
+  await assert.rejects(issueSerializedUnitForWorkorder(workorderId, issueInput, noRole), { statusCode: 404 });
+
+  const heldResolution = await resolveSerializedUnitForWorkorder(
+    workorderId, { code: createInventoryQrToken(held.id, qrOptions) }, context, { qrOptions },
+  );
+  assert.equal(heldResolution.eligibility.canIssue, false);
+  await assert.rejects(issueSerializedUnitForWorkorder(workorderId, { ...issueInput, unitId: held.id }, context),
+    { statusCode: 409 });
+
+  const externalUnitId = randomUUID(), externalRunId = randomUUID(), externalReceiptId = randomUUID();
+  await query(`insert into invoice_extraction_runs(id,company_id,location_id,created_by,document_hash,file_name,mime_type,byte_size,
+    idempotency_key,status,provider,model,prompt_version)
+    values($1,$2,$3,$4,$5,'qa-external.pdf','application/pdf',1,$1::uuid::text,'completed','qa','qa','qa')`,
+  [externalRunId, companyId, locationId, actorId, digest(externalRunId)]);
+  await query(`insert into inventory_receipts(id,company_id,location_id,invoice_run_id,created_by,idempotency_key,provider,
+    provider_marker,provider_picking_external_id,status,confirmed_at)
+    values($1,$2,$3,$4,$5,$1::uuid::text,'odoo','QA-ODOO-TIRE','1','confirmed',now())`,
+  [externalReceiptId, companyId, locationId, externalRunId, actorId]);
+  const externalLineId = randomUUID();
+  await query(`insert into inventory_receipt_lines(id,company_id,receipt_id,line_index,catalog_part_id,product_external_id,
+    part_number,description,quantity,uom_code,tracking_mode)
+    values($1,$2,$3,0,$4,'1',$5,'QA external tire',1,'ea','serial')`,
+  [externalLineId, companyId, externalReceiptId, catalogPartId, partNumber]);
+  await query(`insert into inventory_serialized_units(id,company_id,location_id,receipt_id,receipt_line_id,unit_ordinal,serial_number,
+    status,condition_code,custody_holder_type,custody_location_id)
+    values($1,$2,$3,$4,$5,1,'QA-ODOO-TIRE','in_stock','new','inventory_location',$3)`,
+  [externalUnitId, companyId, locationId, externalReceiptId, externalLineId]);
+  await assert.rejects(issueSerializedUnitForWorkorder(workorderId, { ...issueInput, unitId: externalUnitId }, context), {
+    code: "INVENTORY_UNIT_PROVIDER_NOT_LOCAL",
+  });
+
+  const unclassifiedReceiptId = randomUUID(), unclassifiedLineId = randomUUID(), unclassifiedUnitId = randomUUID();
+  await query(`insert into inventory_receipts(id,company_id,location_id,created_by,idempotency_key,provider,provider_marker,status,confirmed_at)
+    values($1,$2,$3,$4,$1::uuid::text,'local_direct','QA-UNCLASSIFIED','confirmed',now())`,
+  [unclassifiedReceiptId, companyId, locationId, actorId]);
+  await query(`insert into inventory_receipt_lines(id,company_id,receipt_id,line_index,catalog_part_id,product_external_id,
+    part_number,description,quantity,uom_code,tracking_mode)
+    values($1,$2,$3,0,$4,$4::uuid::text,$5,'QA unclassified tire without a PO',1,'ea','serial')`,
+  [unclassifiedLineId, companyId, unclassifiedReceiptId, catalogPartId, partNumber]);
+  await query(`insert into inventory_serialized_units(id,company_id,location_id,receipt_id,receipt_line_id,unit_ordinal,serial_number,
+    status,condition_code,custody_holder_type,custody_location_id)
+    values($1,$2,$3,$4,$5,1,'QA-UNCLASSIFIED','in_stock','unknown','inventory_location',$3)`,
+  [unclassifiedUnitId, companyId, locationId, unclassifiedReceiptId, unclassifiedLineId]);
+  const unknownResolution = await resolveSerializedUnitForWorkorder(
+    workorderId, { code: createInventoryQrToken(unclassifiedUnitId, qrOptions) }, context, { qrOptions },
+  );
+  assert.equal(unknownResolution.eligibility.code, "INVENTORY_UNIT_NOT_AVAILABLE");
+  await assert.rejects(issueSerializedUnitForWorkorder(workorderId, { ...issueInput, unitId: unclassifiedUnitId }, context), {
+    code: "INVENTORY_UNIT_NOT_AVAILABLE",
+  });
+
+  await t.test("Create scanner lookup includes only the exact eligible PO unit", async () => {
+    const list = (unitId, actor = context) => readAvailableSerializedUnitsForCreate({ locationId, catalogPartId, unitId }, actor);
+    assert.deepEqual((await list(second.id)).units.map(({ id }) => id), [second.id]);
+    for (const blockedId of [held.id, externalUnitId, unclassifiedUnitId, randomUUID()]) {
+      assert.deepEqual((await list(blockedId)).units, []);
+    }
+    await assert.rejects(list(second.id, outside), { statusCode: 404 });
+  });
+
+  await t.test("existing workorder picker and signed QR return the exact received tires", async () => {
+    const available = await readAvailableSerializedUnitsForWorkorder(workorderId, { catalogPartId }, context);
+    assert.deepEqual(available.units.map(({ id }) => id), [first.id, second.id]);
+    const code = createInventoryQrToken(first.id, qrOptions);
+    const result = await resolveSerializedUnitForWorkorder(workorderId, { code }, context, { qrOptions });
+    assert.equal(result.unit.id, first.id);
+    assert.equal(result.unit.conditionCode, "unknown");
+    assert.equal(result.eligibility.canIssue, true);
+  });
+
+  await t.test("issue and install are replay-safe and retain the exact receipt cost", async () => {
+    const issued = await Promise.all(Array.from({ length: 2 }, () => issueSerializedUnitForWorkorder(workorderId, issueInput, context)));
+    assert.deepEqual(issued.map(({ replayed }) => replayed).sort(), [false, true]);
+    const { usage } = issued[0];
+    assert.equal(usage.id, issued[1].usage.id);
+    assert.equal(usage.status, "reserved");
+    assert.equal(usage.unitId, first.id);
+    assert.equal(usage.assetId, assetId);
+    await assert.rejects(issueSerializedUnitForWorkorder(workorderId, { ...issueInput, unitId: second.id }, context), {
+      code: "INVENTORY_UNIT_REPLAY_CONFLICT",
+    });
+    const pricing = await previewWorkorderPartPricing(workorderId, { usageKind: "serialized", usageId: usage.id }, context);
+    assert.equal(pricing.options.batch_cost.price.unitPrice, "237.5000");
+    assert.equal(pricing.options.batch_cost.price.receiptLineId, first.receipt_line_id);
+    await selectWorkorderPartPrice(workorderId, {
+      usageKind: "serialized", usageId: usage.id, selection: "batch_cost", expectedFingerprint: pricing.fingerprint,
+      idempotencyKey: randomUUID(), reason: "QA purchase receipt cost",
+    }, context);
+    const install = { disposition: "installed", idempotencyKey: randomUUID() };
+    const installed = await finalizeSerializedUnitForWorkorder(workorderId, usage.id, install, context);
+    assert.equal(installed.usage.status, "installed_pending_approval");
+    assert.equal((await finalizeSerializedUnitForWorkorder(workorderId, usage.id, install, context)).replayed, true);
+    await query(`insert into local_labor_products(id,company_id,name,normalized_name,code,normalized_code,created_by_user_id,uom_code)
+      values($1,$2,'QA tire installation','qa tire installation','QA-TIRE-LABOR','qa-tire-labor',$3,'hr')`,
+    [laborProductId, companyId, actorId]);
+    await query("update operational_workorders set status='mechanic_done', form_data=$2::jsonb where id=$1",
+      [workorderId, JSON.stringify({ laborHours: "1", laborProduct: { productId: laborProductId, uomCode: "hr" } })]);
+    const laborRate = await appendLaborRateVersion({
+      companyId, locationId, productId: laborProductId, priceKind: "internal_cost", expectedVersion: 0,
+      amount: "25.0000", currency: "USD", reason: "QA tire installation", actorId,
+      idempotencyKey: randomUUID(), requestHash: digest(workorderId),
+    });
+    assert.equal((await saveWorkorderLaborPriceSnapshot({
+      workorderId, actorId, companyIds: [companyId], locationIds: [locationId], isAdmin: true, selection: "internal_cost",
+      expectedRateVersionId: laborRate.rate.id, reason: "QA tire installation",
+      idempotencyKey: randomUUID(), requestHash: digest(workorderId),
+    })).kind, "saved");
+    await closeOperationalWorkorder(workorderId, actorId, "QA installation approved");
+    assert.equal((await listWorkorderInstalledSerializedParts({ workorderId, companyId, locationId }))[0].serialNumber, first.serial_number);
+    const saved = (await query(`select unit.status,unit.custody_asset_id,price.receipt_line_id,price.unit_price,price.currency,
+        item.quantity_on_hand,item.quantity_reserved,
+        (select count(*)::integer from inventory_stock_movements where company_id=$1 and unit_id=$2 and movement_type='issue') issue_count
+      from inventory_serialized_units unit
+      join workorder_part_price_snapshots price on price.company_id=unit.company_id and price.serialized_usage_id=$3
+      join inventory_items item on item.company_id=unit.company_id and item.location_id=$4 and item.catalog_part_id=$5
+      where unit.company_id=$1 and unit.id=$2`, [companyId, first.id, usage.id, locationId, catalogPartId])).rows[0];
+    assert.deepEqual(saved, {
+      status: "installed", custody_asset_id: assetId, receipt_line_id: first.receipt_line_id, unit_price: "237.5000",
+      currency: "USD", quantity_on_hand: "1.000", quantity_reserved: "0.000", issue_count: 1,
+    });
+  });
+
+  await t.test("Create picker, price preview and reservation agree on the remaining PO tire", async () => {
+    const available = await readAvailableSerializedUnitsForCreate({ locationId, catalogPartId }, context);
+    assert.deepEqual(available.units.map(({ id }) => id), [second.id]);
+    assert.equal(available.units[0].pricing.options.batch_cost.price.unitPrice, "237.5000");
+    const createInput = {
+      companyId, locationId, assetId, createdByUserId: actorId, createdByRole: "admin", concern: "Replace another tire",
+      formData: { parts: [{ catalogPartId, partNo: partNumber, qty: "1", uomCode: "ea", repairOrder: "Replace tire" }] },
+      inventoryUnitSelections: [{ partIndex: 0, catalogPartId, unitIds: [second.id] }],
+      inventoryPositionSelections: [],
+      pricing: { parts: [{ partIndex: 0, selection: "batch_cost" }] },
+    };
+    const preview = await readCreatePricing(createInput);
+    const created = await createOperationalWorkorder({
+      ...createInput, pricing: { ...createInput.pricing, expectedFingerprint: preview.fingerprint },
+    });
+    const result = await listWorkorderSerializedUnitUsages({ workorderId: created.id, companyId, locationId, actorId, actorRole: "admin", limit: 10 });
+    assert.deepEqual(result.map(({ unitId, status }) => ({ unitId, status })), [{ unitId: second.id, status: "reserved" }]);
+  });
+  assert.deepEqual(await readReceiptUnits(), received);
 });
