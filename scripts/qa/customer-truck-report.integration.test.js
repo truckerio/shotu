@@ -381,13 +381,13 @@ for (const scopeChange of ["workorder customer change", "truck ownership transfe
       ];
       const outcomes = [];
       for (const check of checks) {
-        outcomes.push(await check().then(() => "granted", (error) => error.code));
+        outcomes.push(await check().then(() => ({ code: "granted" }), error => ({ code: error.code, statusCode: error.statusCode })));
       }
       assert.deepEqual(outcomes, [
         "CUSTOMER_DOCUMENT_GRANT_UNAVAILABLE", "CUSTOMER_DOCUMENT_GRANT_UNAVAILABLE",
         "CUSTOMER_DOCUMENT_CHAT_UNAVAILABLE", "CUSTOMER_DOCUMENT_CHAT_UNAVAILABLE",
         "CUSTOMER_DOCUMENT_GRANT_UNAVAILABLE",
-      ]);
+      ].map(code => ({ code, statusCode: 404 })));
       assert.equal(pdfRendered, false);
       const document = await request("GET", "/api/customer-portal/document", independent.rawToken);
       assert.equal(document.document.document.type, "estimate");

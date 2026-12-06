@@ -357,6 +357,17 @@ test("portal response is exact-revision repository input with a stable request h
   assert.match(received.requestHash, /^[0-9a-f]{64}$/);
 });
 
+test("portal reads map denied document grants to a public 404 and retain unexpected failures", async () => {
+  const unavailable = Object.assign(new Error("grant denied"), { code: "CUSTOMER_DOCUMENT_GRANT_UNAVAILABLE" });
+  await assert.rejects(readCustomerPortalDocument("D".repeat(43), { idempotencyKey: "denied-document-view" }, {
+    readGrant: async () => { throw unavailable; },
+  }), error => error.statusCode === 404 && error.code === unavailable.code);
+  const unexpected = new Error("database unavailable");
+  await assert.rejects(readCustomerPortalDocument("D".repeat(43), { idempotencyKey: "failed-document-view" }, {
+    readGrant: async () => { throw unexpected; },
+  }), error => error === unexpected);
+});
+
 test("portal response maps database eligibility races to stable public errors", async () => {
   const input = { response: "accepted", customerName: "Jane", note: "Approved", idempotencyKey: "response-race-001" };
   await assert.rejects(respondToCustomerDocument("D".repeat(43), input, {

@@ -511,3 +511,18 @@ reviewed PASS. All fixes await this release's staging deployment/live evidence;
 source/review is not claimed as hosted proof. Pre-existing213excluded generated
 or private files retain original hashes. Only synthetic credentials occur in CI
 and guard-test sample URLs; private staging auth/backups remain outside Git.
+
+F-20261206-019 — Unavailable public document reader returns HTTP500
+Status: Fixing — deployed3dcf1f7 denies access but reports wrong error status
+Environment: fresh QA company on staging deployment4ac91721; no foreign data.
+Observed: standalone read of a repair-linked document correctly throws the
+unavailable domain error, but readCustomerPortalDocument does not map thrown
+repository errors; HTTP boundary sends500 rather than stable404. Export uses
+the same reader. Valid independent and parent repair reads remain functional.
+Reason: expected denied/expired links must show an unavailable-link state and
+must not be reported as application failures. No unauthorized document returned.
+Evidence: /tmp/full-staging-hosted-portal.log; full23call workflow alreadypassed.
+Fix: reuse existing mapDomainError around repository read, preserving unexpected
+errors. Regression normal test:unit service test RED20pass/1fail→GREEN21pass.
+Real route/PostgreSQL assertions now check both code and404 for all five paths.
+Next: final independent review, targeted DB, deploy and repeat hosted checks.

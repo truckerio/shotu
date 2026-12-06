@@ -790,7 +790,12 @@ export async function readCustomerPortalDocument(rawToken, audit = {}, dependenc
   if (command.idempotencyKey.length < 8 || command.idempotencyKey.length > 200) {
     throw new AuthError(400, "CUSTOMER_DOCUMENT_VIEW_IDEMPOTENCY_INVALID", "A valid view request identity is required.");
   }
-  const result = await read({ ...command, requestHash: digest({ idempotencyKey: command.idempotencyKey }) });
+  let result;
+  try {
+    result = await read({ ...command, requestHash: digest({ idempotencyKey: command.idempotencyKey }) });
+  } catch (error) {
+    return mapDomainError(error);
+  }
   if (!result) throw new AuthError(404, "CUSTOMER_DOCUMENT_GRANT_UNAVAILABLE", "This customer link is unavailable.");
   return {
     document: publicCustomerDocumentSnapshot(result.revision.snapshot, result.response),
