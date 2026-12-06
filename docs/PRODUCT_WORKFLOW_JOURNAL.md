@@ -658,3 +658,38 @@ unit rerun after document capability edit underway. Known compatibility policy:
 new links retain issuance recipient; old unverified canonical pre-document repair
 links fail closed and must be reissued, independent immutable invoice links stay
 valid. No staged deployment or live result inferred from these local checks.
+
+
+### 2026-12-06 — Full Git staging release and live demo retest
+
+- User authorized all pending product source, staging push/deploy and both demo
+  flows/PDFs while preserving inventory. Committed0efa68c, normal merge3dcf1f7
+  preserves newer a698460; journal-only empty remote conflict retained all prior
+  evidence, merged product tree identical. Exact remote SHA verified. Follow-up
+  94734fa fixes observed HTTP500 for denied links using existing domain mapper,
+  without changing access policy. Railwayb3c99a0e SUCCESS exact94734fa; readiness
+  healthy, served entry JS/CSS matches reviewed build. Documentation-only final
+  commit records these results. See FINDINGS F010/F014–F019 for RED/GREEN/review.
+- Both fresh QA full hosted flows passed: service preset/labor/parts/PO tire,
+  estimate without reservations, required customer acceptance versus no approval,
+  workorder activation/reservation, mechanic completion, independent manager
+  closure and invoice. EachUSD690net+41.13saved synthetic tax=731.13. Exact tires
+  retain local_direct/cost240 and correct installed custody. Existing DEMO not
+  reset or consumed. 94734fa rereads and exports both finished paths successfully.
+- Actual browser downloaded estimate/invoice PDFs for both classes, truck report
+  and original nine-row purchase report. All1page/expected content; rendered PDF
+  checks pass. Desktop and389CSSpx document sheets fit without horizontal
+  overflow; correct invoice wording/no approval buttons; estimate states differ
+  correctly. Truck report scoped to one unit/customer/service, PDF and linked
+  invoice work. Standalone repair-linked capabilities404; independent documents
+  remain200. No physical-device or real provider-tax lookup claim.
+- Local final4122unit0fail177guardedskip, explicit portal34 and inventory77 all
+  pass/no skips, reports real browserPASS, full verifyPASS, independent review
+  PASS. F019 unitRED20/1→21/0, focused38/38 andDB34/34. CI47713779421 on3dcf1f7
+  completedSUCCESS including previously failing reports;94734fa CI inprogress
+  at this checkpoint, not falsely marked complete.
+- Final preserved original-column values of380359pre-existing rows/251tables;
+  expected new ownership/access defaults and223–225checksums independently
+  checked;381fresh-QA additions exclusively owned. Private backup/evidence/auth
+  remain outside Git; generated/private baseline files preserved locally.
+  No production inventory/source import, forced history rewrite or provider send.

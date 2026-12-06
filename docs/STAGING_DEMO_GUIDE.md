@@ -46,7 +46,7 @@ Initial fuel balances: Chino on hand 3, reserved 2, available 1; Pomona on hand 
 
 - **F011/F012/F013 fixed on staging:** PO-received usable tires now appear in the normal picker/scanner and can be installed without rewriting receipt provenance; invoice text matches its type; the nine-line purchase PDF fits on one page. The existing demo's separate used-tire example remains unchanged and still honestly has unknown original cost.
 - Ask Reports and live Odoo connectivity retain their existing F005/F007 issues. No OpenAI, Odoo, Ramp, Samsara or tax-provider connection was fabricated for the demo. Tax here is an explicit manual synthetic setup, not a real jurisdiction lookup.
-- The new customer-wide vehicle passport changes in the local checkout were not deployed. This demo uses the current native per-repair portal and existing Units/workorder pages. It does not claim the future fleet-wide customer history page is available.
+- This release adds a customer-and-unit scoped truck report to the existing repair portal, including completed service and original invoice/report downloads. The future fleet-wide vehicle passport and customer revenue pages remain plans. Older repair links without verifiable recipient scope need reissue; independently shared invoice links retain access.
 - This is a staging-only demonstration, not a real invoice, payment request, vendor order or tax recommendation. No emails or provider exports were sent.
 
 ## Verification and recovery
@@ -58,3 +58,21 @@ Before apply, a private full database backup was saved. After apply, all **379,2
 Scripts live in `scripts/demo`. `npm run test:demo` runs focused checks, also discovered by normal `npm run test:unit`. `npm run test:demo:db` creates and removes its own disposable local PostgreSQL database, migrates twice and checks the full example plus replay, authorization, taxes, stock and foreign-insert rejection. A remote apply requires independent Railway staging-database resolution, exact app identity, an explicit apply marker and a private durable checkpoint. Default execution is a dry run.
 
 Do not delete the checkpoint to reset the demo. Reruns resume completed commands; they do not restore the original demo state or overwrite an operator's later changes. If setup is interrupted, retain the original checkpoint and preservation file and resume the same namespace. If quarantine is needed, deactivate only demo memberships/accounts and revoke demo grants/sessions; do not delete immutable financial documents or restore the whole staging database over unrelated work.
+
+
+## December 6 full Git release verification
+
+The pending product changes are now committed and pushed to staging (source
+release3dcf1f7, public error handling94734fa). Railway verified exact Git commits,
+not the older uncommitted upload. A fresh third QA company tested both full
+approval policies with the published wet-service/PO-tire preset and saved demo
+tax:690net+41.13tax=731.13 for each estimate/invoice. Original demo inventory was
+preserved; all380359pre-existing records retain their original values. New
+ownership/access fields default safely and do not guess old customer ownership.
+
+All four estimate/invoice PDFs were downloaded through the live portal and are
+one page, as are the truck report and original2174/nine-line purchase report.
+Desktop and389CSSpx mobile previews fit as complete documents. Repair links
+remain scoped to the saved recipient, unit and customer; independently issued
+historical document links keep their existing scope. The documentation-only
+final commit records these checks without changing application behavior.

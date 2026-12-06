@@ -1,5 +1,5 @@
 WORKORDER GENERATOR — FINDINGS AND FIXED HISTORY
-Updated: 2026-12-01 America/Los_Angeles (task began November 30)
+Updated: 2026-12-06 America/Los_Angeles
 
 Purpose: one durable record of what is wrong, why it matters, the evidence,
 what changed, and what is actually verified. Read rules.md before updating.
@@ -80,7 +80,9 @@ Customers/expandable vehicles, shop/customer revenue, metrics, widgets and gates
 Fresh isolated Office QA confirms customer list and Address/Contacts detail only.
 Next: build only after separate authorization and foundational report verification. Keep invoice sales, tax, cash collected and profit distinct;
 no payment or margin totals without actual supporting data.
-Boundary: plan only; no customer-portal or revenue feature implementation yet.
+Boundary: fleet-wide passport and customer revenue remain plan-only. The scoped
+per-repair truck report is separately implemented and verified in the December6
+release; it does not complete the customer-wide passport/revenue plan.
 
 F-20261130-005 — Staging Ask Reports provider key is rejected
 Status: Open — requires credential replacement by user
@@ -358,7 +360,7 @@ no authenticated save/reload, staging, or physical-device check in this fix.
 No persistence/API/assignment business logic changed; no commit/push/deployment.
 
 F-20261202-010 — Staging CI Reports browser step failed after layout push
-Status: Investigating — failure details unavailable; no fix authorized
+Status: Fixed — deterministic reports fixture; full CI success recorded below
 Environment: origin/staging commit a698460a19fc782b473d4d81aeaa4b56b426a858;
 GitHub Role UI regression run46777181978 concluded failure at
 Run npm run test:reports:browser. Other later CI steps skipped/not established.
@@ -387,8 +389,9 @@ December2 post-push checks for F008/F009 (task started December1):
   Own temporary Chrome tab remains open while Mac is locked; user tabs/draft
   preserved. Close own extra staging tab after finishing checks.
 
+
 F-20261206-014 — Expanded truck-report link bypasses customer scope via repair view
-Status: Fixing — release review blocker; not deployed
+Status: Fixed — deployed and verified as detailed in December6 final evidence
 Environment: frozen79file pending release, main9249f27; independent source review.
 Observed: report readers reject a corrected customer's prior customer's invoice,
 but ordinary repair portal selects that invoice and issues child grants without
@@ -403,7 +406,7 @@ Next: canonical scope fix with actual main-portal/export reassignment/transfer
 RED/GREEN tests; independent review before commit/push/deploy.
 
 F-20261206-015 — Strong automatic vehicle match retains contradictory intake
-Status: Fixing — pending release; not deployed
+Status: Fixed — deployed; behavioral negatives verified in disposable PostgreSQL
 Observed: existing101/VIN V/plate A can match typed102/VIN V/different plate when
 only VIN matches and typed number has no separate match. Selected-asset path
 checks metadata but automatic strong match skips equivalent validation.
@@ -414,7 +417,7 @@ exact match and current customer/company/type ownership boundaries.
 Next: focused real disposable identity regressions RED/GREEN and review.
 
 F-20261206-016 — Truck history prefers unpublished mutable staff text
-Status: Fixing — pending release; not deployed
+Status: Fixed — deployed; behavioral negatives verified in disposable PostgreSQL
 Observed: publicHistoryEntry prefers current work_performed then invoice repair
 text then concern, including missing/void invoices. Internal changes can outrank
 an issued customer-visible description.
@@ -425,7 +428,7 @@ completion text unless an explicit customer-visible source is available.
 Next: private/changed/no-invoice/void-invoice RED/GREEN regressions and review.
 
 F-20261206-017 — Truck report cursor loses PostgreSQL timestamp precision
-Status: Fixing — pending release; not deployed
+Status: Fixed — deployed; behavioral negatives verified in disposable PostgreSQL
 Observed: cursor serializes row.closed_at from JS Date (milliseconds), then sorts
 by PostgreSQL timestamptz+id; closely timed services can be skipped across pages.
 Reason: customer history must not omit legitimate records when paginating.
@@ -457,7 +460,7 @@ December6 pre-release local follow-up F014–F017 (awaiting hosted verification)
   Logs held privately /tmp/portal-release-{red,scope-red,browser-final}.log.
 
 F-20261206-018 — Reports fixture dates disagree across stock usage ledgers
-Status: Investigating — full staging release gate
+Status: Fixed — deterministic fixture; strict assertion and CI pass
 Environment: pending release, local disposable PostgreSQL/actual browser runner.
 Observed: npm run test:reports:browser reproduced historical CI failure at
 reports-workflow.browser.js389: stock page2 used_last_30_days expected27.000,
@@ -513,7 +516,7 @@ or private files retain original hashes. Only synthetic credentials occur in CI
 and guard-test sample URLs; private staging auth/backups remain outside Git.
 
 F-20261206-019 — Unavailable public document reader returns HTTP500
-Status: Fixing — deployed3dcf1f7 denies access but reports wrong error status
+Status: Fixed — 94734fa deployed; hosted denied-link404 verified
 Environment: fresh QA company on staging deployment4ac91721; no foreign data.
 Observed: standalone read of a repair-linked document correctly throws the
 unavailable domain error, but readCustomerPortalDocument does not map thrown
@@ -526,3 +529,57 @@ Fix: reuse existing mapDomainError around repository read, preserving unexpected
 errors. Regression normal test:unit service test RED20pass/1fail→GREEN21pass.
 Real route/PostgreSQL assertions now check both code and404 for all five paths.
 Next: final independent review, targeted DB, deploy and repeat hosted checks.
+
+
+December6 final staging delivery and verified fixed history (F010/F014–F019)
+-------------------------------------------------------------------------
+Git: source0efa68c, normal staging merge3dcf1f7 (identical reviewed tree), then
+94734fa error-mapping regression fix. No force push. Existing newer staging
+layout/journal preserved. Railway4ac91721 deployed3dcf1f7; b3c99a0e deployed exact
+94734fa SUCCESS; readiness200/database available. Served JS/CSS bytes match the
+reviewed production build. Final evidence-only documentation commit follows.
+F010/F018: CI47713779421 completed SUCCESS for3dcf1f7, including the previously
+failing Reports step and all later checks. Fixture dates alone corrected; strict
+27.000 retained, production metric unchanged. 94734fa CI still running at this
+checkpoint; this is not labeled a final-commit CI result.
+F014–F017: independent final81file review PASS. Final local fullunit4122pass/
+0fail/177guardedDBskips; normal verify structure/backup5/performance13/units59/
+syntax/build PASS. Explicit disposable portal34/34 and inventory77/77 have no
+skips. Both actual Chromium approval paths1440/390/320 PASS. Identity conflict,
+foreign-customer/tenant/transfer/private-note and sub-ms cursor negatives were
+verified locally, not claimed as hosted destructive probes. Hosted report valid
+scope, repair-linked standalone read/chat/export denial404 and independent
+original document access200 verified on94734fa. Unverifiable old canonical
+pre-document repair links require reissue; independent historical links remain.
+F019: service RED20pass1fail →GREEN21pass; service/document/export suite38/38;
+real route/PostgreSQL34/34 asserts codes AND404, independent review PASS. Hosted
+denial check first revealed500 (no unauthorized data), fixed public read/export
+now404; unexpected failures remain unchanged.
+Fresh QA — Full staging release company f1202026-1206-4f00-8000-000000000001
+used new catalog/stock/roles only. Both complete hosted estimate→workorder→
+mechanic done→independent manager close→invoice flows through23API requests:
+required_external_customer accepted versus approval_not_required. Published
+wet-service/PO-tire preset fills shared labor/parts; saved synthetic location tax
+USD690net+41.13tax=731.13 matches estimate/invoice in both paths. Estimate issuance
+has no stock/reservation delta; activation reserves, final exact PO tires install
+on intended trucks retaining local_direct provenance/cost240. No real tax lookup
+or external provider connectivity is claimed from synthetic demo settings.
+94734fa final reread/re-export confirms both estimate response states and four
+PDFs200/expected totals. Each PDF1page. Browser controls downloaded all four
+estimate/invoice PDFs, plus truck report and existing DEMO purchase PDF. Poppler
+checks expected lines/tax/totals/page counts; rendered estimate/invoice/report and
+purchase PDFs inspected with no clipping/blank extra page. Purchase2174/9lines
+remains1page. Actual desktop and389CSSpx staging docs show complete scaled sheets,
+no horizontal overflow; accepted estimate and No approval required differ as
+intended, invoices say This invoice and have no approval controls. Truck report
+shows only authorized unit's single recorded completed service. Physical devices
+not tested. Temporary tabs closed/viewport reset; existing DEMO tab retained.
+Private predeploy backup31693991bytes. Final schema-aware reconciliation after
+live downloads:380359pre-existing rows retain every original-column value across
+251tables; all original inventory/cost/custody/source caches unchanged. New asset
+owner defaults null; old grants retain false/null access defaults. Exactly223–225
+migration checksums match source;381QA/audit additions pass exclusive fresh-QA
+ownership. Session housekeeping excluded. No restore/reset/import/outbound email.
+No secrets/private QA manifests, dumps, screenshots or generated files committed.
+F001/F002/F005/F006/F007 remain distinct open scope/dependencies; no invented
+historical imports, provider repairs or fleet-wide passport completion claimed.
