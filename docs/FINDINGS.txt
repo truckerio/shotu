@@ -9,6 +9,27 @@ Fixed history retains the original ID and evidence. Reopen an ID if it returns.
 OPEN FINDINGS
 =============
 
+F-20261206-029 — Role-filter status menu measurement loses its popover
+Status: Open — pre-existing broader CI layout gate; no release runtime fix justified
+Environment: Linux CI47740351514 onad09afc, December6. All requested Service,
+payment/approval/PDF and tax/preset/recovery browser gates passed before this.
+Evidence: workorder-role-filters.browser.js185 locator.evaluate waits12seconds
+for .dropdown-select-popover after the test already waited visible/animations.
+The check changes viewport320/390/768/1440 before opening the status dropdown.
+Expected: measure the open rendered status menu, preserve viewport/one-line and
+clipping assertions; distinguish actual interaction defect from test timing.
+No demonstrated stock/data failure; don't infer product cause from timeout alone.
+Next: bounded disposable reproduction and compare prior baseline CI. Do not
+weaken geometry assertions, add blind retries, or modify runtime without evidence.
+Comparison: pre-release8d83be2 CI47715188661 has the exact same12second timeout
+at statusMenuGeometry185:69 on .dropdown-select-popover, matchingad09CI. This
+predates the95-path runtime release. Baseline log:
+/tmp/workorder-role-filters-prerelease-ci.log; current private CI evidence retained.
+Do not change the runtime or weaken geometry assertions to make this unrelated
+gate appear green. Remaining four downstream CI steps did not execute.
+Owner: staging_release_review bounded diagnosis; root retains release evidence.
+
+
 F-20261130-001 — Chino/older source data missing from staging reports
 Status: Open — historical source unavailable
 Priority: foundational data/report correctness; finish before dependent features.
@@ -137,7 +158,7 @@ FIXED HISTORY
 =============
 
 F-20261206-028 — Recovery browser test uses removed closed Review tab
-Status: Fixed locally and live — Linux full-suite rerun pending
+Status: Fixed — Linux CI47740351514 recovery browser step passed
 Environment: GitHub47739505666,bc7a739, December6; fullService/PDF gate passes.
 Evidence: workflow-recovery.browser.js209 waits for tab Review after closing the
 job and issuing Invoice. Closed Review is intentionally secondary under More
@@ -154,7 +175,8 @@ npm run test:workflow-recovery:browser. Log:
 /tmp/workorder-workflow-recovery-review-green.log. Root also verified staging
 More→Review on desktop optional(No approval required) and mobile required
 (Accepted by QA Fleet Manager), with retained screenshots. No same obsolete tab
-matches found elsewhere by two independent scans. Final Linux rerun pending.
+matches found elsewhere by two independent scans. Linux CI47740351514 passed this full recovery step; the later pre-existing
+role-filter failure is tracked separately as F029.
 
 
 F-20261206-027 — CI invoice PDF export has no output file
@@ -920,3 +942,41 @@ private release evidence; earlier374count precedes these additional QA writes.
 F026 and F027 are fixed, with real failing CI evidence and subsequent successful
 Linux browser steps. Full-run CI result is tracked outside product files to
 avoid editing code or creating duplicate runtime verification after doc updates.
+
+
+F-20261206-LAYOUT02 — Purchasing nested card bottom borders touch
+Status: Fixed locally; not deployed or verified on staging in this task.
+Reported: December6 screenshot shows Orders/Receipts inner card bottoms touching
+middle split surface. Cause: explicit padding-bottom:0 on collection panes.
+Expected: small visible inset while preserving full-height cards and scrolling.
+Fix: inventory-workflows.css restores8px bottom padding on collection panes;
+no JS, data, dependency or workflow changes. Extended existing production-
+component browser regression to measure8–16px gap in both panes at1440x900,
+1366x768,1024x600 with short and long lists. Original CSS RED20pass/6fail
+(all six report gap0); fixed GREEN26/26, including desktop/Admin/phone/scroll
+checks. Command: node --test frontend/src/features/inventory/inventory-viewport.browser.test.js.
+Logs /tmp/purchasing-bottom-gap-{red,green}.log. Rendered desktop fixture
+visually checked; npm run build PASS (existing bundle-size warning), git diff
+--check PASS. Normal test:unit discovers this regression. No existing inventory
+or unrelated changes touched; no commit/push/deploy. Hosted result unverified.
+
+December6 final release verification atad09afc
+-------------------------------------------
+Origin staging and Railway deployment4af1075b matchad09afc; readiness200 and all
+226–228committed checksums match. Fresh final API evidence confirms one plan per
+original workorder, required flow partpaid300/431.13 and optional flow fullypaid
+731.13/0 with matching customer portal summaries and actual receipt PDF bytes.
+Five QA stock digests and both closed workorders/issued invoice snapshots match.
+
+Final preservation baseline392newrows all exclusive to fresh QAcompany;380753
+pre-existing rows exact-match. The one excluded Office preference row was compared
+with the pre-deploy backup: every setting value is identical, onlyupdated_at
+changed. Thus no existing inventory or financial/workorder/setting values changed.
+No backup restore or inventory reset performed.198excluded artifact hashes match.
+
+CI47740351514 passes payment/plan/arrivalDB, all requested fullService/PDF/approval
+browser workflows, presets, reports, recovery, taxsetup and navigation. Broader
+CI is NOT fully green: pre-existing role-filter statusmenu resize failureF029
+stops its four later steps. This limitation is retained rather than suppressed.
+Real GPS arrivals(F025), real card charging and physical-device execution remain
+unverified. Mobile here means an actual389CSSpx browser viewport.

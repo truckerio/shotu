@@ -875,3 +875,29 @@ Root live staging8e2 also confirms closed Review authorization on desktop option
 and mobile required. Remaining CI-script scan found no other same obsolete tab
 assumptions. Final Linux suite rerun is pending this test-only release follow-up;
 no runtime code or existing business data changed by it.
+
+
+## December6,2026 — Purchasing bottom inset (local)
+- F-20261206-LAYOUT02: removed zero-bottom-padding override's touching borders
+  by setting8px inset on collection panes. Existing height/scroll logic reused.
+- Browser measured original gap0 (six failing desktop short/long cases), then
+  GREEN26/26 including phone/native scrolling; production styles and components.
+  node --test frontend/src/features/inventory/inventory-viewport.browser.test.js;
+  /tmp/purchasing-bottom-gap-{red,green}.log. Desktop fixture visually checked.
+- npm run build and git diff --check PASS. One CSS declaration plus behavioral
+  assertions; no data changes, commit, push or deployment. Hosted not retested.
+
+Final current-code CI47740351514: requested payments/plans/arrivals and full
+Service/approval/PDF browser flows PASS, as do presets, reports, recovery, tax and
+navigation. Broader role-filter check fails at statusMenuGeometry185; exactsame
+12second missing-popover failure exists in pre-release8d83CI47715188661. F029
+remains OPEN; no unsupported runtime edit or weaker geometry assertion made.
+Its four later CI steps are NOT RUN, so do not report entire CI green.
+
+Finalad09 hosted APIs/receipts, health and migration checksums PASS. Read-only
+preservation matches380753original rows with392fresh-QA additions. Detailed
+backup comparison proves the single Office preference exception is only its
+updated_at timestamp, all settings unchanged. All existing inventory/financial/
+workorder values preserved.198excluded artifacts hash unchanged. Fifteen actual
+browser PDFs are one page. Feature results are complete; broader CI limitation,
+real GPS cadence and physical-device coverage remain clearly separated.
