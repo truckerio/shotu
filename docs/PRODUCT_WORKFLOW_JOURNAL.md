@@ -908,3 +908,17 @@ these two stable source paths. Root reviewed preserved diff and repeated the
 normal viewport browser file:26/26PASS. No inventory-data code changes. This
 keeps the finished other-chat fix intact rather than leaving part of it behind;
 final deployment/read-only smoke follows.
+
+Final shared-source handoff b2bda7c: successful deployed SHA/parity/readiness and
+226–228checksums confirmed. Purchasing's scoped inset measured8.00003px in both
+desktop panes; mobile389px has no horizontal overflow. Saved Service plans and
+paid/partpaid invoice balances retested on final UI and real APIs, frozen issued
+invoices/workorders and QA stock digests unchanged. F-LAYOUT02 hosted result
+recorded. Normal26/26viewport regression passes with the concurrent fix intact.
+
+Final read-only audit:380752original rows exact-match; backup field comparison
+proves two exceptions contain only last-saved/heartbeat timestamps, not semantic
+settings, credentials, stock or financial values.395newrows are QA-exclusive.
+No restore/reset performed;198excluded artifacts unchanged. FullCI limitation
+F029 remains explicit; current code re-run47753549453 was pending at checkpoint.
+No additional runtime changes needed for these evidence updates.

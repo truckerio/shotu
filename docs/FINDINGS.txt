@@ -949,7 +949,7 @@ avoid editing code or creating duplicate runtime verification after doc updates.
 
 
 F-20261206-LAYOUT02 — Purchasing nested card bottom borders touch
-Status: Fixed locally; not deployed or verified on staging in this task.
+Status: Fixed — staging b2bda7c Purchasing desktop/mobile verified.
 Reported: December6 screenshot shows Orders/Receipts inner card bottoms touching
 middle split surface. Cause: explicit padding-bottom:0 on collection panes.
 Expected: small visible inset while preserving full-height cards and scrolling.
@@ -993,3 +993,26 @@ file:26/26PASS, no skipped checks (/tmp/staging-final-inventory-inset-green.log)
 Its prior RED demonstrates six failing desktop short/long cases; no data code.
 Existing runtime workflow outcomes remain applicable because this selector is
 confined to Purchasing collection panes. Final hosted checks follow deployment.
+
+Final b2bda7c staging handoff evidence (December6 evening)
+-------------------------------------------------------
+Successful Railway5e13d94a matchesoriginstagingb2bda7c, readiness200, migration
+226–228checksums unchanged. Live Purchasing reload:1707CSSpx both card gaps
+8.00003px/padding8px;389px phone has389px scroll width and both panes fit.
+F-LAYOUT02 now has hosted evidence, in addition to26/26normalbrowserchecks.
+Both original Service plans remain available; mobile paid invoice731.13/0 and
+desktop partpaid300/431.13 verified again. Final b2 APIs match portal balances,
+original closed/invoice snapshots and five QA stock-table digests; receiptPDF200.
+
+Whole-data final compare:380752original rows exact-match; two rows differ ONLY
+in housekeeping timestamps, proved against pre-deploy backup. Existing Office
+preference has onlyupdated_at changed; an existing kiosk heartbeat has only
+last_seen_at/updated_at changed. Credentials/config/settings/inventory/business
+values unchanged.395newrows all belong to the isolated QAcompany. No restore,
+stock reset, real charges or customer messages.198excluded artifacts unchanged
+(two pre-existing directory links have no file digest and were left untouched).
+
+The latest code's CI run47753549453 was still running at this evidence checkpoint.
+Prior completed current-workflow run47740351514 passes all requested feature
+gates but remains red on the pre-existing status-menu layout checkF029. Four
+later checks were not executed by that CI run. No entire-CI-green claim.
