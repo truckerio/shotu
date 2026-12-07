@@ -977,3 +977,20 @@ Full CI47759969386 is running at this evidence checkpoint; latest final commit
 CI remains a release gate, not an assumed success. The final result will be
 retained with the release task evidence. Earlier local-only
 and failed-CI entries above are historical and intentionally retained.
+
+
+## December7,2026 — Office collection viewport fix
+- F-20261207-LAYOUT01: authenticated staging baseline showed Workorders,
+  Customers,Inspections and Units short cards; Inventory's four pages fit.
+  Extended existing shared Office frame with bounded per-surface scrolling.
+- Actual OfficeWorkspace browser baseline43cases/40fail; expanded final71/71
+  (45Office+26Inventory), including empty/long queues, phone scroll, inspection
+  detail finalcheck/return and create cancellation. Full npm run verify PASS:
+  4252unit pass/184guardedskips,59units,5backup,13performance,structure/check/build.
+  Logs /tmp/office-viewport-{red,final,verify}.log. Local CSS preview across all
+  eight main Office navigation pages fits three desktop/tablet sizes; preview
+  is not hosted deployment proof. Hosted verification follows authorized push.
+- No inventory/business writes. Preserve baseline findings/journal changes and
+  198artifact paths. Main chat assigned read-only Reports collapsing-summary
+  plan; returned sticky receipt heading/KPI fade with natural chart scroll,
+  correct desktop/phone scroll owners, reduced-motion and no scroll jumps.

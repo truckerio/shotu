@@ -1,10 +1,10 @@
 /* Shared workspace geometry. Keep content-specific grids and document layouts
  * in their feature owners; these rules only align the surrounding surfaces. */
 
-/* Office embeds the same Inventory page that Admin renders directly. Give
- * that embedded chain a definite available height before sizing its lists. */
+/* Office collection pages share one bounded desktop frame. Embedded pages
+ * inherit its remaining height; phones keep native document scrolling. */
 @media screen and (min-width: 701px) {
-  .workspace-operations.office-home.is-inventory-workspace {
+  .workspace-operations.office-home {
     box-sizing: border-box;
     height: 100dvh;
     min-height: 0;
@@ -13,17 +13,17 @@
     contain: paint;
   }
 
-  .office-home.is-inventory-workspace .office-shell {
+  .office-home .office-shell {
     height: 100%;
     min-height: 0;
   }
 
-  .office-home.is-inventory-workspace .office-main-content {
+  .office-home .office-main-content {
     grid-template-rows: auto minmax(0, 1fr);
     min-height: 0;
   }
 
-  .office-home.is-inventory-workspace :is(.office-layout, .office-table-shell),
+  .office-home :is(.office-layout, .office-table-shell),
   .inventory-workspace.is-embedded,
   .inventory-workspace.is-embedded > .operational-collection-page-body {
     display: flex;
@@ -33,8 +33,57 @@
     min-height: 0;
   }
 
-  .office-home.is-inventory-workspace :is(.office-layout, .office-table-shell) {
+  .office-home :is(.office-layout, .office-table-shell) {
     overflow: hidden;
+  }
+
+  .office-home .office-table-shell > :is(.queue-toolbar, .mechanic-list-head) {
+    flex-shrink: 0;
+  }
+
+  .office-home .mechanic-work-list {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: auto;
+    align-content: start;
+    overscroll-behavior: contain;
+  }
+
+  .office-home :is(.customers-workspace, .units-workspace),
+  .office-home :is(.customers-workspace, .units-workspace) > .operational-collection-page-body,
+  .office-home :is(.office-inspection-work-surface, .inspection-experience, .inspection-queue) {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+
+  .office-home .customers-workspace > .operational-collection-page-body {
+    margin-top: 0;
+  }
+
+  .office-home :is(.customers-workspace, .units-workspace) > .operational-collection-page-body > :not(.operational-collection-table, .checkpoint-collection),
+  .office-home .inspection-queue > :not(.checkpoint-collection) {
+    flex-shrink: 0;
+  }
+
+  .office-home .customers-workspace .operational-collection-table {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: auto;
+    align-content: start;
+    overscroll-behavior: contain;
+  }
+
+  .office-home .office-table-shell > .workorder-drafts-queue {
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+
+  /* Inspection detail/create and draft forms keep a reachable scroll owner. */
+  .office-home :is(.office-inspection-work-surface, .workorder-drafts-queue) {
+    overflow: auto;
+    overscroll-behavior: contain;
   }
 
   .inventory-workspace.is-invoice-workflow.is-embedded > .operational-collection-page-body {
