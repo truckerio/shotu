@@ -9,44 +9,6 @@ Fixed history retains the original ID and evidence. Reopen an ID if it returns.
 OPEN FINDINGS
 =============
 
-F-20261206-027 — CI invoice PDF export has no output file
-Status: Awaiting CI verification — test browser override removed
-Environment: GitHub Actions47738812326 at3ca45c4, Linux runner, December6.
-Evidence: workorder-service browser verifyInvoiceExport receives500/ENOENT for
-.tmp/customer-document-*/document.pdf. All preceding payment/plan/arrivalDB and
-customer truck portal browser steps pass. Ten actual staging browser downloads
-are valid one-page PDFs; do not generalize a CI failure to hosted PDF outage.
-Expected: headless rendering reliably produces a readable PDF or useful error;
-normal full browser test passes without weakened assertions.
-Reason: the newly integrated CI path must run successfully, not silently skip.
-Cause: this test forcibly sets CHROME_PATH to bundled Playwright Chromium on
-Linux, unlike the passing truck-portal PDF test and the deployed server's browser
-resolution. Removed only this test override/unused import; explicit inherited
-CHROME_PATH remains supported and all real PDF assertions remain unchanged.
-Regression: original GitHub47738812326 is RED. Guarded local command with
-CHROME_PATH unset, test:workorder-service:browser, exits0:13DBchecks and both
-approval/desktop/mobile/PDF/frozen-invoice/stock checks. Log:
-/tmp/workorder-service-pdf-ci-green.log. Linux rerun remains the final gate.
-Owner: staging_release_review bounded diagnosis; root owns Git/deploy/evidence.
-
-
-F-20261206-026 — Customer truck portal browser test targets two More controls
-Status: Fixed locally — CI rerun pending
-Environment: staging release55a909d, GitHub Actions47737384540.
-Evidence: customer-truck-portal.browser.js99 uses getByText(More, exact). Tools
-now has More workorder tools; Customer repair link has its existing More summary.
-Playwright strict mode resolves two nodes and stops; preceding34DB checks pass.
-Reason: CI cannot reach later portal/download and workflow checks.
-Expected: scope the click to Customer repair link and retain existing assertions.
-No runtime feature change or weakened validation is warranted by this evidence.
-Fix: scoped More and Disable link to the accessible Customer repair link region.
-Regression: guarded test:customer-truck-portal:browser on the unchanged baseline
-failed on the two More matches; the scoped fix passed34DBchecks and both
-approval/returning-selection/link/PDF flows at1440/390/320 widths. No assertions
-removed. Logs /tmp/workorder-truck-portal-selector-{red,green}.log.
-CI47738812326 passed this browser step. Later PDF gate failure is F027.
-
-
 F-20261130-001 — Chino/older source data missing from staging reports
 Status: Open — historical source unavailable
 Priority: foundational data/report correctness; finish before dependent features.
@@ -173,6 +135,46 @@ No claim of live geofence delivery and no provider settings changed in this plan
 
 FIXED HISTORY
 =============
+
+F-20261206-027 — CI invoice PDF export has no output file
+Status: Fixed — Linux CI47739505666 PDF browser step passed
+Environment: GitHub Actions47738812326 at3ca45c4, Linux runner, December6.
+Evidence: workorder-service browser verifyInvoiceExport receives500/ENOENT for
+.tmp/customer-document-*/document.pdf. All preceding payment/plan/arrivalDB and
+customer truck portal browser steps pass. Ten actual staging browser downloads
+are valid one-page PDFs; do not generalize a CI failure to hosted PDF outage.
+Expected: headless rendering reliably produces a readable PDF or useful error;
+normal full browser test passes without weakened assertions.
+Reason: the newly integrated CI path must run successfully, not silently skip.
+Cause: this test forcibly sets CHROME_PATH to bundled Playwright Chromium on
+Linux, unlike the passing truck-portal PDF test and the deployed server's browser
+resolution. Removed only this test override/unused import; explicit inherited
+CHROME_PATH remains supported and all real PDF assertions remain unchanged.
+Regression: original GitHub47738812326 is RED. Guarded local command with
+CHROME_PATH unset, test:workorder-service:browser, exits0:13DBchecks and both
+approval/desktop/mobile/PDF/frozen-invoice/stock checks. Log:
+/tmp/workorder-service-pdf-ci-green.log. Linux CI47739505666 passed the full workorder-service browser step onbc7a739;
+all unchanged PDF assertions executed. Later unrelated suite steps still running
+at this evidence commit; full-run result is retained in private release evidence.
+Owner: staging_release_review bounded diagnosis; root owns Git/deploy/evidence.
+
+
+F-20261206-026 — Customer truck portal browser test targets two More controls
+Status: Fixed — scoped browser step passed in CI47738812326 and47739505666
+Environment: staging release55a909d, GitHub Actions47737384540.
+Evidence: customer-truck-portal.browser.js99 uses getByText(More, exact). Tools
+now has More workorder tools; Customer repair link has its existing More summary.
+Playwright strict mode resolves two nodes and stops; preceding34DB checks pass.
+Reason: CI cannot reach later portal/download and workflow checks.
+Expected: scope the click to Customer repair link and retain existing assertions.
+No runtime feature change or weakened validation is warranted by this evidence.
+Fix: scoped More and Disable link to the accessible Customer repair link region.
+Regression: guarded test:customer-truck-portal:browser on the unchanged baseline
+failed on the two More matches; the scoped fix passed34DBchecks and both
+approval/returning-selection/link/PDF flows at1440/390/320 widths. No assertions
+removed. Logs /tmp/workorder-truck-portal-selector-{red,green}.log.
+CI47738812326 passed this browser step. Later PDF gate failure is F027.
+
 
 December6 workorder foundation and Service implementation
 -------------------------------------------------------------
@@ -876,3 +878,24 @@ housekeeping excluded explicitly. Five QA stock-table digests and both closed
 workorders/original invoice snapshots unchanged by plans/payments/reminder draft.
 No real charges/customer messages; no inventory reset. Physical phones/live
 Samsara arrival cadence remain unverified (F025). Full CI completion pendingF027.
+
+December6 final hosted QA extension (bc7a739 runtime)
+-------------------------------------------------
+Both original flows retained their source quotes/tax/invoices/stock. Required
+approval invoice remains300received/431.13due; approval-free invoice received
+a second431.13manual QA entry and now shows Paid/731.13received/0due after mobile
+and desktop reload. The additional entry records Bank transfer with an explicit
+QA/no-real-transfer reference; this recorded evidence transfers no money.
+Fifteen actual browser downloads decode as one page, including the paid statement
+and final receipt. Invoice/paid statement/final receipt rendered visually with
+no clipping/overlap. Original invoice content remains731.13 and unchanged.
+
+Created later QA-only WO-000003 (a44760fd), no parts/labor selected. Its Service
+pane shows the prior vehicle/customer plan; Link to this job changes it to Repair
+planned. Keep for later with recorded QA reason returns it to Upcoming/open,
+removes the linked job and persists after reload. No stock is reserved by linking
+or deferring a service obligation. Final row-hash reconciliation is retained in
+private release evidence; earlier374count precedes these additional QA writes.
+F026 and F027 are fixed, with real failing CI evidence and subsequent successful
+Linux browser steps. Full-run CI result is tracked outside product files to
+avoid editing code or creating duplicate runtime verification after doc updates.

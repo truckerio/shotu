@@ -826,7 +826,8 @@ CI47737384540 found only an ambiguous pre-existing More selector in the customer
 truck portal browser script: Tools and repair-link controls now both match.
 F026 records exact guarded RED/GREEN replay; fix scopes the existing interaction
 to Customer repair link without changing runtime or assertions. Follow-up CI,
-final whole-data preservation and PDF content/page checks remain pending here.
+final whole-data preservation and PDF content/page checks were pending at that
+checkpoint; completed outcomes are recorded in the follow-up entries below.
 Real card charging, physical phones and live Samsara arrivals are not established
 by these QA checks. No real customer messages, money or existing stock used.
 
@@ -844,3 +845,23 @@ Only that test override and unused import removed; explicit env still honored,
 no production renderer change. Original CI is RED; guarded local full browser
 GREEN with13DBchecks, both approvals/PDFs/stock and frozen documents. Linux CI
 rerun is required to confirm the environment-specific correction.
+
+Final hosted extension atbc7a739: the required-approval invoice remains partpaid
+300/431.13; the approval-free invoice is now fully paid731.13/0after its second
+431.13manual QA record. Bank-transfer method here is a label for synthetic payment
+evidence, no actual transfer. Mobile and desktop reload persist Paid and two
+receipts. Fifteen real browser PDFs are single-page; paid statement and final
+receipt rendered and checked alongside the invoice.
+
+Later QA WO000003(a44760fd) created through normal UI from the returning draft,
+no parts or labor entered. Service link saves Repair planned; Keep for later with
+reason restores Upcoming/open and survives reload. This proves the future-job
+association without duplicating part rows or reserving inventory. Fresh final
+row/QA-stock reconciliation is saved outside repo in the release evidence.
+
+Linux CI47739505666 passed the formerly failing full workorder-service browser
+step and service-presets. F026/F027 fixed history now retains both RED and GREEN
+evidence. Remaining CI steps were still running at this documentation checkpoint;
+root will verify the full result and exact final deployed SHA before delivery.
+No runtime changes after initial release; follow-ups only targeted QA selectors/
+Chrome resolution and evidence docs. Existing198excluded artifacts hash unchanged.
