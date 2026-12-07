@@ -865,3 +865,13 @@ evidence. Remaining CI steps were still running at this documentation checkpoint
 root will verify the full result and exact final deployed SHA before delivery.
 No runtime changes after initial release; follow-ups only targeted QA selectors/
 Chrome resolution and evidence docs. Existing198excluded artifacts hash unchanged.
+
+Full CI47739505666 subsequently reached recovery browser and found an old
+closed Review tab locator (F028), while service/PDF and presets passed. Updated
+only test navigation to More workorder tools→Review menuitem, retaining exact
+Customer authorization assertion. Guarded normal recovery browser command passed
+13DBchecks plus all downstream recovery/activation/invoice/void/replacement steps.
+Root live staging8e2 also confirms closed Review authorization on desktop optional
+and mobile required. Remaining CI-script scan found no other same obsolete tab
+assumptions. Final Linux suite rerun is pending this test-only release follow-up;
+no runtime code or existing business data changed by it.

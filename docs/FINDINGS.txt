@@ -136,6 +136,27 @@ No claim of live geofence delivery and no provider settings changed in this plan
 FIXED HISTORY
 =============
 
+F-20261206-028 — Recovery browser test uses removed closed Review tab
+Status: Fixed locally and live — Linux full-suite rerun pending
+Environment: GitHub47739505666,bc7a739, December6; fullService/PDF gate passes.
+Evidence: workflow-recovery.browser.js209 waits for tab Review after closing the
+job and issuing Invoice. Closed Review is intentionally secondary under More
+workorder tools and is a menuitem; mechanic_done still promotes Review to a tab.
+Expected: follow the real closed-state More→Review interaction and retain exact
+Customer authorization/No approval required assertions, then finish both flows.
+Reason: current test cannot reach later acceptance/recovery/PDF checks.
+Scope: test-only navigation; no runtime behavior or weaker assertions warranted.
+Regression: original Linux run is RED; replay normal guarded full browser suite
+with updated navigation passed13companionDBchecks and full lost-response/
+activation/invoice/void/replacement browser workflow. Command uses guarded
+loopback DATABASE_URL, DOTENV_CONFIG_PATH=/dev/null and unsetCHROME_PATH:
+npm run test:workflow-recovery:browser. Log:
+/tmp/workorder-workflow-recovery-review-green.log. Root also verified staging
+More→Review on desktop optional(No approval required) and mobile required
+(Accepted by QA Fleet Manager), with retained screenshots. No same obsolete tab
+matches found elsewhere by two independent scans. Final Linux rerun pending.
+
+
 F-20261206-027 — CI invoice PDF export has no output file
 Status: Fixed — Linux CI47739505666 PDF browser step passed
 Environment: GitHub Actions47738812326 at3ca45c4, Linux runner, December6.

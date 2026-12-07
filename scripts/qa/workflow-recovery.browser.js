@@ -206,7 +206,8 @@ try {
   await page.getByRole("button", { name: "Issue final Invoice", exact: true }).click();
   await page.getByRole("button", { name: "Invoice", exact: true }).waitFor();
   await page.screenshot({ path: join(artifacts, "closed-workorder-invoice.png") });
-  await page.getByRole("tab", { name: "Review", exact: true }).click();
+  await page.getByRole("button", { name: "More workorder tools", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Review", exact: true }).click();
   await page.getByText("Customer authorization", { exact: true }).waitFor();
   const authorization = page.locator("dt").filter({ hasText: "Customer authorization" }).locator("xpath=following-sibling::dd");
   assert.equal(await authorization.textContent(), "No approval required");
