@@ -829,3 +829,18 @@ to Customer repair link without changing runtime or assertions. Follow-up CI,
 final whole-data preservation and PDF content/page checks remain pending here.
 Real card charging, physical phones and live Samsara arrivals are not established
 by these QA checks. No real customer messages, money or existing stock used.
+
+Staging evidence follow-up: thirteen real browser PDF downloads decode as one
+page, including both payment statements (300received/431.13due) and both original
+estimates/invoices731.13. Next-workorder draft793da351 displays the saved plan
+for matching DEMO102/customer, hides it for another customer and restores it
+after reload; actual mobile389px form also checked. Read-only audit matches
+380753original rows plus one explicit Office saved-view preference exception;
+374newrows are exclusive to the fresh QA company. No existing inventory changed.
+
+F027 diagnosis: the new browser test forced bundled Playwright Chromium as
+CHROME_PATH on Linux, while the existing passing PDF test uses app resolution.
+Only that test override and unused import removed; explicit env still honored,
+no production renderer change. Original CI is RED; guarded local full browser
+GREEN with13DBchecks, both approvals/PDFs/stock and frozen documents. Linux CI
+rerun is required to confirm the environment-specific correction.

@@ -9,6 +9,27 @@ Fixed history retains the original ID and evidence. Reopen an ID if it returns.
 OPEN FINDINGS
 =============
 
+F-20261206-027 — CI invoice PDF export has no output file
+Status: Awaiting CI verification — test browser override removed
+Environment: GitHub Actions47738812326 at3ca45c4, Linux runner, December6.
+Evidence: workorder-service browser verifyInvoiceExport receives500/ENOENT for
+.tmp/customer-document-*/document.pdf. All preceding payment/plan/arrivalDB and
+customer truck portal browser steps pass. Ten actual staging browser downloads
+are valid one-page PDFs; do not generalize a CI failure to hosted PDF outage.
+Expected: headless rendering reliably produces a readable PDF or useful error;
+normal full browser test passes without weakened assertions.
+Reason: the newly integrated CI path must run successfully, not silently skip.
+Cause: this test forcibly sets CHROME_PATH to bundled Playwright Chromium on
+Linux, unlike the passing truck-portal PDF test and the deployed server's browser
+resolution. Removed only this test override/unused import; explicit inherited
+CHROME_PATH remains supported and all real PDF assertions remain unchanged.
+Regression: original GitHub47738812326 is RED. Guarded local command with
+CHROME_PATH unset, test:workorder-service:browser, exits0:13DBchecks and both
+approval/desktop/mobile/PDF/frozen-invoice/stock checks. Log:
+/tmp/workorder-service-pdf-ci-green.log. Linux rerun remains the final gate.
+Owner: staging_release_review bounded diagnosis; root owns Git/deploy/evidence.
+
+
 F-20261206-026 — Customer truck portal browser test targets two More controls
 Status: Fixed locally — CI rerun pending
 Environment: staging release55a909d, GitHub Actions47737384540.
@@ -23,7 +44,7 @@ Regression: guarded test:customer-truck-portal:browser on the unchanged baseline
 failed on the two More matches; the scoped fix passed34DBchecks and both
 approval/returning-selection/link/PDF flows at1440/390/320 widths. No assertions
 removed. Logs /tmp/workorder-truck-portal-selector-{red,green}.log.
-New staging CI remains pending; this does not yet prove a hosted CI pass.
+CI47738812326 passed this browser step. Later PDF gate failure is F027.
 
 
 F-20261130-001 — Chino/older source data missing from staging reports
@@ -153,10 +174,10 @@ No claim of live geofence delivery and no provider settings changed in this plan
 FIXED HISTORY
 =============
 
-December6 local workorder foundation and Service implementation
+December6 workorder foundation and Service implementation
 -------------------------------------------------------------
 F-20261206-020 — Completed workorders still use estimate wording and default preview
-Status: Fixed locally — December6 QA; not deployed to staging
+Status: Fixed — deployed; staging verification detailed in release evidence below
 Evidence: QA closedWO6e426ecd and2906991c show Estimated parts & labor and
 Estimate price beside consumed/installed items. Documents initially selects the
 accepted estimate despite an issued invoice being available; invoice731.13 exists.
@@ -169,7 +190,7 @@ Owners: workorder-pricing-footer-model.js, WorkorderEstimatePriceCell.jsx,
 useWorkorderCustomerDocuments.js. Original next action (completed locally): approved state-aware display fix + tests.
 
 F-20261206-021 — Closed one-page labor/serialized rows retain form controls
-Status: Fixed locally — December6 QA; not deployed to staging
+Status: Fixed — deployed; staging verification detailed in release evidence below
 Observed: disabled labor selector/quantity/narrative and tire quantity/empty repair
 input remain visible. DOM verifies disabled=true; APIallowedActionsallfalse.
 This is a presentation defect, not demonstrated unauthorized editing.
@@ -181,7 +202,7 @@ Original next action (completed locally): conditional readonly cells in existing
 for closed/odoo_entered plus active edit and server rejection negatives.
 
 F-20261206-022 — Planned service label describes applied preset, not future work
-Status: Fixed locally — December6 QA; not deployed to staging
+Status: Fixed — deployed; staging verification detailed in release evidence below
 Live: expanding Planned service only shows this workorder's saved preset recipe.
 Canonical source is formData.servicePresetApplication; no future due policy.
 Reason: user expects a future-visit reminder, but recipe provenance cannot provide
@@ -190,7 +211,7 @@ policy and does not add prices/reserve stock until included in an actual job.
 Original next action (completed locally): keep preset picker/Add part design, reuse due evaluator/UI for true plans.
 
 F-20261206-023 — Existing workorder maintenance panel receives undefined record ID
-Status: Fixed locally — December6 QA; not deployed to staging
+Status: Fixed — deployed; staging verification detailed in release evidence below
 Evidence: WorkorderDetailPage.jsx612 passes activeWorkorder.id to recordId/key.
 Actual hosted detail has no top-levelid, valid detail.workorder.id; correct
 /api/inspections/workorders/:id/maintenance returns200. maintenanceEndpoint returns
@@ -202,7 +223,7 @@ Original next action (completed locally): fix canonical nested ID first, add act
 with carried-over issue before extending reminders beyond inspection findings.
 
 F-20261206-024 — Customer invoice payment history is not implemented
-Status: Fixed locally — December6 QA; not deployed to staging
+Status: Fixed — deployed; staging verification detailed in release evidence below
 Live: issued invoice/print/export available; no received-payment/payer/method/
 balance history in Workorder Documents. Source has supplier bill payment evidence
 in inventory-bills, not customer receivables. Cannot reuse supplier totals as cash
@@ -827,3 +848,31 @@ plus reload restores it. This is the intended matching boundary, not missing
 plan data. The actual localhost flow and normal disposable browser command now
 cover it: /tmp/workorder-service-final-selection-browser.log PASS. No product
 code change was needed; regression coverage extended without weakening scope.
+
+December6 staging Service/billing verification supplement
+--------------------------------------------------------
+F020/F021/F022/F024:55a909d and test/docsfollowup3ca45c4 deployed successfully.
+Live1707desktop/389mobileCSSpx: completed parts/labor are static, Invoice total
+and Invoice default; both required-approval and no-approval estimates become
+closed workorders and invoices using preset+own QA purchased tire+saved tax.
+690net+41.13tax=731.13. Service next-visit plans save/reload alongside closed
+workorders. Selecting the same truck/customer on the next draft shows Upcoming
+work; changing customer hides it; restoring customer/reload retains it.
+Both invoices have one300manual receipt (Check/Cash), payer/reference/actor/date
+audit and431.13balance; portal summaries match. Receipt/statement PDFs preserve
+payment evidence separately from original issued invoice snapshots. Thirteen
+actual browser downloads (incl repeat final-release mobile) decode as one page;
+all original estimates/invoices731.13, statements show300received/431.13due.
+F023: shipped canonical workorder.id fix; exact old full-page RED/currentGREEN
+and local full browser coverage confirmed. Hosted QA had no carried-over
+inspection finding fixture; do not claim that specific hosted panel was tested.
+
+Preservation: private pre-deploy backup readable; read-only all-table row hash
+audit matches380753original rows and380756preQArows, excluding one recorded
+DEMOoffice saved view preference changed by navigation. No existing inventory,
+cost/custody/financial/workorder rows changed. All374additions belong exclusively
+to fresh QAcompany9d62026a-1206-4caf-8000-000000000001. auth session/verification
+housekeeping excluded explicitly. Five QA stock-table digests and both closed
+workorders/original invoice snapshots unchanged by plans/payments/reminder draft.
+No real charges/customer messages; no inventory reset. Physical phones/live
+Samsara arrival cadence remain unverified (F025). Full CI completion pendingF027.

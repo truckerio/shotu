@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -35,11 +34,9 @@ listener.close();
 await once(listener, "close");
 const base = `http://127.0.0.1:${port}`;
 const storage = await mkdtemp(join(tmpdir(), "workorder-service-browser-"));
-const systemChrome = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 Object.assign(process.env, {
   HOST: "127.0.0.1", PORT: String(port), BETTER_AUTH_URL: base, AUTH_TRUSTED_ORIGINS: base,
   NODE_ENV: "development", SAMSARA_SYNC_ON_STARTUP: "false", WORKORDER_STORAGE_DIR: storage,
-  CHROME_PATH: process.env.CHROME_PATH || (existsSync(systemChrome) ? systemChrome : chromium.executablePath()),
 });
 
 const { getPool, closePool } = await import("../../src/server/db/pool.js");
