@@ -951,3 +951,29 @@ No commit/push/deploy per user request. Hosted staging still runs the previous
 release; this task establishes local browser-width coverage, not physical phones
 or hosted CI success. Logs: /tmp/status-menu-final-verify.log and
 /tmp/status-menu-final-role-filters.log; F029 retains original hosted failures.
+
+
+## December6,2026 — status menu deployed and tested on staging
+
+User authorized release of the reviewed local fix. Commit437024ab is deployed
+successfully as Railway63a50f14 in junior staging; readiness200. Release began
+with a fresh private pg_dump (31,821,411bytes) and381152original row hashes over
+258tables. No migration or inventory mutation is required for this frontend fix.
+
+Signed-in live QA empty workorderf9dd30ed only: Active saved, reopened menu stayed
+enabled/open across5935ms including the automatic3second detail poll. Options
+fit1707desktop→467phone→389phone→1440desktop; menu stays open through resizing.
+At389px document scroll width also389px. On hold survives phone reload; Waiting
+for office survives desktop reload. No parts/labor selected or stock movement.
+Private staging task retains screenshots and live-ui-evidence.json. This proves
+hosted browser responsive behavior, not physical-device execution.
+
+All381152original rows match the pre-release hashes;10newrows are exclusively
+QA-owned. All86inventory/purchasing/custody-related tables (11991rows) are
+identical, including no additions. No timestamp exceptions or restore needed.
+Private preservation-result.json retains the read-only comparison.
+
+Full CI47759969386 is running at this evidence checkpoint; latest final commit
+CI remains a release gate, not an assumed success. The final result will be
+retained with the release task evidence. Earlier local-only
+and failed-CI entries above are historical and intentionally retained.

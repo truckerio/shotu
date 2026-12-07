@@ -137,7 +137,7 @@ FIXED HISTORY
 =============
 
 F-20261206-029 — Role-filter status menu measurement loses its popover
-Status: Fixed locally — localhost4173 verified; not committed/pushed/deployed
+Status: Fixed — localhost4173 and hosted staging desktop/mobile verified
 Environment: Linux CI47740351514 onad09afc, December6. All requested Service,
 payment/approval/PDF and tax/preset/recovery browser gates passed before this.
 Evidence: workorder-role-filters.browser.js185 locator.evaluate waits12seconds
@@ -205,7 +205,25 @@ Verified local fix and regression (December6,2026):
   Staging/hosted CI and physical phones are not verified by this local task.
 
 
-
+Staging release verification (December6,2026):
+- User authorized commit/push/deploy. Code437024ab deployed successfully as
+  Railway63a50f14 in the junior staging environment; readiness200. No migrations
+  or inventory-data code changes. Fresh private31,821,411byte pg_dump completed
+  before release; original snapshot contains381152rows across258tables.
+- Actual signed-in QA empty workorderf9dd30ed: Active saved, menu reopened and
+  remained enabled/open after5935ms (past the normal3second poll). Open options
+  fit1707px desktop,467px phone,389px phone and1440px desktop. The open menu
+  survives both resize directions. Phone has389px scroll width; On hold survives
+  mobile reload, Waiting for office survives desktop reload. No parts added.
+- Private status-menu-staging-20261206 task retains live-ui-evidence.json and
+  desktop/mobile screenshots. Browser widths are tested, not physical phones.
+- All381152original rows match before release;10newrows belong exclusively
+  to the isolated QA company. All86inventory/purchasing/custody-related tables
+  (11991rows) are identical, with no additions or timestamp exceptions. Private
+  preservation-result.json retains the comparison; no stock reset/restore used.
+- Full release CI47759969386 is running at this documentation checkpoint.
+  The latest final commit must pass CI before release completion; earlier failures
+  above remain historical evidence.
 
 F-20261206-028 — Recovery browser test uses removed closed Review tab
 Status: Fixed — Linux CI47740351514 recovery browser step passed
