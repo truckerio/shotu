@@ -994,3 +994,12 @@ and failed-CI entries above are historical and intentionally retained.
   198artifact paths. Main chat assigned read-only Reports collapsing-summary
   plan; returned sticky receipt heading/KPI fade with natural chart scroll,
   correct desktop/phone scroll owners, reduced-motion and no scroll jumps.
+
+December7 hosted follow-up — F-20261207-LAYOUT01 verified on062026f
+Railway0aa45c98 SUCCESS. Fresh browser reload (no injected CSS): all8Office
+navigation pages fit1440x900,1024x768,820x600 with5px bottom margin;24checks.
+All8phone390x844 width checks pass, Reports native scroll verified. Desktop
+viewport restored. No inventory/business writes; physical devices untested.
+Hosted evidence lives outside repo in office-viewport-20261207 task folder.
+Commit/push and runtime deployment verified; full GitHubCI remains in progress
+at this checkpoint. Reports collapsing-summary remains a separate plan only.

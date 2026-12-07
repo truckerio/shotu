@@ -1111,3 +1111,17 @@ Preservation: no inventory/business mutations;198pre-existing untracked paths
 unchanged; unrelated dirty findings/journal content excluded from staged patch.
 User authorizes commit/push, target origin/staging (unprotected, matched baseline
 HEAD); no force push. Record hosted verification separately after deployment.
+
+December7 hosted verification — F-20261207-LAYOUT01 FIXED HISTORY
+Railway deployment0aa45c98 SUCCESS serves062026f; remote origin/staging SHA
+verified. Fresh reload removed local preview style before testing. Authenticated
+all8Office pages (Workorders,Customers,Inspections,Stock,Purchasing,Tasks,Reports,
+Units) PASS24desktop/tabletchecks: card bottoms895/763/595 at1440x900,
+1024x768,820x600, document height equals viewport, no outer horizontal overflow.
+All8PASS390x844 width checks, Reports retains native window scrolling. No
+physical-device claim. No stock/business form submissions; only navigation and
+normal preference/auth housekeeping. Hosted geometry and screenshot evidence
+saved externally under office-viewport-20261207. Local long-list and form/detail
+regressions remain71/71; fullverify4252unit pass. CI47879569933 still running at
+this documentation checkpoint; no full-CI-green claim. Subsequent evidence-only
+commit changes no runtime source. Existing unrelated dirty docs/artifacts kept.
