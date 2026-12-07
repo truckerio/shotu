@@ -94,4 +94,3 @@ export async function recordStaffInvoicePayment(context, revisionId, rawInput, d
   );
   return { ...staffProjection(invoice, scope, calendarDate), eventId, replayed };
 }
-
