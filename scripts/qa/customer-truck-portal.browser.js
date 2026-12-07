@@ -96,7 +96,9 @@ try {
     const customerContext = await browser.newContext({ viewport: { width: 390, height: 844 } }); const customer = await customerContext.newPage(); customer.setDefaultTimeout(15000); customer.on('pageerror', error => errors.push(error.message));
     await customer.goto(oldHref); await customer.getByRole('button', { name: 'View estimate', exact: true }).waitFor();
     assert.equal(await customer.getByRole('button', { name: 'View truck report', exact: true }).count(), 0);
-    await staff.getByText('More', { exact: true }).click(); await staff.getByRole('button', { name: 'Disable link', exact: true }).click();
+    const repairLink = staff.getByRole('region', { name: 'Customer repair link', exact: true });
+    await repairLink.getByText('More', { exact: true }).click();
+    await repairLink.getByRole('button', { name: 'Disable link', exact: true }).click();
     await staff.getByRole('checkbox', { name: 'Include truck report', exact: true }).check();
     const create = staff.getByRole('button', { name: 'Create customer link', exact: true }); if (await create.isVisible()) await create.click();
     await staff.getByRole('link', { name: 'Open customer view', exact: true }).waitFor();

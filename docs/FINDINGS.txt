@@ -9,6 +9,23 @@ Fixed history retains the original ID and evidence. Reopen an ID if it returns.
 OPEN FINDINGS
 =============
 
+F-20261206-026 — Customer truck portal browser test targets two More controls
+Status: Fixed locally — CI rerun pending
+Environment: staging release55a909d, GitHub Actions47737384540.
+Evidence: customer-truck-portal.browser.js99 uses getByText(More, exact). Tools
+now has More workorder tools; Customer repair link has its existing More summary.
+Playwright strict mode resolves two nodes and stops; preceding34DB checks pass.
+Reason: CI cannot reach later portal/download and workflow checks.
+Expected: scope the click to Customer repair link and retain existing assertions.
+No runtime feature change or weakened validation is warranted by this evidence.
+Fix: scoped More and Disable link to the accessible Customer repair link region.
+Regression: guarded test:customer-truck-portal:browser on the unchanged baseline
+failed on the two More matches; the scoped fix passed34DBchecks and both
+approval/returning-selection/link/PDF flows at1440/390/320 widths. No assertions
+removed. Logs /tmp/workorder-truck-portal-selector-{red,green}.log.
+New staging CI remains pending; this does not yet prove a hosted CI pass.
+
+
 F-20261130-001 — Chino/older source data missing from staging reports
 Status: Open — historical source unavailable
 Priority: foundational data/report correctness; finish before dependent features.

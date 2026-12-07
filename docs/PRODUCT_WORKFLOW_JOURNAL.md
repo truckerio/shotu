@@ -803,3 +803,29 @@ plus reload restores it. This is the intended matching boundary, not missing
 plan data. The actual localhost flow and normal disposable browser command now
 cover it: /tmp/workorder-service-final-selection-browser.log PASS. No product
 code change was needed; regression coverage extended without weakening scope.
+
+## December 6, 2026 — staging Service/billing release and QA
+
+User authorized all pending product changes to staging. Preserved the concurrent
+Inventory viewport fix; excluded generated/private artifacts. Release55a909d
+deployed successfully in Railway junior/staging. Readiness200 and committed
+migration226–228checksums verified independently. A pre-deploy31.7MBbackup and
+251-table/380754pre-existing-row digest baseline are retained privately.
+
+A fresh isolated QA company completed both approval-required and approval-free
+estimate→workorder→closedinvoice flows over staging HTTPS. Each used a saved
+preset, own purchased serialized tire, saved location tax:690net+41.13tax=731.13.
+Live desktop1707CSSpx and mobile389CSSpx: next-visit service plans save/reload,
+drafts survive tab switching, closed labor/parts remain static. Each invoice
+records one300manual QA payment (desktop Check/mobile Cash), retains payer and
+reference audit and431.13balance after reload. Actual browser downloads include
+estimate/invoice PDFs for both flows at both widths and both receipt PDFs.
+Mobile document fits365px inside389px viewport without horizontal overflow.
+
+CI47737384540 found only an ambiguous pre-existing More selector in the customer
+truck portal browser script: Tools and repair-link controls now both match.
+F026 records exact guarded RED/GREEN replay; fix scopes the existing interaction
+to Customer repair link without changing runtime or assertions. Follow-up CI,
+final whole-data preservation and PDF content/page checks remain pending here.
+Real card charging, physical phones and live Samsara arrivals are not established
+by these QA checks. No real customer messages, money or existing stock used.
