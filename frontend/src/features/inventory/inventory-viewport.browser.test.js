@@ -72,6 +72,11 @@ for (const size of [{ width: 1440, height: 900 }, { width: 1366, height: 768 }, 
                     assert.ok(g.surface.bottom >= g.height - 20 && g.surface.bottom <= g.height + 1, 'Surface does not fill available height: ' + JSON.stringify(g));
                     for (const f of g.footers)
                         assert.ok(f.bottom <= g.surface.bottom + 1 && f.bottom >= g.surface.bottom - 20, 'Footer must stay at surface bottom: ' + JSON.stringify(g));
+                    if (mode === 'purchases') {
+                        const gaps = await page.locator('.purchasing-split-pane').evaluateAll(panes => panes.map(pane => pane.getBoundingClientRect().bottom - pane.querySelector('.checkpoint-collection').getBoundingClientRect().bottom));
+                        for (const gap of gaps)
+                            assert.ok(gap >= 8 && gap <= 16, 'Inner purchasing card needs a small bottom inset: ' + gap);
+                    }
                     if (mode === 'reports') {
                         const toolbar = await page.locator('.reports-toolbar').boundingBox();
                         await page.locator('.reports-tab-content').hover();

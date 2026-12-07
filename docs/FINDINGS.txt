@@ -19,6 +19,10 @@ The check changes viewport320/390/768/1440 before opening the status dropdown.
 Expected: measure the open rendered status menu, preserve viewport/one-line and
 clipping assertions; distinguish actual interaction defect from test timing.
 No demonstrated stock/data failure; don't infer product cause from timeout alone.
+Guarded local normal role-filter run also reached the resize sequence:13DB
+checks and320/390/768status measurements pass, then1440option visibility times
+out. All other role checks pass. Exact dismissal trigger remains unknown.
+Log /tmp/workorder-role-filters-popover-baseline.log. No test/runtime edits.
 Next: bounded disposable reproduction and compare prior baseline CI. Do not
 weaken geometry assertions, add blind retries, or modify runtime without evidence.
 Comparison: pre-release8d83be2 CI47715188661 has the exact same12second timeout
@@ -980,3 +984,12 @@ CI is NOT fully green: pre-existing role-filter statusmenu resize failureF029
 stops its four later steps. This limitation is retained rather than suppressed.
 Real GPS arrivals(F025), real card charging and physical-device execution remain
 unverified. Mobile here means an actual389CSSpx browser viewport.
+
+Concurrent Purchasing inset integration: user requested commit/push everything.
+The other chat completed F-20261206-LAYOUT02 during release QA. Two stable paths
+reviewed: scoped inventory-workflows.css0→8pxbottom inset and measured gap
+assertion in inventory-viewport.browser.test.js. Root repeated the normal browser
+file:26/26PASS, no skipped checks (/tmp/staging-final-inventory-inset-green.log).
+Its prior RED demonstrates six failing desktop short/long cases; no data code.
+Existing runtime workflow outcomes remain applicable because this selector is
+confined to Purchasing collection panes. Final hosted checks follow deployment.

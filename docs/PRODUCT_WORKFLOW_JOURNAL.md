@@ -901,3 +901,10 @@ updated_at timestamp, all settings unchanged. All existing inventory/financial/
 workorder values preserved.198excluded artifacts hash unchanged. Fifteen actual
 browser PDFs are one page. Feature results are complete; broader CI limitation,
 real GPS cadence and physical-device coverage remain clearly separated.
+
+Late concurrent product handoff: the completed Purchasing8pxbottom-inset fix
+and regression arrived while CI was running. User's push-everything scope includes
+these two stable source paths. Root reviewed preserved diff and repeated the
+normal viewport browser file:26/26PASS. No inventory-data code changes. This
+keeps the finished other-chat fix intact rather than leaving part of it behind;
+final deployment/read-only smoke follows.
