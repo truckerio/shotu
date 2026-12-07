@@ -233,7 +233,7 @@ export function MeasuredPartUsageDialog({
   </ModalOverlay>;
 }
 
-export function AggregatePartUsageRows({ actorId, workorderId, usages, role, editable, showPrice = false, quote = null, compact = false, locale = "en", onChanged, startOrdinal = 1 }) {
+export function AggregatePartUsageRows({ recorded = false, actorId, workorderId, usages, role, editable, showPrice = false, quote = null, compact = false, locale = "en", onChanged, startOrdinal = 1 }) {
   const t = (key) => interfaceText(locale, key);
   const [editing, setEditing] = useState(null);
   const [reason, setReason] = useState("");
@@ -297,7 +297,7 @@ export function AggregatePartUsageRows({ actorId, workorderId, usages, role, edi
           ? <Button type="button" className="used-part-install" onClick={() => install(usage)} disabled={busy}>{t("parts.markInstalled")}</Button>
           : usage.repairOrder || <span aria-hidden="true">—</span>}</div>
         {!compact ? (pickupPath ? <div className="used-part-field used-part-aggregate-pickup"><span className="used-part-cell-label">Pickup</span><strong>{pickupPath}</strong></div> : <span className="used-part-pickup-empty" aria-hidden="true"></span>) : null}
-        {estimateRate ? <WorkorderEstimatePriceCell rate={estimateRate} compact={compact}
+        {estimateRate ? <WorkorderEstimatePriceCell recorded={recorded} rate={estimateRate} compact={compact}
           costAllocations={usage.costAllocations?.length ? usage.costAllocations : usage.price?.allocations} />
           : showPrice ? <WorkorderPartPriceCell compact={compact} workorderId={workorderId} usageKind="aggregate" usageId={usage.id} price={usage.price} quantity={usage.effectiveQuantity} costAllocations={usage.costAllocations} onChanged={onChanged} disabled={!editable} /> : null}
         <div className="aggregate-part-actions">

@@ -8,6 +8,7 @@ import { revisionProjection, useWorkorderCustomerDocuments } from "./useWorkorde
 import { commercialProfileSetupUrl } from "./commercial-profile-navigation.js";
 import { WorkorderCustomerLink } from "./WorkorderCustomerLink.jsx";
 import { downloadCustomerDocument, printCustomerDocument } from "./customer-document-export.js";
+import { WorkorderInvoicePayments } from "../customer-payments/WorkorderInvoicePayments.jsx";
 import "./workorder-customer-documents.css";
 
 export function WorkorderCustomerDocumentsPanel(props) {
@@ -17,7 +18,7 @@ function StandaloneDocuments(props) {
   const controller = useWorkorderCustomerDocuments(props);
   return <DocumentsBody {...props} controller={controller} />;
 }
-function DocumentsBody({ companyId, locationId, workorderId, actorRole, canWrite = false, controller }) {
+function DocumentsBody({ companyId, locationId, workorderId, actorRole, canWrite = false, active = true, controller }) {
   const { projection, previewType, adjustments, busy, error, setError, refresh, preview, issue, updateAdjustments, estimate, invoice, reconciliation, canPreviewInvoice, canPreviewRevision, selectIssuedDocument } = controller;
   const [editing, setEditing] = useState(false);
   const [menuContainer, setMenuContainer] = useState(null);
@@ -40,8 +41,10 @@ function DocumentsBody({ companyId, locationId, workorderId, actorRole, canWrite
   function print() { try { printCustomerDocument(projection); } catch (error) { setError(error.message); } }
   const selectedType = projection?.type || "estimate";
   const response = projection?.response?.status || "pending";
+  const invoiceState = projection?.revisionId === invoice?.id ? invoice?.response?.status || response : response;
+  const invoiceStatus = { voided: "Voided", superseded: "Superseded" }[invoiceState] || "Issued";
   const displayedApprovalRequired = projection?.revisionId === estimate?.id ? controller.summary?.approvalRequired : null;
-  const status = previewType ? "Preview" : selectedType === "invoice" ? "Issued" : ({ pending: displayedApprovalRequired === false ? "No approval required" : displayedApprovalRequired == null ? "Approval unavailable" : "Awaiting approval", accepted: "Accepted", changes_requested: "Changes requested", declined: "Declined", rejected: "Declined", not_required: "No approval required", not_applicable: "No approval required" }[response] || response.replaceAll("_", " "));
+  const status = previewType ? "Preview" : selectedType === "invoice" ? invoiceStatus : ({ pending: displayedApprovalRequired === false ? "No approval required" : displayedApprovalRequired == null ? "Approval unavailable" : "Awaiting approval", accepted: "Accepted", changes_requested: "Changes requested", declined: "Declined", rejected: "Declined", not_required: "No approval required", not_applicable: "No approval required" }[response] || response.replaceAll("_", " "));
   const issueAvailable = canWrite && Boolean(previewType && projection?.financialFingerprint && (previewType !== "invoice" || canPreviewInvoice));
   const beginUpdate = () => { if (sourceDirty) { setError("Save changes before reviewing the estimate."); return; } setEditing(true); };
   return <section ref={setMenuContainer} className="workorder-customer-documents" aria-label="Workorder documents">
@@ -69,13 +72,17 @@ function DocumentsBody({ companyId, locationId, workorderId, actorRole, canWrite
       ? <p><a href={commercialProfileSetupUrl(companyId, locationId)} target="_blank" rel="noopener noreferrer" aria-label="Create profile (opens in new tab)">Create profile</a></p>
       : <p>Ask an Admin to create the commercial profile.</p> : null}
     <div className="workorder-document-scroll" role="region" aria-label="Document preview" tabIndex={0}>
+      {invoice?.id ? <div hidden={selectedType !== "invoice" || Boolean(previewType)}>
+        <WorkorderInvoicePayments key={invoice.id} revisionId={invoice.id} canWrite={canWrite}
+          active={active && selectedType === "invoice" && !previewType} />
+      </div> : null}
       {!projection ? <p className="workorder-document-empty" role="status">{busy ? "Loading document…" : "No Estimate issued."}</p> : null}
       {editing && canWrite && canPreviewRevision ? <section className="workorder-customer-document-revision" aria-label="Update estimate">
         <CustomerDocumentDiscountEditor adjustments={adjustments} onChange={updateAdjustments} disabled={busy || !controller.canAdjustDiscount} maximumOfficePercentage={controller.maximumOfficePercentage} />
         <Button variant="secondary" type="button" onClick={() => preview("estimate")} disabled={busy}>{estimateVoided ? "Review replacement Estimate" : "Review revised Estimate"}</Button>
       </section> : null}
       {projection && !previewType && projection.lines?.length === 0 ? <p className="workorder-document-empty">This issued estimate has no line items. Review an updated estimate from the saved Workorder.</p> : null}
-      {projection ? <CustomerDocumentReview minimal projection={projection} previousRevision={previewType === "estimate" ? revisionProjection(estimate) : null} /> : null}
+      {projection ? <CustomerDocumentReview minimal projection={projection} invoiceStatus={previewType ? undefined : invoiceState} previousRevision={previewType === "estimate" ? revisionProjection(estimate) : null} /> : null}
     </div>
     {(previewType || canWrite) ? <footer className="workorder-document-footer">
       {canWrite && !estimate && !invoice && !previewType ? <Button variant="primary" type="button" disabled={busy || sourceDirty} onClick={() => preview("estimate")}>Review Estimate</Button> : null}

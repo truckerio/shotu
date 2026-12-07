@@ -1,3 +1,4 @@
+import { readGrantedInvoicePaymentSummary } from "../customer-payments/customer-payment-summary.js";
 import { reconcileInvoiceAuthorization } from './invoice-authorization.js';
 import { isInvoiceReadyWorkorderStatus } from '../../../../shared/customer-document-workorder-status.js';
 import { refreshAutomaticLocationTax } from "../../db/repositories/location-tax.repo.js";
@@ -58,6 +59,12 @@ function mapDomainError(error) {
   }
   if (error?.code === "23505" && error?.constraint === "customer_documents_type_workorder_uidx") {
     throw new AuthError(409, "CUSTOMER_DOCUMENT_REVISION_CONFLICT", "A customer document already exists for this Workorder. Refresh and issue a revision.");
+  }
+  if (error?.constraint === "customer_payment_void_with_funds") {
+    throw new AuthError(409, "CUSTOMER_PAYMENT_VOID_WITH_FUNDS", "Resolve allocated payments before voiding this invoice.");
+  }
+  if (error?.constraint === "customer_payment_revision_identity") {
+    throw new AuthError(409, "CUSTOMER_PAYMENT_REVISION_IDENTITY", "An invoice revision must keep its billed customer and currency.");
   }
   const conflicts = new Set([
     "CUSTOMER_DOCUMENT_IDEMPOTENCY_CONFLICT",
@@ -797,7 +804,13 @@ export async function readCustomerPortalDocument(rawToken, audit = {}, dependenc
     return mapDomainError(error);
   }
   if (!result) throw new AuthError(404, "CUSTOMER_DOCUMENT_GRANT_UNAVAILABLE", "This customer link is unavailable.");
+  const { invoiceStatus } = result;
+  const paymentSummary = invoiceStatus === "issued"
+    ? await (dependencies.readPaymentSummary || readGrantedInvoicePaymentSummary)(result.revision, dependencies)
+    : null;
   return {
+    ...(invoiceStatus ? { invoiceStatus } : {}),
+    ...(paymentSummary ? { paymentSummary } : {}),
     document: publicCustomerDocumentSnapshot(result.revision.snapshot, result.response),
     approvalRequired: result.approvalRequired === true,
     grant: {

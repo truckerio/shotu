@@ -103,3 +103,9 @@ export function officeQueueFilterState(activeTab, {
 export function officeTabForMechanicFilter(activeTab, mechanicFilter) {
   return activeTab === "open" && mechanicFilter ? "all" : activeTab;
 }
+
+export function serviceArrivalCompanies(actor) {
+  return (actor?.productModuleAccess?.companies || []).filter(company =>
+    ["office", "admin"].includes(company.role)
+    && (company.locations || []).some(location => ["read", "full"].includes(location.modules?.workorders)));
+}

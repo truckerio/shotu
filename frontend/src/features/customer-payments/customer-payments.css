@@ -1,0 +1,56 @@
+.workorder-invoice-payments {
+  background: #fff;
+  border-bottom: 1px solid var(--border-color, #e4e7ec);
+  color: #182230;
+  display: grid;
+  font-size: 13px;
+  gap: 8px;
+  margin-bottom: 12px;
+  min-width: 0;
+  padding: 10px 12px;
+}
+.customer-payment-summary { padding-block: 4px; }
+.customer-payment-summary p, .workorder-invoice-payments p { margin: 0; }
+.customer-payment-status { font-weight: 650; }
+.customer-payment-totals, .customer-payment-details { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 6px 0 0; }
+.customer-payment-totals dt, .customer-payment-details dt { color: #475467; font-size: 12px; }
+.customer-payment-totals dd, .customer-payment-details dd { margin: 0; overflow-wrap: anywhere; }
+.customer-payment-totals dd { font-weight: 650; font-variant-numeric: tabular-nums; }
+.customer-payment-actions { align-items: center; display: flex; flex-wrap: wrap; gap: 6px; }
+.customer-payment-actions .button { min-height: 44px; white-space: normal; }
+.customer-payment-form { display: grid; gap: 8px; min-width: 0; }
+.customer-payment-form h3 { font-size: 14px; margin: 0; }
+.customer-payment-form fieldset { border: 0; display: flex; flex-wrap: wrap; gap: 8px; margin: 0; min-width: 0; padding: 0; }
+.customer-payment-form fieldset > label { flex: 1 1 105px; }
+.customer-payment-form fieldset > :is(details, p) { flex-basis: 100%; }
+.customer-payment-form label { display: grid; font-weight: 550; gap: 3px; min-width: 0; }
+.customer-payment-form :is(input:not([type="hidden"]), textarea) {
+  background: #fff;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  box-sizing: border-box;
+  color: #182230;
+  font: inherit;
+  font-size: 16px;
+  min-height: 44px;
+  min-width: 0;
+  padding: 6px 8px;
+  width: 100%;
+}
+.customer-payment-form textarea { resize: vertical; }
+.customer-payment-form :is(.dropdown-select-trigger, .date-picker-control) { min-height: 44px; }
+.customer-payment-form details label + label { margin-top: 6px; }
+.workorder-invoice-payments summary { align-content: center; cursor: pointer; min-height: 44px; overflow-wrap: anywhere; }
+.workorder-invoice-payments :focus-visible { outline: 2px solid #1570ef; outline-offset: 2px; }
+.workorder-invoice-payments [role="alert"] { color: #b42318; }
+.customer-payment-history ul { list-style: none; margin: 0 0 6px; padding: 0; }
+.customer-payment-history li { border-top: 1px solid #eaecf0; min-width: 0; }
+.customer-payment-history li .customer-payment-actions { margin-block: 6px; }
+.customer-portal-page > .customer-payment-summary, .repair-document-workspace > .customer-payment-summary {
+  background: #fff;
+  border-bottom: 1px solid #eaecf0;
+  padding: 10px 12px;
+}
+@media (max-width: 700px) {
+  .customer-payment-form fieldset > label { flex-basis: 100%; }
+}

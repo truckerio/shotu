@@ -226,7 +226,23 @@ test("OpenAI learning context caps examples, corrections, and correction value s
   assert.doesNotMatch(prompt, /END_OF_UNBOUNDED_VALUE/);
 });
 
-test("extract derives tenant from authorized location and performs no inventory action", async () => {
+function configureFakeRemoteProvider(t) {
+  const values = {
+    INVOICE_EXTRACTION_REMOTE_ENABLED: "true",
+    INVOICE_EXTRACTION_OPENAI_API_KEY: "unit-test-provider-key",
+  };
+  const previous = Object.fromEntries(Object.keys(values).map(key => [key, process.env[key]]));
+  Object.assign(process.env, values);
+  t.after(() => {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+}
+
+test("extract derives tenant from authorized location and performs no inventory action", async (t) => {
+  configureFakeRemoteProvider(t);
   const calls = [];
   const result = await extractInvoice({
     locationId: LOCATION_ID,
@@ -247,6 +263,7 @@ test("extract derives tenant from authorized location and performs no inventory 
     loadTemplates: async () => [],
     encryptDocument: encryptedSource,
     createRun: async (input) => ({ ...input, id: RUN_ID, inserted: true, status: "processing", version: 1, created_at: "2026-08-24T00:00:00Z" }),
+    extractWithOcr: async () => null,
     extractWithProvider: async () => draft(),
     completeRun: async (input) => ({
       id: RUN_ID, location_id: LOCATION_ID, file_name: "invoice.png", mime_type: "image/png", byte_size: 9,
@@ -906,7 +923,8 @@ test("route success crosses request schema, tenant scope, provider, persistence,
   assert.equal(response.body.run.draft, null);
 });
 
-test("provider failure is recorded with a safe code and no document content", async () => {
+test("provider failure is recorded with a safe code and no document content", async (t) => {
+  configureFakeRemoteProvider(t);
   let failed;
   await assert.rejects(() => extractInvoice({
     locationId: LOCATION_ID,
@@ -920,6 +938,7 @@ test("provider failure is recorded with a safe code and no document content", as
     loadTemplates: async () => [],
     encryptDocument: encryptedSource,
     createRun: async (input) => ({ ...input, id: RUN_ID, inserted: true, status: "processing", version: 1 }),
+    extractWithOcr: async () => null,
     extractWithProvider: async () => { throw Object.assign(new Error("raw-provider-secret"), { responseBody: "raw-document-secret" }); },
     failRun: async (input) => { failed = input; return input; },
   }), (error) => error.code === "provider_error" && !error.message.includes("secret"));

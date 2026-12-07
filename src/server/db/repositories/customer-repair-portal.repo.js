@@ -198,7 +198,19 @@ async function lockRepair(client, rawToken, { requireTruckReport = false } = {})
 async function revisions(client, scope) {
   return (
     await client.query(
-      `select r.*,d.document_type,d.document_number from customer_documents d join customer_document_revisions r on r.company_id=d.company_id and r.document_id=d.id where d.company_id=$1 and d.location_id=$2 and d.workorder_id=$3 order by r.issued_at desc,r.revision_number desc,r.id desc`,
+      `select revision.*,document.document_type,document.document_number,
+              case when document.document_type='invoice' then coalesce(terminal.event_type,'issued') end as invoice_status
+         from customer_documents document
+         join customer_document_revisions revision
+           on revision.company_id=document.company_id and revision.document_id=document.id
+         left join lateral (
+           select event.event_type from customer_document_events event
+            where document.document_type='invoice' and event.company_id=document.company_id
+              and event.revision_id=revision.id and event.event_type in ('voided','superseded')
+            order by event.created_at desc,event.id desc limit 1
+         ) terminal on true
+        where document.company_id=$1 and document.location_id=$2 and document.workorder_id=$3
+        order by revision.issued_at desc,revision.revision_number desc,revision.id desc`,
       [scope.company_id, scope.location_id, scope.workorder_id],
     )
   ).rows;
@@ -250,6 +262,7 @@ export async function readRepairPortal(input, deps = {}) {
         {
           readGrant: (command) =>
             viewCustomerDocumentGrant(command, { client, parentRepairGrantId: grant.id }),
+          paymentQuery: client.query.bind(client),
         },
       );
       documents[revision.document_type] = {
@@ -279,6 +292,7 @@ export async function readRepairPortal(input, deps = {}) {
         revisionId: row.id,
         documentId: row.document_id,
         type: row.document_type,
+        ...(row.invoice_status ? { invoiceStatus: row.invoice_status } : {}),
         number: row.document_number,
         revision: row.revision_number,
         issuedAt: row.issued_at,

@@ -5,6 +5,10 @@ export function getVisibleWorkorderToolViews(views) {
   ));
 }
 
+export function primaryWorkorderToolViews(views, activeView) {
+  return views.filter(view => !view.secondary || view.id === activeView);
+}
+
 export function getNextWorkorderToolView(viewIds, currentId, key) {
   const currentIndex = viewIds.indexOf(currentId);
   if (!viewIds.length || currentIndex < 0) return null;

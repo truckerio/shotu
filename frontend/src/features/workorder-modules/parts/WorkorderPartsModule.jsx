@@ -85,7 +85,7 @@ export function WorkorderPartsModule({
           && ["closed", "odoo_entered"].includes(activeWorkorder.workorder.status) ? (
           <WorkorderFitmentReview key={activeWorkorder.workorder.id} workorderId={activeWorkorder.workorder.id} />
         ) : null}
-        {activeWorkorder.workorder.formData?.servicePresetApplication ? <details><summary>Planned service: {activeWorkorder.workorder.formData.servicePresetApplication.label}</summary><p>{activeWorkorder.workorder.formData.servicePresetApplication.instructions}</p></details> : null}
+        {activeWorkorder.workorder.formData?.servicePresetApplication ? <details><summary>Service preset used: {activeWorkorder.workorder.formData.servicePresetApplication.label}</summary><p>{activeWorkorder.workorder.formData.servicePresetApplication.instructions}</p></details> : null}
         {canScanSerializedParts ? (
           <SerializedPartsScanner
             key={`scanner:${activeWorkorder.workorder.id}`}

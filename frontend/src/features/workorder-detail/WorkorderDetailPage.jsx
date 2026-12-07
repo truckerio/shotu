@@ -1,4 +1,5 @@
 import { InspectionMaintenancePanel } from "../inspections/InspectionMaintenancePanel.jsx";
+import { VehicleServicePlans } from "../service-plans/VehicleServicePlans.jsx";
 import { cloneElement, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, CheckCircle, Save01, XClose } from "@untitledui/icons";
 import { OperationalCheckboxGroup } from "../../components/forms/OperationalCheckboxGroup.jsx";
@@ -278,7 +279,9 @@ export function WorkorderDetailPage({
       disabled={!documentController.canAdjustDiscount || Boolean(documentController.invoice) || documentController.busy} />,
     message: financialSourceDirty ? "Save changes to update totals."
       : documentController.financialError
-        || (documentController.financialBusy ? "Updating totals…" : ""),
+        || (documentController.financialBusy ? "Updating totals…"
+          : ["voided", "superseded"].includes(documentController.invoice?.response?.status) ? `Invoice ${documentController.invoice.response.status}`
+          : documentController.summary && ["closed", "odoo_entered"].includes(detailStatus) && !documentController.invoice ? "Invoice not issued" : ""),
   } : isOfficeDetail ? { hidden: true } : null;
   const visibleConversationMessages = useMemo(() => photosPolicy.canRead
     ? conversationMessages
@@ -343,9 +346,10 @@ export function WorkorderDetailPage({
     }));
   }
   useEffect(() => {
-    if (!visibleDetailSections.length || renderedDetailSection === detailSection) return;
+    if (!visibleDetailSections.length || renderedDetailSection === detailSection
+      || (onePageDetail && requestedWorkorderTool(detailSection))) return;
     selectDetailSection(renderedDetailSection);
-  }, [detailSection, renderedDetailSection, selectDetailSection, visibleDetailSections.length]);
+  }, [detailSection, renderedDetailSection, selectDetailSection, visibleDetailSections.length, onePageDetail]);
   const canReadInternalChat = chatPolicy.canRead || Boolean(isOfficeDetail && ((concernPolicy.canRead && form.officeNotes) || (diagnosisRepairPolicy.canRead && (form.diagnosis || form.workPerformed))));
   const effectiveChatAudience = canReadCustomerDocuments && (chatAudience === "customer" || !canReadInternalChat) ? "customer" : "internal";
   useChatReceipts({
@@ -497,16 +501,40 @@ export function WorkorderDetailPage({
         workorderStatus={detailStatus}
       />,
     }] : []),
+    ...(["admin", "office", "mechanic"].includes(actor.role) ? [{
+      id: "service",
+      label: "Service",
+      content: <>
+        <VehicleServicePlans
+          workorderId={activeWorkorder.workorder.id}
+          companyId={activeWorkorder.workorder.companyId}
+          assetId={activeWorkorder.workorder.assetId || activeWorkorder.workorder.asset?.id || ""}
+          customerId={activeWorkorder.workorder.formData?.customerAccountId || activeWorkorder.workorder.customerAccountId || ""}
+          unitName={activeWorkorder.workorder.formData?.unitNo || activeWorkorder.workorder.asset?.unitNo || "Vehicle"}
+          active={officeToolsOpen && officeToolView === "service"}
+        />
+        <InspectionMaintenancePanel
+          key={activeWorkorder.workorder.id}
+          recordKind="workorder"
+          recordId={activeWorkorder.workorder.id}
+          unitType={form.unitType}
+          refreshKey={detailStatus}
+          embedded
+          hideWhenEmpty
+        />
+      </>,
+    }] : []),
     ...(canPrint ? [{
       id: "archive",
       label: "Archived workorder",
+      secondary: true,
       content: <div className="workorder-tools-preview-actions">
         <Button variant="secondary" type="button" onClick={() => { setOfficeToolsOpen(false); printWorkorders(); }}>{primaryActionLabel}</Button>
       </div>,
     }] : []),
     ...["activity", "completion", "odoo"].flatMap((id) => {
       const section = visibleDetailSections.find((entry) => entry.id === id);
-      return section ? [{ id, label: isMechanicDetail ? section.label : id === "activity" ? "Activity" : id === "completion" ? "Review" : section.label, content: <>{id === "completion" && officeDetailState.error && officeDetailState.message ? <p role="alert">{officeDetailState.message}</p> : null}{cloneElement(detailModules, { detailSections: [section], detailSection: id, supportingOnly: true })}</> }] : [];
+      return section ? [{ id, secondary: id !== "completion" || detailStatus !== "mechanic_done", label: isMechanicDetail ? section.label : id === "activity" ? "Activity" : id === "completion" ? "Review" : section.label, content: <>{id === "completion" && officeDetailState.error && officeDetailState.message ? <p role="alert">{officeDetailState.message}</p> : null}{cloneElement(detailModules, { detailSections: [section], detailSection: id, supportingOnly: true })}</> }] : [];
     }),
   ];
 
@@ -609,7 +637,6 @@ export function WorkorderDetailPage({
             ) : null,
           children: (
             <>
-            {["admin", "office", "mechanic"].includes(actor.role) ? <InspectionMaintenancePanel key={activeWorkorder.id} recordKind="workorder" recordId={activeWorkorder.id} unitType={form.unitType} refreshKey={detailStatus} /> : null}
             <InspectionSourceReferences
               detailStatus={detailStatus}
               inspectionContext={activeWorkorder.inspectionContext}

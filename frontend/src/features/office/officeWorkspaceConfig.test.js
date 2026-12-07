@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   OFFICE_PRIMARY_TABS,
+  serviceArrivalCompanies,
   OFFICE_SECONDARY_TAB_KEYS,
   needsOfficeAction,
   officeHandoffSummary,
@@ -86,4 +87,13 @@ test("Unassigned queue cannot retain filters that exclude every unassigned row",
   assert.equal(officeQueueFilterState("closed", { lifecycleFilter: "mechanic_done" }).lifecycleFilter, "");
   assert.equal(officeTabForMechanicFilter("open", "Anmol"), "all");
   assert.equal(officeTabForMechanicFilter("open", ""), "open");
+});
+
+test("arrival notices request only scoped Office/Admin companies with Workorders access", () => {
+  const company = (companyId, role, mode) => ({companyId, role, locations:[{modules:{workorders:mode}}]});
+  assert.deepEqual(serviceArrivalCompanies({productModuleAccess:{companies:[
+    company("office", "office", "read"), company("admin", "admin", "full"),
+    company("mechanic", "mechanic", "full"), company("hidden", "office", "off"),
+  ]}}).map(item => item.companyId), ["office", "admin"]);
+  assert.deepEqual(serviceArrivalCompanies(null), []);
 });

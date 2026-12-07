@@ -21,6 +21,6 @@ export function workorderPricingFooterPresentation(pricing, projection = null, m
     total: currentProjection ? projectionMoney(currentProjection, "total") : PLACEHOLDER,
     hasProjection: Boolean(currentProjection),
     hasRawPartsLabor: Boolean(rawPartsLabor),
-    message: explicitMessage || (pricing?.basis === "estimated" ? "Estimated parts & labor" : ""),
+    message: explicitMessage || (currentProjection?.type === "invoice" ? "Invoice total" : pricing?.basis === "estimated" ? "Estimated parts & labor" : ""),
   };
 }

@@ -1,4 +1,4 @@
-import { Children, isValidElement } from "react";
+import { Children, isValidElement, useCallback, useState } from "react";
 import {
   Button,
   ListBox,
@@ -81,6 +81,10 @@ export function Dropdown({
 }) {
   const options = collectOptions(children);
   const selectedKey = optionKey(value);
+  const [popoverContainer, setPopoverContainer] = useState(null);
+  const attachTrigger = useCallback((trigger) => {
+    if (trigger) setPopoverContainer(trigger.closest("dialog"));
+  }, []);
 
   function changeSelection(key) {
     const option = options.find((entry) => entry.key === key);
@@ -107,6 +111,7 @@ export function Dropdown({
     >
       <DropdownTrigger
         component={Button}
+        ref={attachTrigger}
         icon={TriggerIcon}
         title={title}
         aria-describedby={ariaDescribedBy}
@@ -122,7 +127,7 @@ export function Dropdown({
           {({ selectedText }) => selectedText}
         </SelectValue>
       </DropdownTrigger>
-      <Popover className={joinClassNames("dropdown-select-popover", !showSelectionIndicator && "is-priced", popoverClassName)} placement={placement}>
+      <Popover UNSTABLE_portalContainer={popoverContainer || undefined} className={joinClassNames("dropdown-select-popover", !showSelectionIndicator && "is-priced", popoverClassName)} placement={placement}>
         <ListBox className="dropdown-select-listbox" items={options}>
           {(option) => (
             <ListBoxItem

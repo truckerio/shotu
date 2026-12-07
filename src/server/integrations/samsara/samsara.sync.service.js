@@ -1,3 +1,4 @@
+import { processSamsaraArrivalObservations, gpsObservationFromStat } from "../../modules/service-arrivals/service-arrivals.service.js";
 import { migrate } from "../../db/migrate.js";
 import { upsertVehicles } from "../../db/repositories/assets.repo.js";
 import {
@@ -208,6 +209,18 @@ async function runSamsaraSync({
     const decodedByVin = await decodeVinValuesBatch(mappedAssets.map((asset) => asset.vin));
     const mapped = applyVinDecodes(mappedAssets, decodedByVin);
     const changedCount = await upsertVehicles(mapped, companyId);
+    // Arrival processing is best effort and cannot turn a successful fleet sync into a failure.
+    try {
+      const arrivalAssets = mapped.map(asset => {
+        const trailer = asset.providerVehicleId.startsWith("trailer:");
+        const key = trailer ? asset.providerVehicleId.slice(8) : asset.providerVehicleId;
+        const stats = trailer ? statsByTrailerId : statsByVehicleId;
+        return { providerVehicleId:asset.providerVehicleId, lastLocation:gpsObservationFromStat(stats.get(key)?.gps) };
+      });
+      await processSamsaraArrivalObservations({companyId, assets:arrivalAssets});
+    } catch (error) {
+      console.error("Service arrival processing failed after Samsara sync:", error.message);
+    }
     await upsertIntegrationStatus("samsara", {
       status: "connected",
       tokenEnvKey: auth.source === "oauth" ? "SAMSARA_OAUTH" : "SAMSARA_API_TOKEN",

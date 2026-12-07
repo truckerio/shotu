@@ -1,3 +1,4 @@
+import { ServiceArrivalSettings } from "../../service-arrivals/ServiceArrivalSettings.jsx";
 import {
   ArrowLeft,
   File02,
@@ -104,7 +105,7 @@ export function LocationDetailPage({
       {tab === "work" ? <div className="operational-collection-surface admin-location-work"><OperationsWorkspace actor={actor} locations={[detail.location]} fixedLocationId={detail.location.id} {...draftQueue} onOpenWorkorder={onOpenWorkorder} /></div> : null}
       {tab === "users" ? <UsersPage actor={actor} detail={detail} onInvite={onInvite} onManage={onManageUser} onResend={onResendInvite} resendingId={resendingInviteId} /> : null}
       {tab === "template" ? <TemplatePage detail={detail} value={template} onChange={(key, value) => setTemplate((current) => ({ ...current, [key]: value }))} onSave={onSaveTemplate} saving={saving} /> : null}
-      {tab === "rules" ? <WorkorderRulesPage detail={detail} policy={policy} onChange={setPolicy} onOpenModules={onOpenModules} onSave={onSavePolicy} saving={saving} /> : null}
+      {tab === "rules" ? <><WorkorderRulesPage detail={detail} policy={policy} onChange={setPolicy} onOpenModules={onOpenModules} onSave={onSavePolicy} saving={saving} />{actor?.role === "admin" ? <div className="admin-panel admin-arrival-settings"><ServiceArrivalSettings key={detail.location.id} companyId={detail.location.company_id || detail.location.companyId} locations={[detail.location]} /></div> : null}</> : null}
       {tab === "kiosk" ? <KioskSettingsPanel locationId={detail.location.id} /> : null}
     </section>
   );

@@ -1,4 +1,4 @@
-const SUPPORTING_MODULES = new Set(["chat", "photos", "activity", "completion", "odoo", "preview"]);
+const SUPPORTING_MODULES = new Set(["chat", "photos", "activity", "completion", "odoo", "preview", "service"]);
 
 // Layout only: callers supply policy-filtered sections. Never grant module access here.
 export function mainWorkorderSections(sections = []) {

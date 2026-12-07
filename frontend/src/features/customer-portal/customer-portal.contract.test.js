@@ -69,8 +69,9 @@ test("informational estimates explicitly say that no approval is needed while re
   assert.match(page, /no approval is required/);
 });
 
-test("portal polls only while respondable and revalidates immediately before confirmation", () => {
-  assert.match(page, /setInterval\(refresh, 3000\)/);
+test("portal gates live refresh and revalidates immediately before estimate confirmation", () => {
+  assert.match(page, /if \(!respondable && !refreshInvoice\) return undefined/);
+  assert.match(page, /setInterval\(refresh, refreshInvoice \? 8000 : 3000\)/);
   assert.match(page, /visibilitychange/);
   assert.match(page, /if \(!portalRespondable\(fresh, fresh\.document\)\)/);
   assert.match(page, /responseEligible: false/);

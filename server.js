@@ -62,6 +62,9 @@ import { handleCustomerDocumentExportApi } from "./src/server/routes/customer-do
 import { handleCustomerRepairPortalApi } from "./src/server/routes/customer-repair-portal.routes.js";
 import { readCustomerRepairPortal } from "./src/server/modules/customer-repair-portal/customer-repair-portal.service.js";
 import { handleCustomerDocumentsApi } from "./src/server/routes/customer-documents.routes.js";
+import { handleCustomerPaymentsApi } from "./src/server/routes/customer-payments.routes.js";
+import { handleServiceArrivalsApi } from "./src/server/routes/service-arrivals.routes.js";
+import { handleServicePlansApi } from "./src/server/routes/service-plans.routes.js";
 import { handleCustomerDirectoryApi } from "./src/server/routes/customer-directory.routes.js";
 import { catalogUomConflictError } from "./src/server/modules/inventory/inventory.errors.js";
 import { startInvoiceRetention, stopInvoiceRetention } from "./src/server/modules/invoice-extraction/invoice-retention.worker.js";
@@ -779,6 +782,9 @@ async function handleApi(req, res) {
   if (await handleCustomerDocumentExportApi(req, res, url, helpers, { renderHtmlToPdf, tempDir, readRepairPortal: readCustomerRepairPortal })) return;
   if (await handleCustomerRepairPortalApi(req, res, url, helpers)) return;
   if (await handleCustomerDocumentsApi(req, res, url, helpers)) return;
+  if (await handleCustomerPaymentsApi(req, res, url, helpers, { renderHtmlToPdf, tempDir })) return;
+  if (await handleServicePlansApi(req, res, url, helpers)) return;
+    if (await handleServiceArrivalsApi(req, res, url, helpers)) return;
   if (await handleCustomerDirectoryApi(req, res, url, helpers)) return;
   if (await handleVehiclesApi(req, res, url, helpers)) return;
   if (await handleIntegrationsApi(req, res, url, helpers)) return;

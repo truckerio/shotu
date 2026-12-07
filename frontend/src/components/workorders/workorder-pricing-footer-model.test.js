@@ -63,3 +63,11 @@ test("a stored quotation summary labels its amounts as estimated",()=>{
   const view=workorderPricingFooterPresentation({status:"complete",basis:"estimated",currency:"USD",partsTotal:"80",laborTotal:"100",grandTotal:"180"});
   assert.equal(view.message,"Estimated parts & labor");
 });
+
+test("issued invoice projection takes precedence over estimated source wording", () => {
+  const view = workorderPricingFooterPresentation({ ...pricing, basis: "estimated" }, {
+    type: "invoice", financialFingerprint: "issued", currency: "USD", subtotal: "100", discount: "0", tax: "7", total: "107",
+  });
+  assert.equal(view.total, "$107.00");
+  assert.equal(view.message, "Invoice total");
+});

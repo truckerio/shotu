@@ -693,3 +693,113 @@ valid. No staged deployment or live result inferred from these local checks.
   checked;381fresh-QA additions exclusively owned. Private backup/evidence/auth
   remain outside Git; generated/private baseline files preserved locally.
   No production inventory/source import, forced history rewrite or provider send.
+
+
+### 2026-12-06 — Completed workorders, payments and planned-service audit (PLAN ONLY)
+
+- User supplied screenshots and requested live tests before a full minimal plan,
+  including whether to proceed, completed wording/static rows, invoice payment
+  history, future services on next workorder and geofenced arrival. No product
+  implementation, stock/payment write, commit/push/deploy authorized this turn.
+- Signed-in staging8d83be2, freshQAOffice, closedWO-000001/WO-000002: reproduced
+  estimate footer/row wording, disabled form-like labor/tire cells; correct invoice
+  available but Documents defaults Estimate. Actual labor input disabled and
+  closed API allowedActions allfalse, so no false claim of editable closed jobs.
+  Recipe expander is current applied service preset, not a future reminder.
+- Found maintenance panel's undefinedtop-levelID; hosted detail nestedworkorderid
+  confirmed, correctly addressed maintenanceAPI200/items0 for this QA truck.
+  Existing dated/mileage/nextvisit engine was freshly rehearsed in an isolated
+  local DB:13checks + full mechanic/Office browser PASS1440/768/390, persistence,
+  defer, nextvisit, provider-mileage conflict, repair planning and auth negatives.
+  Command DATABASE_URL=postgresql://karanpreetsingh@127.0.0.1:5433/postgres node
+  scripts/qa/run-inspection-maintenance-integration.js --browser-script
+  scripts/qa/inspection-maintenance.browser.js; /tmp/workorder-maintenance-plan-audit.log;
+  artifacts inspection-maintenance-browser-b36EnG. Local app4199, not user4173.
+- Invoice payment ledger absent; supplier payment evidence is a different owner.
+  GPS/odometer cache and shopcoords exist, arrival alert pipeline not established;
+  manual QA vehicles cannot prove live geofencing. No guessed paid status or live
+  geofence success. RecordedF020–F025 with reason/evidence; full plan saved in
+  docs/specs/COMPLETED_WORKORDERS_PAYMENTS_PLANNED_SERVICE_PLAN.md.
+- Desktop/tablet768/phone389CSS checks and screenshots captured. Empty disabled
+  fields remain visually present; document pane fits. No business/inventory or
+  financial records edited, only normal QA open/view/auth audit metadata and
+  disposable local test fixtures. Temporary audit tabs closed, viewport reset,
+  original in-app DEMOOffice session restored; regular Chrome untouched.
+
+- End-of-audit Git check detected concurrent workspace-consistency.css and new
+  inventory-viewport.browser.test.js changes from other work. Preserved without
+  editing, staging or judging them; this planning task changes only findings,
+  journal and its new plan document. Live evidence stays tied to8d83be2 rather
+  than claiming all concurrent local changes were verified.
+
+
+## December6,2026 — Side-chat Inventory viewport layout fix (local only)
+- Finding F-20261206-LAYOUT01: original-CSS behavioral baseline26tests/17fail,
+  fixed26/26. Reports desktop frame now fits the viewport with stationary
+  controls and one content scroller; Stock/Purchasing short collections fill
+  their cards and long lists scroll above bottom footers. Phone window scrolling
+  retained. Office/Admin,720x450zoom-equivalent filters, loading/error/empty,
+  keyboard last-row access and long receipt-review scrolling covered.
+- Production fix confined to frontend/src/styles/workspace-consistency.css;
+  regression inventory-viewport.browser.test.js runs in normal test:unit.
+- npm run verify PASS:4149unit pass/0fail/177guardedDBskips,59units,5backup,
+  13performance,structure/syntax/build. Separate actual local Reports API/browser
+  and Stock UI browser suites PASS; desktop and mobile renderings inspected.
+  Logs /tmp/viewport-full-verify.log,/tmp/viewport-real-reports.log,
+  /tmp/viewport-stock-ui.log,/tmp/inventory-viewport-final-{red,green3}.log.
+- Reports used a disposable local DB; UI fixtures mutated no business inventory.
+  All196pre-existing untracked files unchanged. Main-chat findings/journal/plan
+  changes preserved. No commit/push/deploy. Staging browser is unavailable in
+  this side conversation, so hosted verification remains pending, not passed.
+
+## December 6, 2026 — approved local Service and billing implementation
+
+User clarified “Plan, then implement locally.” The companion UI contract was
+written before the build. Changes were isolated from concurrent Inventory layout
+work, then reviewed for exact-path integration. No commit/push/deploy authorized.
+
+Observed in a newly created loopback QA database on localhost4173: completed
+parts/labor are static text, footer says Invoice total, Documents selects Invoice.
+Service opens beside the job; a next-visit plan saves and reloads without changing
+finished rows or stock. Existing inspection maintenance now uses workorder.id.
+Actual desktop and389CSSpx screenshots show the compact pane, with no overflow.
+Admin→Locations→shop→Rules exposes opt-in arrival configuration in existing settings.
+
+F020–F024 local fixes and F025 remaining real-provider evidence are recorded in
+FINDINGS.txt. Normal automated browser runs cover both canonical approval flows,
+saved tax/presets, original invoice and receipt PDF downloads, exact partial
+balances, draft/error/retry and terminal invoices in standalone/repair portals.
+Five QA stock-table hashes and completed workorder/invoice snapshots stay intact.
+Manual receipt history is separate from card charging; older invoices retain
+unconfirmed opening history. No real customer messages or money were sent.
+
+The final source review caught and corrected mobile supporting-route coercion,
+portal/staff terminal presentation, financial stale reads, cross-shop plan writes,
+GPS dwell/config/dedup and alert pagination issues. All behavioral corrections
+have RED/GREEN evidence; normal commands/CI include the new regressions.
+Guarded isolated npmverify:4166pass/0fail/184DBskips; explicit new DB/browser suites
+pass separately. See /tmp/workorder-service-final-verify3.log and browser2.log.
+A later scoped settings polish passes390/1280 interactions; final shared-workspace
+verification is recorded separately after integration.
+
+Not established: hosted deployment, real mapped Samsara arrival delivery/cadence,
+or physical-device behavior. Manual/unmapped units receive normal selection
+reminders; ownership/GPS mappings are never guessed.
+
+Final shared-checkout verification:4192unitpass/0fail/184guardedskips;59units,
+backup/performance/structure/syntax pass. Explicit production rebuild and full
+normal workorder Service browser command pass from original workspace, including
+its preserved Inventory changes. Localhost4173 serves this shared source with
+QA-only DB and .env disabled. Admin arrival save→reload→opt-out verified live;
+final desktop1422 and mobile389px Service screenshots have no overflow. F023 also
+has exact archived full-page RED against8d83, using the same current assertion.
+See final FINDINGS delivery entry for logs and boundaries. No Git delivery.
+
+Final normal-selection check: a vehicle with an unmapped customer does not
+disclose customer-specific plans while the customer is blank/partial. Selecting
+the saved customer (or its exact unique name) shows Upcoming work. Changing to
+a different customer hides that reminder, and selecting the original customer
+plus reload restores it. This is the intended matching boundary, not missing
+plan data. The actual localhost flow and normal disposable browser command now
+cover it: /tmp/workorder-service-final-selection-browser.log PASS. No product
+code change was needed; regression coverage extended without weakening scope.

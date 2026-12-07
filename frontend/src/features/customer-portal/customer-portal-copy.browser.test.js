@@ -21,13 +21,17 @@ before(async () => {
   browser = await chromium.launch();
 });
 after(async () => { await browser?.close(); await new Promise(resolve => server.close(resolve)); });
-async function portal({ type = "estimate", approvalRequired = false, status = "issued", response = "pending" } = {}) {
+async function portal({ type = "estimate", approvalRequired = false, status = "issued", response = "pending", clock = false, onRead } = {}) {
   const page = await browser.newPage();
-  await page.route("**/api/customer-portal/document", route => route.fulfill({ json: {
-    approvalRequired, canRespond: true, currentResponse: { status: response },
-    grant: { allowedActions: ["customer_chat"] },
-    document: { type, status, number: "QA-001", shop: { name: "QA Shop" }, total: "100", lines: [] },
-  } }));
+  if (clock) await page.clock.install();
+  await page.route("**/api/customer-portal/document", route => {
+    const current = onRead?.() || response;
+    return route.fulfill({ json: {
+      approvalRequired, canRespond: true, currentResponse: { status: current },
+      grant: { allowedActions: ["customer_chat"] },
+      document: { type, status, number: "QA-001", shop: { name: "QA Shop" }, total: "100", lines: [] },
+    } });
+  });
   await page.route("**/api/customer-portal/chat", async route => {
     if (route.request().method() === "POST") {
       const data = route.request().postDataJSON();
@@ -69,5 +73,39 @@ test("estimate approval states and discussion remain intact", async () => {
         assert.equal(await page.getByRole("button", { name: "Confirm response" }).isVisible(), true);
       }
     } finally { await page.close(); }
+  }
+});
+
+
+test("only an actionable estimate polls and confirmation fetches fresh eligibility", async () => {
+  let informationalReads = 0;
+  const informational = await portal({ clock: true, onRead: () => { informationalReads++; } });
+  try {
+    await informational.clock.runFor(3500);
+    assert.equal(informationalReads, 1);
+  } finally {
+    await informational.close();
+  }
+
+  let reads = 0;
+  let latest = "pending";
+  let submissions = 0;
+  const page = await portal({ approvalRequired: true, clock: true, onRead: () => { reads++; return latest; } });
+  try {
+    const request = page.waitForResponse((response) => response.url().endsWith("/api/customer-portal/document"));
+    await page.clock.runFor(3100);
+    await request;
+    assert.equal(reads, 2, "The actionable estimate refreshes on its scheduled poll");
+    const approval = page.locator(".customer-portal-response");
+    await approval.getByRole("button", { name: "Approve estimate", exact: true }).click();
+    await approval.getByLabel("Your name", { exact: true }).fill("QA Customer");
+    await page.route("**/api/customer-portal/responses", (route) => { submissions++; return route.fulfill({ json: {} }); });
+    latest = "accepted";
+    await approval.getByRole("button", { name: "Confirm response", exact: true }).click();
+    await page.getByRole("alert").filter({ hasText: "This Estimate is no longer available for a response." }).waitFor();
+    assert.equal(reads, 3);
+    assert.equal(submissions, 0);
+  } finally {
+    await page.close();
   }
 });

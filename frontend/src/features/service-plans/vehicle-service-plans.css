@@ -1,0 +1,89 @@
+.vehicle-service-plans {
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  scroll-margin-block-end: 1rem;
+}
+
+.vehicle-service-plans :is(h3, h4, p) {
+  margin: 0;
+}
+
+.vehicle-service-heading,
+.vehicle-service-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.vehicle-service-heading {
+  justify-content: space-between;
+}
+
+.vehicle-service-form,
+.vehicle-service-form fieldset,
+.vehicle-service-feedback,
+.vehicle-service-list,
+.vehicle-service-plan {
+  display: grid;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.vehicle-service-form fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+
+.vehicle-service-form label {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.vehicle-service-plans :is(button, select, input, summary) {
+  min-height: 44px;
+}
+
+.vehicle-service-plans summary {
+  display: flex;
+  align-items: center;
+  width: fit-content;
+  cursor: pointer;
+}
+
+.vehicle-service-plans summary::before {
+  content: "▸";
+  margin-inline-end: 0.35em;
+}
+
+.vehicle-service-plans details[open] > summary::before {
+  content: "▾";
+}
+
+.vehicle-service-form :is(textarea, input, select) {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+}
+
+.vehicle-service-form textarea {
+  resize: vertical;
+}
+
+.vehicle-service-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.vehicle-service-plan {
+  border-top: 1px solid var(--border-color, #e4e7ec);
+  padding-block: 0.5rem;
+}
+
+.vehicle-service-plan p {
+  font-size: 0.875rem;
+}

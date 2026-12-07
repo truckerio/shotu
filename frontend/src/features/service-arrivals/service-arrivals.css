@@ -1,0 +1,15 @@
+.service-arrival-settings,.service-arrival-form,.service-arrival-field,.service-arrival-coordinates label { display:grid; gap:8px; }
+.service-arrival-settings p,.service-arrival-settings h3 { margin:0; }
+.service-arrival-settings,.service-arrival-form { gap:14px; }
+.service-arrival-settings input:not([type=checkbox]),.service-arrival-settings select { width:100%; min-width:0; min-height:44px; box-sizing:border-box; padding:8px 10px; border:1px solid var(--border-primary, #cbd5e1); border-radius:6px; background:var(--bg-primary, white); color:inherit; }
+.service-arrival-coordinates { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr)); gap:12px; }
+.service-arrival-check { display:flex; align-items:center; gap:8px; min-height:44px; }
+.service-arrival-settings summary { cursor:pointer; min-height:44px; display:flex; align-items:center; }
+.service-arrival-form > button { justify-self:start; }
+.service-arrival-alert { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; padding:10px 0; border-bottom:1px solid var(--border-secondary,#e5e7eb); }
+.service-arrival-alert p { flex:1 1 220px; margin:0; }
+
+.admin-arrival-settings { padding:20px; }
+.service-arrival-form { max-width:680px; }
+.service-arrival-boundary { border:0; display:grid; gap:14px; margin:0; min-width:0; padding:0; }
+.service-arrival-boundary[hidden] { display:none; }

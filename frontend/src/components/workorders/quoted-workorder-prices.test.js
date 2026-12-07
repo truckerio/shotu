@@ -203,3 +203,27 @@ test("a quoted Workorder with missing rate evidence has no editable price on its
     await page.close();
   }
 });
+
+for (const width of [390, 1280]) {
+  test(`completed unified rows display saved values without entry controls at ${width}px`, async () => {
+    const page = await browser.newPage({ viewport: { width, height: 900 } });
+    try {
+      await page.goto(baseUrl);
+      const labor = page.locator('.used-part-labor-row');
+      const serial = page.locator('.used-part-serialized-row').first();
+      await serial.waitFor();
+      assert.equal(await labor.locator('input, textarea, select, button').count(), 0);
+      assert.equal(await serial.locator('input, textarea, select').count(), 0);
+      assert.equal(await page.getByRole('button', { name: 'Remove labor selection' }).count(), 0);
+      assert.equal(await page.getByRole('button', { name: 'Add part', exact: true }).count(), 0);
+      assert.match(await labor.innerText(), /Shop labor/);
+      assert.match(await labor.innerText(), /2 hr/);
+      await labor.getByText('Unit price', { exact: true }).waitFor({timeout: 1000});
+      await labor.getByText('Original quoted rate', { exact: true }).waitFor();
+      await page.locator('.used-part-aggregate-row').getByText('Unit price', {exact:true}).waitFor();
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      await page.reload();
+      assert.equal(await page.locator('.used-part-labor-row input, .used-part-labor-row textarea').count(), 0);
+    } finally { await page.close(); }
+  });
+}

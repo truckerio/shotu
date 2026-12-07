@@ -89,7 +89,8 @@ function revisionRow(row) {
   };
   if (Object.hasOwn(row, "response_event_type")) {
     const current = row.is_latest === true;
-    const status = row.document_type === "invoice" ? "not_applicable" : row.response_event_type || "pending";
+    const terminalInvoice = row.document_type === "invoice" && ["voided", "superseded"].includes(row.response_event_type);
+    const status = terminalInvoice ? row.response_event_type : row.document_type === "invoice" ? "not_applicable" : row.response_event_type || "pending";
     result.response = {
       status,
       respondedAt: row.response_created_at || null,
@@ -1215,8 +1216,11 @@ export async function viewCustomerDocumentGrant(input, dependencies = {}) {
       "update customer_document_access_grants set last_used_at=now() where company_id=$1 and id=$2",
       [grant.company_id, grant.id],
     );
+    const invoiceStatus = revision.document_type === "invoice"
+      ? (["voided", "superseded"].includes(response?.event_type) ? response.event_type : "issued")
+      : null;
     return {
-      grant: grantRow(revision), revision: revisionRow(revision), replayed: Boolean(replay.rows[0]),
+      grant: grantRow(revision), revision: revisionRow(revision), replayed: Boolean(replay.rows[0]), invoiceStatus,
       response: revision.document_type === "invoice"
         || revision.authorization_classification === "approval_not_required" ? {
         status: "not_applicable", respondedAt: null, customerName: null,

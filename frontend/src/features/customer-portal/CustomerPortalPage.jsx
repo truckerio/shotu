@@ -1,5 +1,6 @@
+import { CustomerPaymentSummary } from "../customer-payments/CustomerPaymentSummary.jsx";
 import { useEffect, useRef, useState } from "react";
-import { CustomerDocumentRenderer } from "../customer-documents/CustomerDocumentRenderer.jsx";
+import { CustomerDocumentRenderer, terminalInvoiceLabel } from "../customer-documents/CustomerDocumentRenderer.jsx";
 import { loadCustomerDocumentChat, loadCustomerPortal, respondToCustomerDocument, sendCustomerDocumentChat } from "./customer-portal-api.js";
 import "./customer-portal.css";
 
@@ -67,22 +68,28 @@ export function CustomerPortalPage({ grant }) {
   const portalDocument = state.data?.document;
   const respondable = portalRespondable(state.data, portalDocument);
   const approvalRequired = portalApprovalRequired(state.data, portalDocument);
+  const invoiceStatus = state.data?.invoiceStatus;
+  const refreshInvoice = portalDocument?.type === "invoice" && invoiceStatus === "issued";
   useEffect(() => {
-    if (!respondable) return undefined;
+    if (!respondable && !refreshInvoice) return undefined;
     let active = true;
+    let pending = false;
     const refresh = async () => {
-      if (globalThis.document?.hidden) return;
+      if (globalThis.document?.hidden || pending) return;
+      pending = true;
       try {
         const data = await loadCustomerPortal(grant);
         if (active) setState((current) => ({ ...current, data, error: "", confirmation: portalRespondable(data, data.document) ? current.confirmation : false }));
       } catch (error) {
-        if (active) setState((current) => ({ ...current, data: current.data ? { ...current.data, grant: { ...(current.data.grant || {}), responseEligible: false } } : null, confirmation: false, error: error.message || "The document status could not be verified." }));
+        if (active) setState((current) => ({ ...current, data: current.data ? { ...current.data, paymentSummary: null, grant: { ...(current.data.grant || {}), responseEligible: false } } : null, confirmation: false, error: error.message || "The document status could not be verified." }));
+      } finally {
+        pending = false;
       }
     };
-    const interval = setInterval(refresh, 3000);
+    const interval = setInterval(refresh, refreshInvoice ? 8000 : 3000);
     globalThis.document?.addEventListener?.("visibilitychange", refresh);
     return () => { active = false; clearInterval(interval); globalThis.document?.removeEventListener?.("visibilitychange", refresh); };
-  }, [grant, respondable]);
+  }, [grant, respondable, refreshInvoice]);
   const submit = async () => {
     if (!state.response || !name.trim()) return;
     setState((current) => ({ ...current, submitting: true, error: "" }));
@@ -106,5 +113,5 @@ export function CustomerPortalPage({ grant }) {
   if (state.loading) return <main className="customer-portal-page"><p role="status">Loading your document…</p></main>;
   if (state.error && !portalDocument) return <main className="customer-portal-page"><section className="customer-portal-state" role="alert"><h1>Document unavailable</h1><p>{state.error}</p><p>Check the link or contact the shop for a new secure link.</p></section></main>;
   const response = currentResponse(state.data, portalDocument);
-  return <main className="customer-portal-page"><header className="customer-portal-header"><p>Customer repair portal</p><h1>{portalDocument.shop.name || `Repair ${portalDocument.type}`}</h1></header><CustomerDocumentRenderer projection={portalDocument}/>{state.error ? <p role="alert">{state.error}</p> : null}{respondable ? <section className="customer-portal-response" aria-labelledby="customer-response-title"><h2 id="customer-response-title">Respond to this estimate</h2><p>Your response applies only to {portalDocument.number}{portalDocument.revision ? ` ${portalDocument.revision}` : ""}.</p>{!state.confirmation ? <div className="customer-portal-response-actions"><button type="button" onClick={() => setState((current) => ({ ...current, response: "changes_requested", confirmation: true }))}>Request changes</button><button type="button" onClick={() => setState((current) => ({ ...current, response: "declined", confirmation: true }))}>Decline</button><button type="button" className="primary" onClick={() => setState((current) => ({ ...current, response: "accepted", confirmation: true }))}>Approve estimate</button></div> : <form onSubmit={(event) => { event.preventDefault(); submit(); }}><h3>{state.response === "accepted" ? "Approve estimate" : state.response === "declined" ? "Decline estimate" : "Request changes"}</h3><p><strong>{portalDocument.number}{portalDocument.revision ? ` · ${portalDocument.revision}` : ""}</strong></p><label>Your name<input required value={name} onChange={(event) => setName(event.target.value)} autoComplete="name" /></label><label>Note {state.response === "changes_requested" ? "(recommended)" : "(optional)"}<textarea value={note} onChange={(event) => setNote(event.target.value)} rows="3" /></label><div className="customer-portal-response-actions"><button type="button" onClick={() => setState((current) => ({ ...current, confirmation: false }))} disabled={state.submitting}>Back</button><button className="primary" type="submit" disabled={state.submitting}>{state.submitting ? "Saving response…" : "Confirm response"}</button></div></form>}</section> : <section className="customer-portal-state" role="status"><h2>{portalDocument.type === "invoice" ? "Invoice" : !approvalRequired ? "No approval needed" : terminalResponses.has(response.status) ? "Response recorded" : "Response unavailable"}</h2><p>{portalDocument.type === "invoice" ? "This invoice is for your records. You can message the shop with questions." : !approvalRequired ? `This ${portalDocument.type} is for your review. You can message the shop with questions, but no approval is required.` : terminalResponses.has(response.status) ? `Your response is ${response.status.replaceAll("_", " ")}.` : `This ${portalDocument.type} is ${portalDocument.status.replaceAll("_", " ")}.`}</p></section>}<CustomerDiscussion grant={grant} enabled={chatEnabled(state.data)} documentType={portalDocument.type} /></main>;
+  return <main className="customer-portal-page"><header className="customer-portal-header"><p>Customer repair portal</p><h1>{portalDocument.shop.name || `Repair ${portalDocument.type}`}</h1></header><CustomerPaymentSummary summary={state.data?.paymentSummary} /><CustomerDocumentRenderer projection={portalDocument} invoiceStatus={invoiceStatus} />{state.error ? <p role="alert">{state.error}</p> : null}{respondable ? <section className="customer-portal-response" aria-labelledby="customer-response-title"><h2 id="customer-response-title">Respond to this estimate</h2><p>Your response applies only to {portalDocument.number}{portalDocument.revision ? ` ${portalDocument.revision}` : ""}.</p>{!state.confirmation ? <div className="customer-portal-response-actions"><button type="button" onClick={() => setState((current) => ({ ...current, response: "changes_requested", confirmation: true }))}>Request changes</button><button type="button" onClick={() => setState((current) => ({ ...current, response: "declined", confirmation: true }))}>Decline</button><button type="button" className="primary" onClick={() => setState((current) => ({ ...current, response: "accepted", confirmation: true }))}>Approve estimate</button></div> : <form onSubmit={(event) => { event.preventDefault(); submit(); }}><h3>{state.response === "accepted" ? "Approve estimate" : state.response === "declined" ? "Decline estimate" : "Request changes"}</h3><p><strong>{portalDocument.number}{portalDocument.revision ? ` · ${portalDocument.revision}` : ""}</strong></p><label>Your name<input required value={name} onChange={(event) => setName(event.target.value)} autoComplete="name" /></label><label>Note {state.response === "changes_requested" ? "(recommended)" : "(optional)"}<textarea value={note} onChange={(event) => setNote(event.target.value)} rows="3" /></label><div className="customer-portal-response-actions"><button type="button" onClick={() => setState((current) => ({ ...current, confirmation: false }))} disabled={state.submitting}>Back</button><button className="primary" type="submit" disabled={state.submitting}>{state.submitting ? "Saving response…" : "Confirm response"}</button></div></form>}</section> : terminalInvoiceLabel(invoiceStatus) ? null : <section className="customer-portal-state" role="status"><h2>{portalDocument.type === "invoice" ? "Invoice" : !approvalRequired ? "No approval needed" : terminalResponses.has(response.status) ? "Response recorded" : "Response unavailable"}</h2><p>{portalDocument.type === "invoice" ? "This invoice is for your records. You can message the shop with questions." : !approvalRequired ? `This ${portalDocument.type} is for your review. You can message the shop with questions, but no approval is required.` : terminalResponses.has(response.status) ? `Your response is ${response.status.replaceAll("_", " ")}.` : `This ${portalDocument.type} is ${portalDocument.status.replaceAll("_", " ")}.`}</p></section>}<CustomerDiscussion grant={grant} enabled={chatEnabled(state.data)} documentType={portalDocument.type} /></main>;
 }

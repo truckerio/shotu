@@ -121,8 +121,81 @@ User requested December1: retain this and F005 as issues; remind tomorrow.
 One-time reminder scheduled for December2,2026 at09:00 America/Los_Angeles
 in this chat (automation review-openai-and-odoo-access). No secrets in chat.
 
+F-20261206-025 — No vehicle-arrival reminder pipeline is established
+Status: Awaiting real-provider verification — local opt-in processor/settings verified
+Source: existing Samsara mapper stores GPS/odometer and locations have lat/lng;
+periodic sync defaults30minutes, not a proven real-time arrival channel. No current
+geofence/visit/maintenance alert processor found. QA vehicles are manual/no GPS.
+Existing nextVisit becomes due from a later inspection/workorder started_at,
+not from crossing shop coordinates. Do not treat assigned location as arrival.
+Next: after ordinary unit/workorder reminders work, add opt-in confirmed shop
+boundary + fresh-event/dwell/dedup/tenant checks, prove observed cadence with a
+real authorized tracked unit; manual vehicles continue unit-selection reminders.
+No claim of live geofence delivery and no provider settings changed in this plan.
+
 FIXED HISTORY
 =============
+
+December6 local workorder foundation and Service implementation
+-------------------------------------------------------------
+F-20261206-020 — Completed workorders still use estimate wording and default preview
+Status: Fixed locally — December6 QA; not deployed to staging
+Evidence: QA closedWO6e426ecd and2906991c show Estimated parts & labor and
+Estimate price beside consumed/installed items. Documents initially selects the
+accepted estimate despite an issued invoice being available; invoice731.13 exists.
+Footer's amount already uses invoice projection when present; its message still
+uses pricing.basis=estimated. Rate cell and document default have separate owners.
+Reason: makes completed/billed work look provisional; cannot infer payment state.
+Expected: invoice-backed label/issued invoice default when available; completed
+without invoice explicitly says Invoice not issued. Preserve original quotes.
+Owners: workorder-pricing-footer-model.js, WorkorderEstimatePriceCell.jsx,
+useWorkorderCustomerDocuments.js. Original next action (completed locally): approved state-aware display fix + tests.
+
+F-20261206-021 — Closed one-page labor/serialized rows retain form controls
+Status: Fixed locally — December6 QA; not deployed to staging
+Observed: disabled labor selector/quantity/narrative and tire quantity/empty repair
+input remain visible. DOM verifies disabled=true; APIallowedActionsallfalse.
+This is a presentation defect, not demonstrated unauthorized editing.
+Cause: UsedPartsEditor readonly branch excludes onePage; one-page labor/serialized
+renderers always instantiate disabled controls, unlike aggregate static rows.
+Expected: same unified rows as plain values, no blank entry placeholders/edit
+arrows/remove/scan controls; preserve permitted history/cost disclosures.
+Original next action (completed locally): conditional readonly cells in existing owner, full-page/browser regression
+for closed/odoo_entered plus active edit and server rejection negatives.
+
+F-20261206-022 — Planned service label describes applied preset, not future work
+Status: Fixed locally — December6 QA; not deployed to staging
+Live: expanding Planned service only shows this workorder's saved preset recipe.
+Canonical source is formData.servicePresetApplication; no future due policy.
+Reason: user expects a future-visit reminder, but recipe provenance cannot provide
+one. Expected label Service preset used; separate upcoming vehicle work uses due
+policy and does not add prices/reserve stock until included in an actual job.
+Original next action (completed locally): keep preset picker/Add part design, reuse due evaluator/UI for true plans.
+
+F-20261206-023 — Existing workorder maintenance panel receives undefined record ID
+Status: Fixed locally — December6 QA; not deployed to staging
+Evidence: WorkorderDetailPage.jsx612 passes activeWorkorder.id to recordId/key.
+Actual hosted detail has no top-levelid, valid detail.workorder.id; correct
+/api/inspections/workorders/:id/maintenance returns200. maintenanceEndpoint returns
+empty for undefinedid, so panel returnsnull. Staging completed page has no panel.
+Existing inspection engine rehearsal passes13realDB checks plus full1440/768/390
+mechanic/Office browser; that test does not prove full workorder panel wiring.
+Reason: existing deferred issues can be missed when reviewing a workorder.
+Original next action (completed locally): fix canonical nested ID first, add actual workorder-page reminder regression
+with carried-over issue before extending reminders beyond inspection findings.
+
+F-20261206-024 — Customer invoice payment history is not implemented
+Status: Fixed locally — December6 QA; not deployed to staging
+Live: issued invoice/print/export available; no received-payment/payer/method/
+balance history in Workorder Documents. Source has supplier bill payment evidence
+in inventory-bills, not customer receivables. Cannot reuse supplier totals as cash
+received or label older invoices Unpaid merely because no customer ledger exists.
+Expected: scoped append-only customer payment records linked to existing invoice
+identity, payer/method/date/amount/reference/audit, partial/full/refund/correction
+rules, explicit unverified historical opening state; no automatic card charging.
+Original next action (completed locally): implement only after completed/invoice state foundation, with amount and
+idempotency/tenant/revision/refund tests. No payments recorded by this audit.
+
 
 F-20261206-011 — PO-received serialized tires rejected for workorder issue
 Status: Fixed — staging verified on deployment84194241-a894-4ece-8527-0472812f7df0
@@ -583,3 +656,157 @@ ownership. Session housekeeping excluded. No restore/reset/import/outbound email
 No secrets/private QA manifests, dumps, screenshots or generated files committed.
 F001/F002/F005/F006/F007 remain distinct open scope/dependencies; no invented
 historical imports, provider repairs or fleet-wide passport completion claimed.
+
+
+LOCAL LAYOUT FIX — AWAITING HOSTED VERIFICATION
+=============================================
+F-20261206-LAYOUT01 — Reports exceeds desktop viewport; Stock/Purchasing
+short collections fail to fill the available card height
+Status: Awaiting verification on staging; local fix and regression verified.
+Environment: December6,2026; local working tree based on8d83be2. Side-chat
+scope only: shared Inventory layout; no workorder/finance feature changes.
+Reason/evidence: Office embeds Inventory without a definite remaining-height
+chain. Reports grows with its content; short stock cards shrink and purchasing
+inline-size containers lack cross-axis stretch. Production-component Chromium
+regression on original CSS:26tests/9pass/17fail; phones already pass. Evidence:
+/tmp/inventory-viewport-final-red.log. User's staging screenshot is the original
+reported symptom; this side chat has no connected staging browser provider.
+Change: one shared desktop screen-only CSS block bounds the Office/embedded
+height chain, stretches cards, keeps Reports controls above a body scroller,
+and gives long receipt workflows an explicit scroll owner. Paint containment
+prevents chart overflow extending the outer document at720x450. Existing mobile
+window scrolling, row sizing, collection footers and print rules retained.
+Regression: frontend/src/features/inventory/inventory-viewport.browser.test.js,
+normal npm run test:unit discovery. Desktop1440x900/1366x768/1024x600, short and
+long lists, Office/Admin, empty/loading/error, keyboard last row, Filters at
+720x450, long receipt review, phone390x844. Final GREEN26/26:
+node --test frontend/src/features/inventory/inventory-viewport.browser.test.js;
+/tmp/inventory-viewport-final-green3.log. RED replay restored exact fixed CSS.
+Broader verification: npm run verify PASS, full unit4149pass/0fail/177guardedDB
+skips; units59/59; backup5/5; performance13/13; structure/syntax/build PASS.
+/tmp/viewport-full-verify.log. Existing bundle-size warning remains, unrelated
+to this CSS-only product change. Actual local app Reports API/browser regression
+PASS using guarded disposable PostgreSQL database (no existing business data):
+DATABASE_URL=postgresql://karanpreetsingh@127.0.0.1:5433/postgres npm run test:reports:browser;
+/tmp/viewport-real-reports.log. npm run test:inventory:stock-ui:browser PASS
+(desktop/mobile stock tasks, custody, secondary panels and unit-parts fixtures);
+/tmp/viewport-stock-ui.log. Local rendered desktop/phone Reports inspected.
+Self-review: no substantive remaining finding in scoped patch. Independent
+agent review prohibited by side-chat boundary. No production logic/dependency,
+DB migration, inventory mutation, commit, push or deployment. All196baseline
+untracked files retained byte-for-byte; concurrent main-chat docs preserved.
+Next: deploy only when authorized, then verify authenticated staging viewport
+and scrolling. Do not describe local success as a deployed staging fix.
+
+LOCAL WORKORDER BUILD — DECEMBER 6, 2026
+=======================================
+User authorized plan then local implementation only. Isolated worktree:
+/Users/karanpreetsingh/.codex/worktrees/workorder-service-local/workorder-generator.
+No staging or existing inventory mutations; no commit/push/deploy.
+F020–F024 local first integrated browser run passed both required/optional approval
+flows, exact invoice partial balances, actual invoice/receipt PDF downloads,
+customer-safe summary, closed static rows, service draft/error/retry/reload, and
+the existing workorder maintenance finding. Five synthetic stock tables plus
+issued workorder/invoice snapshots are identical before/after these checks.
+Evidence: /tmp/workorder-service-browser.log and integrated-build.log.
+Independent review found and fixed terminal invoice projection (repo and hook
+RED3fail to GREEN4pass), a stale GET overwriting successful payment history
+(interaction test), and future payment dates (shared shop calendar boundary).
+Root keyboard test found a mobile native-dialog popover portal defect: More
+menu could not select a supporting tool. Regression RED1fail/1pass, GREEN2/2
+after keeping the popover inside the native dialog. Normal unit discovery.
+Service alert deep links were filtered by canonical detail route hydration;
+route regression RED1fail/6pass, GREEN7/7. Full-page direct-link check added.
+F025 independent review found boundary-edit state retention and pending-visit
+hysteresis counting outside time; both remain Fixing until final real-DB checks.
+Real customer-scoped arrival delivery additionally requires a confirmed matching
+asset/customer mapping and fresh Samsara observations. Unmapped assets are not
+guessed from past workorders. Current QA trucks/manual vehicles prove ordinary
+selection reminders, not an actual external GPS arrival.
+
+FINAL LOCAL VERIFICATION — DECEMBER 6, 2026
+=========================================
+User approved plan then local implementation. F020–F024 are fixed locally; the
+staging baseline remains unchanged. F025 has working local opt-in configuration,
+GPS observation processing, persisted reminders and Office review/dismissal, but
+real mapped Samsara delivery remains unverified and is not represented as live.
+No commit, push, deploy, import, real payment or business-inventory write.
+
+Plan written before build: docs/specs/WORKORDER_SERVICE_PANE_UX.md and companion
+COMPLETED_WORKORDERS_PAYMENTS_PLANNED_SERVICE_PLAN.md. The Service pane holds
+future work beside the current job. Linking associates a plan; staff enter any
+chargeable parts/labor using current Add part/preset controls. No silent preset
+replacement, stock reservation or invoice change from scheduling/linking.
+
+Independent verifier: guarded scratch PostgreSQL + npm run verify PASS. Log
+/tmp/workorder-service-final-verify3.log: unit4166pass/0fail/184guardedskips;
+unit-directory59/59, backup5/5, performance13/13, structure/syntax/build pass.
+Existing large-bundle warning remains. Two older invoice-extraction tests relied
+on a configured secret key despite faking transport; explicit fake provider
+configuration with env restoration now makes them hermetic. Empty-key RED2/2
+to GREEN37/37 file; no invoice extraction runtime/inventory change.
+
+Normal commands (DATABASE_URL points to loopback admin connection; each runner
+creates/drops its own guarded disposable database):
+- npm run test:service-plans:db —6/6, replay226 twice and seeded legacy cases.
+- DB_POOL_MAX=1 npm run test:service-arrivals:db —13 baseline plus real arrival
+  settings/concurrency/configuration/isolation/dedup/pagination checks pass.
+- npm run test:customer-payments:db —12/12, migration227/legacy/void/payment race,
+  capability/direct/revoked grants, terminal history and read-only/kiosk denial.
+- npm run test:workorder-service:browser —PASS (/tmp/workorder-service-final-browser2.log).
+  Canonical complete required/optional approval scenarios, preset labor+parts,
+  saved tax, invoice defaults/static rows, invoice/receipt PDF downloads; exact
+  partials300 of438.13 leaves138.13 and300 of383.13 leaves83.13.
+  Actual320/390/768/1440 browser widths, native-dialog shared controls, draft
+  preservation, real400/retry/save/reload, maintenance finding, public terminal
+  invoices and safe payment summaries. Five synthetic stock-table digests and
+  issued workorder/invoice snapshots unchanged by scheduling/receipts.
+
+Review corrections retained: terminal invoice amounts excluded from current totals;
+stale payment GET cannot overwrite successful POST; future receipt dates rejected;
+shared overlays remain usable inside mobile native dialog; supporting Service
+deep link stays open at390px (actual localhost REDfalse→GREENtrue); cross-shop
+active link mutations require both shops; shop edits reset only their own visit;
+candidate leaving entry boundary resets dwell; disabled/inactive settings hidden;
+cancelled-linked plans become eligible; cursor scan prevents stale-first100 starvation.
+Independent final source re-review PASS; no outstanding scoped substantive finding.
+
+Final visual polish: arrival controls use existing Admin Rules card. Disabled
+alerts hide boundary fields; disabling discards incomplete boundary edits and
+keeps last confirmed settings. Actual390/1280 interaction RED2fail→GREEN2pass,
+/tmp/arrival-progressive-final-green.log. Source screenshots are external QA
+artifacts, never credentials/business data. Physical devices not tested.
+
+SHARED WORKSPACE DELIVERY — LOCAL ONLY
+======================================
+December6 final integration:93reviewed task files copied back after exact baseline
+checks;191unrelated baseline files retain original SHA256, including concurrent
+Inventory stylesheet and viewport regression. Git HEAD remains8d83be2.
+Independent guarded main-checkout npmverify PASS (/tmp/workorder-service-final-main-verify.log):
+4192unitpass/0fail/184guardedskips,59unit-directory,5backup,13performance,
+structure/syntax/build. Separate NODE_ENV=production build PASS in4seconds;
+existing large-chunk warning unchanged in kind. Final normal browser workflow
+PASS from the shared checkout (/tmp/workorder-service-final-main-browser.log),
+including both approval scenarios, saved tax/presets, desktop/mobile documents,
+manual partial receipts and PDFs, terminal invoices, maintenance and no stock delta.
+F023 exact archived8d83 full-page RED separately proved: valid nested workorder ID,
+correct maintenance API200 with Small air leak, zero maintenance page requests;
+same normal helper times out waiting for Maintenance to review. Final current
+helper passes. Evidence /tmp/workorder-maintenance-baseline-red.log. Its server
+and guarded disposable database were removed.
+Localhost4173 now runs from the shared checkout against this task's separate
+synthetic QA database only, bound127.0.0.1 with project .env loading disabled.
+Admin Rules actual UI saves opt-in coordinates/radius, reloads exact saved values,
+and saves opt-out; left disabled. Final1422px/389px screenshots show the Service
+pane/form and no horizontal overflow. No physical device or external GPS delivery
+claim. No business inventory, staging data, credentials or external provider
+settings changed; no commit, push or deploy.
+
+Final normal-selection check: a vehicle with an unmapped customer does not
+disclose customer-specific plans while the customer is blank/partial. Selecting
+the saved customer (or its exact unique name) shows Upcoming work. Changing to
+a different customer hides that reminder, and selecting the original customer
+plus reload restores it. This is the intended matching boundary, not missing
+plan data. The actual localhost flow and normal disposable browser command now
+cover it: /tmp/workorder-service-final-selection-browser.log PASS. No product
+code change was needed; regression coverage extended without weakening scope.

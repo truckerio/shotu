@@ -51,7 +51,7 @@ export function useWorkorderCustomerDocuments({ companyId, locationId, workorder
     }
     setSummary(next);
     if (!preservePreview) {
-      setProjection(revisionProjection(next.documents?.estimate || next.documents?.invoice));
+      setProjection(revisionProjection(next.documents?.invoice || next.documents?.estimate));
       setPreviewType(""); setExportContentHash("");
     }
     return next;
@@ -67,7 +67,7 @@ export function useWorkorderCustomerDocuments({ companyId, locationId, workorder
       setSummary(next);
       const nextAdjustments = detailDiscountIntentForSummary(formDataRef.current, next);
       setAdjustments(nextAdjustments);
-      setProjection(revisionProjection(next.documents?.estimate || next.documents?.invoice));
+      setProjection(revisionProjection(next.documents?.invoice || next.documents?.estimate));
       setPreviewType(""); setExportContentHash("");
       if (autoReview && !sourceDirty && !detailDiscountRevisionRequired(nextAdjustments, next) && shouldReviewInvoice(next)) {
         const result = await previewWorkorderCustomerDocument({ companyId, locationId, workorderId,
@@ -124,7 +124,7 @@ export function useWorkorderCustomerDocuments({ companyId, locationId, workorder
     return () => { cancelled = true; clearTimeout(timer); };
   }, [active, currentFinancials, Boolean(summary), summary?.documents?.invoice?.id, financialKey, sourceDirty]);
   const currentFinancialProjection = summary?.documents?.invoice
-    ? revisionProjection(summary.documents.invoice)
+    ? (["voided", "superseded"].includes(summary.documents.invoice.response?.status) ? null : revisionProjection(summary.documents.invoice))
     : !sourceDirty && currentFinancial?.key === financialKey ? currentFinancial.projection : null;
 
   async function preview(documentType) {

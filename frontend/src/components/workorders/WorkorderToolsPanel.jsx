@@ -1,7 +1,7 @@
 import { XClose } from "@untitledui/icons";
 import { useEffect, useId, useRef, useState } from "react";
-import { Heading } from "react-aria-components";
-import { getNextWorkorderToolView, getVisibleWorkorderToolViews } from "./workorder-tools-panel-model.js";
+import { Heading, Button, Menu, MenuItem, MenuTrigger, Popover } from "react-aria-components";
+import { getNextWorkorderToolView, getVisibleWorkorderToolViews, primaryWorkorderToolViews } from "./workorder-tools-panel-model.js";
 import "./workorder-tools-panel.css";
 
 const DESKTOP_MEDIA_QUERY = "(min-width: 1280px)";
@@ -24,9 +24,12 @@ function useDesktopToolsPanel() {
 
 function ToolsPanelBody({ activeView, onViewChange, views, singleDocument = false }) {
   const panelId = useId();
+  const [menuContainer, setMenuContainer] = useState(null);
   const tabRefs = useRef(new Map());
-  const viewIds = views.map(({ id }) => id);
-  const selectedView = viewIds.includes(activeView) ? activeView : viewIds[0];
+  const selectedView = views.some(view => view.id === activeView) ? activeView : views[0]?.id;
+  const primaryViews = primaryWorkorderToolViews(views, selectedView);
+  const secondaryViews = views.filter(view => view.secondary);
+  const viewIds = primaryViews.map(({ id }) => id);
 
   const selectView = (viewId, shouldFocus = false) => {
     onViewChange?.(viewId);
@@ -42,8 +45,9 @@ function ToolsPanelBody({ activeView, onViewChange, views, singleDocument = fals
 
   return (
     <>
-      <div className="workorder-tools-panel-tabs" role="tablist" aria-label="Work order tools" onKeyDown={handleTabKeyDown} hidden={singleDocument}>
-        {views.map((view) => (
+      <div ref={setMenuContainer} className="workorder-tools-panel-navigation" hidden={singleDocument}>
+      <div className="workorder-tools-panel-tabs" role="tablist" aria-label="Work order tools" onKeyDown={handleTabKeyDown}>
+        {primaryViews.map((view) => (
           <button
             key={view.id}
             ref={(node) => {
@@ -61,6 +65,15 @@ function ToolsPanelBody({ activeView, onViewChange, views, singleDocument = fals
             {view.label}
           </button>
         ))}
+      </div>
+      {secondaryViews.length ? <MenuTrigger>
+        <Button className="workorder-tools-more" aria-label="More workorder tools">More</Button>
+        <Popover UNSTABLE_portalContainer={menuContainer || undefined} className="workorder-tools-more-popover" placement="bottom end">
+          <Menu aria-label="More workorder tools" onAction={id => selectView(String(id))}>
+            {secondaryViews.map(view => <MenuItem key={view.id} id={view.id} textValue={view.label}>{view.label}</MenuItem>)}
+          </Menu>
+        </Popover>
+      </MenuTrigger> : null}
       </div>
       <div className="workorder-tools-panel-content">
         {views.map((view) => (

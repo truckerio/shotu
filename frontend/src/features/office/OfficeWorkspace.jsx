@@ -1,3 +1,4 @@
+import { ServiceArrivalAlerts } from "../service-arrivals/ServiceArrivalAlerts.jsx";
 import { WorkorderQueueFilter } from "../../components/workorders/WorkorderQueueFilter.jsx";
 import { OperationsFilterPopover } from "../../components/operations/OperationsFilterPopover.jsx";
 import { Dropdown } from "../../components/forms/Dropdown.jsx";
@@ -26,6 +27,7 @@ import { CreateInspectionPage, InspectionExperience } from "../inspections/index
 import { inspectionQueueRequested, inspectionReturnContext } from "../../app/routes/route-state.js";
 import {
   OFFICE_PRIMARY_TABS,
+  serviceArrivalCompanies,
   OFFICE_SECONDARY_TAB_KEYS,
   needsOfficeAction,
   officeAttentionReasons,
@@ -419,6 +421,7 @@ export function OfficeWorkspace({
         actions={isOperationsWorkspace ? <WorkspaceCreateActions actor={actor} onCreateWorkorder={workorderAccess.canWrite ? onCreateWorkorder : null} onCreateInspection={inspectionAccess.canWrite ? () => { setProduct("inspections"); setCreatingInspection(true); } : null} /> : activeTab === "inventory" ? inventoryHeaderActions : null}
       />
       {isOperationsWorkspace ? officePhoneOperationsNavigation : null}
+      {isOperationsWorkspace ? serviceArrivalCompanies(actor).map(company => <ServiceArrivalAlerts key={company.companyId} companyId={company.companyId} onReview={alert => { if (alert.sourceWorkorderId) window.location.assign(`/?${new URLSearchParams({ workorder: alert.sourceWorkorderId, section: "service" })}`); }} />) : null}
       <section className={`office-layout${["customers", "drafts", "inventory", "units", "parts"].includes(activeTab) ? " is-drafts" : ""}${isOperationsWorkspace ? " operational-collection-surface office-primary-work-surface" : ""}`}>
         <section className={`mechanic-queue-shell office-table-shell${["inventory", "units"].includes(activeTab) ? " is-frameless-collection" : ""}`}>
           {isOperationsWorkspace && activeTab !== "customers" ? <div className="queue-toolbar office-toolbar role-queue-toolbar">

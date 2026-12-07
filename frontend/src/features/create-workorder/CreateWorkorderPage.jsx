@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { PreviewToggle } from "../../components/preview/PreviewPane.jsx";
+import { VehicleServiceReminders } from "../service-plans/VehicleServicePlans.jsx";
 import { DraftLeaveDialog } from "../../components/drafts/index.js";
 import { Dropdown } from "../../components/forms/Dropdown.jsx";
 import { CreateWorkorderForm } from "../generator/CreateWorkorderForm.jsx";
@@ -648,6 +649,11 @@ export function CreateWorkorderPage({
                 <span>{t("create.noWritableModules")}</span>
               </div>
             ) : null}
+            {selectedVehicle?.id && form.locationId ? <VehicleServiceReminders
+              assetId={selectedVehicle.id}
+              locationId={form.locationId}
+              customerId={form.customerAccountId || ""}
+            /> : null}
             <CreateWorkorderForm
               actorId={actor.id}
               actorRole={actor.role}

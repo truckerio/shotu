@@ -150,3 +150,13 @@
   .workorder-tools-panel[open] { border-radius: 0; height: 100dvh; max-width: 100vw; }
   .workorder-tools-panel-view { padding: 14px; }
 }
+
+.workorder-tools-panel-navigation { align-items: stretch; border-bottom: 1px solid #e4e7ec; display: flex; min-width: 0; }
+.workorder-tools-panel-navigation[hidden] { display: none; }
+.workorder-tools-panel-navigation .workorder-tools-panel-tabs { border-bottom: 0; flex: 1; min-width: 0; }
+.workorder-tools-more { align-self: stretch; background: transparent; border: 0; color: #475467; cursor: pointer; flex: 0 0 auto; font: inherit; font-size: 14px; min-height: 44px; padding: 8px 12px; }
+.workorder-tools-more:focus-visible { outline: 2px solid #1570ef; outline-offset: -3px; }
+.workorder-tools-more-popover { background: #fff; border: 1px solid #e4e7ec; border-radius: 8px; box-shadow: 0 8px 20px #1018281a; color: #182230; min-width: 180px; padding: 4px; z-index: 1200; }
+.workorder-tools-more-popover [role="menu"] { outline: none; }
+.workorder-tools-more-popover [role="menuitem"] { border-radius: 4px; cursor: pointer; min-height: 44px; padding: 10px 12px; }
+.workorder-tools-more-popover [data-focused] { background: #f2f4f7; outline: none; }

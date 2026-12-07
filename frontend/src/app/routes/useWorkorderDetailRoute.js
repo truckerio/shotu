@@ -26,7 +26,7 @@ import { timelineEventCount } from "../../components/workorders/workorder-timeli
 const ROUTABLE_DETAIL_SECTIONS = workorderModuleRouteIds(WORKORDER_SURFACES.DETAIL);
 
 export function requestedDetailSection({ requestedSection, role, status, isCompact }) {
-  return ROUTABLE_DETAIL_SECTIONS.includes(requestedSection)
+  return (ROUTABLE_DETAIL_SECTIONS.includes(requestedSection) || (requestedSection === "service" && ["admin", "office", "mechanic"].includes(role)))
     ? requestedSection
     : defaultDetailSection(role, status, isCompact);
 }
@@ -71,6 +71,7 @@ export function requestedAllowedDetailSection({
     unitType: detail?.workorder?.formData?.unitType || detail?.workorder?.asset?.unitType || "",
     userId,
   });
+  if (defaultSection === "service" && sections.length) return "service";
   return allowedDetailSection({ requestedSection: defaultSection, sections });
 }
 

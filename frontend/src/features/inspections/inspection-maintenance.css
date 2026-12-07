@@ -13,3 +13,4 @@
 .maintenance-actions { justify-content: flex-start; }
 .maintenance-actions button { min-height: 44px; }
 .maintenance-mileage > span, .maintenance-mileage > strong { font-size: .875rem; }
+.inspection-maintenance.is-embedded { border: 0; border-top: 1px solid var(--border-color, #e4e7ec); border-radius: 0; margin-top: 20px; padding: 20px 0 0; }

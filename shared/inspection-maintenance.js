@@ -26,6 +26,11 @@ export function canonicalizeInspectionDeferral(value, { unitType } = {}) {
   if (reason.length < 2 || reason.length > 2_000) {
     throw maintenanceError("INSPECTION_DEFERRAL_REASON_REQUIRED", "Explain why this issue can wait.");
   }
+  return { reason, ...canonicalizeMaintenancePolicy(input, { unitType }) };
+}
+
+export function canonicalizeMaintenancePolicy(value, { unitType } = {}) {
+  const input = value || {};
   const nextVisit = input.nextVisit === true;
   const dueDate = input.dueDate == null || input.dueDate === "" ? null : String(input.dueDate);
   if (dueDate && !validCalendarDate(dueDate)) {
@@ -55,7 +60,6 @@ export function canonicalizeInspectionDeferral(value, { unitType } = {}) {
   const reviewedAt = input.reviewedAt == null ? null : new Date(input.reviewedAt);
   if (reviewedAt && !Number.isFinite(reviewedAt.getTime())) throw maintenanceError("INSPECTION_DEFERRAL_REVIEW_TIME_INVALID", "Deferral review time is invalid.");
   return {
-    reason,
     nextVisit,
     dueDate,
     dueMiles,
@@ -72,8 +76,12 @@ export function shopCalendarDate(now = new Date(), timeZone = "America/Los_Angel
   return `${values.year}-${values.month}-${values.day}`;
 }
 
-export function evaluateInspectionMaintenance({ deferral, mileage, now = new Date(), timeZone, visitStartedAt = null, sourceCompletedAt = null, workorderStatus = null }) {
-  const policy = canonicalizeInspectionDeferral(deferral);
+export function evaluateInspectionMaintenance({ deferral, ...context }) {
+  return evaluateMaintenancePolicy({ policy:canonicalizeInspectionDeferral(deferral), ...context });
+}
+
+export function evaluateMaintenancePolicy({ policy:input, mileage, now = new Date(), timeZone, visitStartedAt = null, sourceCompletedAt = null, workorderStatus = null }) {
+  const policy = canonicalizeMaintenancePolicy(input);
   if (workorderStatus && workorderStatus !== "cancelled") {
     if (["closed", "odoo_entered"].includes(workorderStatus)) return { dueState:"verification_required", remainingMiles:null };
     return { dueState:"repair_planned", remainingMiles:null };

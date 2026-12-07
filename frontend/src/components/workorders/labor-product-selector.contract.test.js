@@ -54,9 +54,8 @@ test("an authorized admin can classify an existing labor product without a new l
 test("Create and detail labor rows use the shared bin action and preserve edit gates", async () => {
   const create = await readFile(new URL("../../features/workorder-modules/parts/CreatePartsModule.jsx", import.meta.url), "utf8");
   const detail = await readFile(new URL("./UsedPartsEditor.jsx", import.meta.url), "utf8");
-  for (const owner of [create, detail]) {
-    assert.match(owner, /laborAction=\{<IconButton[^\n]*icon=\{Trash01\}[^\n]*onLaborProductChange\?\.\(null\)/);
-  }
+  assert.match(create, /laborAction=\{<IconButton[^\n]*icon=\{Trash01\}[^\n]*onLaborProductChange\?\.\(null\)/);
+  assert.match(detail, /laborAction=\{laborEditable \? <IconButton[^\n]*icon=\{Trash01\}[^\n]*onLaborProductChange\?\.\(null\)/);
   assert.match(create, /disabled=\{!onLaborProductChange \|\| !laborProduct\}/);
   assert.match(detail, /disabled=\{!laborEditable \|\| !onLaborProductChange \|\| !laborProduct\}/);
   assert.equal((create.match(/label="Remove labor selection"/g) || []).length, 2, "desktop and phone Create both expose the bin");

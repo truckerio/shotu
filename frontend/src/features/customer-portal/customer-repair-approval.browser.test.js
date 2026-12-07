@@ -133,3 +133,32 @@ test('report refresh recovers independently when the repair status refresh fails
     assert.equal(reports(), 2, 'The report refresh is independent of the parent status refresh');
   } finally { await page.close(); }
 });
+
+
+test("repair invoice hides the last payment balance after authorization refresh fails", async () => {
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  let available = true;
+  await page.route("**/api/customer-repair/portal", (route) => available ? route.fulfill({ json: {
+    workorder: { unit: { label: "QA Truck" }, statusLabel: "Complete" },
+    documents: { invoice: {
+      revisionId: "invoice-1", invoiceStatus: "issued",
+      document: { type: "invoice", number: "INV-QA-1", status: "issued", currency: "USD", total: "100.00", lines: [] },
+      paymentSummary: { status: "part_paid", currency: "USD", invoiceTotal: "100.00", received: "40.00", balanceDue: "60.00", creditOwed: null, historyConfirmed: true },
+    } },
+  } }) : route.fulfill({ status: 404, json: { error: "This customer repair link is unavailable." } }));
+  try {
+    await page.goto(base);
+    await page.getByRole("button", { name: "View invoice", exact: true }).click();
+    await page.getByText("Balance due", { exact: true }).waitFor();
+    available = false;
+    await page.getByRole("button", { name: "Refresh", exact: true }).click();
+    await page.getByRole("alert").filter({ hasText: "This customer repair link is unavailable." }).waitFor();
+    assert.equal(await page.getByText("Balance due", { exact: true }).count(), 0);
+    assert.equal(await page.getByText("Net received", { exact: true }).count(), 0);
+    available = true;
+    await page.getByRole("button", { name: "Refresh", exact: true }).click();
+    await page.getByText("Balance due", { exact: true }).waitFor();
+  } finally {
+    await page.close();
+  }
+});

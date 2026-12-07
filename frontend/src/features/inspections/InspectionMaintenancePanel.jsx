@@ -11,7 +11,7 @@ function readingTime(value) {
   return value && Number.isFinite(date.valueOf()) ? date.toLocaleString() : "Observation time unknown";
 }
 
-export function InspectionMaintenancePanel({ recordKind, recordId, unitType = "Truck", refreshKey = "" }) {
+export function InspectionMaintenancePanel({ recordKind, recordId, unitType = "Truck", refreshKey = "", embedded = false, hideWhenEmpty = false }) {
   const endpoint = maintenanceEndpoint(recordKind, recordId);
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
@@ -115,9 +115,10 @@ export function InspectionMaintenancePanel({ recordKind, recordId, unitType = "T
 
   if (!endpoint) return null;
   const items = data?.items || [];
+  if (hideWhenEmpty && data && !items.length && !error) return null;
   const mileage = data?.mileage;
   const canRecordMileage = recordKind === "inspection" && data?.canRecordMileage;
-  return <section className="inspection-maintenance" aria-label="Maintenance to review">
+  return <section className={`inspection-maintenance${embedded ? " is-embedded" : ""}`} aria-label="Maintenance to review">
     <div className="maintenance-heading"><h3>Maintenance to review</h3><Button type="button" disabled={busy} onClick={() => reload().catch(failure => setError(failure.message))}>Refresh</Button></div>
     {error ? <p role="alert" className="inspection-action-error">{error}</p> : null}
     {feedback ? <p role="status">{feedback}</p> : null}

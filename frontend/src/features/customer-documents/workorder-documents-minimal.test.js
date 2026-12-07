@@ -39,3 +39,18 @@ test('first and revised Estimate previews use the matching issue action', () => 
   assert.match(render({ estimate: null, projection: preview, previewType: 'estimate' }), />Issue Estimate<\/span><\/button>/);
   assert.match(render({ projection: preview, previewType: 'estimate' }), />Issue revised Estimate<\/span><\/button>/);
 });
+
+test('historical invoices show their recorded terminal state in Documents', () => {
+  for (const [event, label] of [['voided', 'Voided'], ['superseded', 'Superseded']]) {
+    const html = render({
+      invoice: { id: 'inv', documentNumber: 'INV-001', response: { status: event } },
+      projection: { type: 'invoice', number: 'INV-001', revisionId: 'inv', lines: [] },
+    });
+    assert.match(html, new RegExp(`class="workorder-document-status">${label}<`));
+    assert.doesNotMatch(html, /class="workorder-document-status">Issued</);
+    assert.match(html, />Download PDF<\/button>/);
+    assert.match(html, />Historical copy</);
+    assert.match(html, />Original invoice total</);
+    assert.doesNotMatch(html, />Amount due</);
+  }
+});

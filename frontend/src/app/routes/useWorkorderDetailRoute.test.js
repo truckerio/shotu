@@ -96,3 +96,11 @@ test("detail route redirects hidden requested sections to first allowed module",
 
   assert.equal(section, "unit");
 });
+
+test('Service deep link opens the supporting pane for authorized workorder roles', () => {
+ for (const role of ['admin', 'office', 'mechanic']) assert.equal(requestedAllowedDetailSection({
+  detail:{workorder:{id:'wo',status:'closed',formData:{}},messages:[],partRequests:[],timeline:[]},
+  role,status:'closed',requestedSection:'service',isCompact:true,isOfficeDetail:role!=='mechanic',isMechanicDetail:role==='mechanic',
+ }), 'service');
+ assert.notEqual(requestedDetailSection({requestedSection:'service',role:'surveillance',status:'closed',isCompact:true}), 'service');
+});
