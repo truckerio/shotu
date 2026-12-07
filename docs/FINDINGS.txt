@@ -9,31 +9,6 @@ Fixed history retains the original ID and evidence. Reopen an ID if it returns.
 OPEN FINDINGS
 =============
 
-F-20261206-029 — Role-filter status menu measurement loses its popover
-Status: Open — pre-existing broader CI layout gate; no release runtime fix justified
-Environment: Linux CI47740351514 onad09afc, December6. All requested Service,
-payment/approval/PDF and tax/preset/recovery browser gates passed before this.
-Evidence: workorder-role-filters.browser.js185 locator.evaluate waits12seconds
-for .dropdown-select-popover after the test already waited visible/animations.
-The check changes viewport320/390/768/1440 before opening the status dropdown.
-Expected: measure the open rendered status menu, preserve viewport/one-line and
-clipping assertions; distinguish actual interaction defect from test timing.
-No demonstrated stock/data failure; don't infer product cause from timeout alone.
-Guarded local normal role-filter run also reached the resize sequence:13DB
-checks and320/390/768status measurements pass, then1440option visibility times
-out. All other role checks pass. Exact dismissal trigger remains unknown.
-Log /tmp/workorder-role-filters-popover-baseline.log. No test/runtime edits.
-Next: bounded disposable reproduction and compare prior baseline CI. Do not
-weaken geometry assertions, add blind retries, or modify runtime without evidence.
-Comparison: pre-release8d83be2 CI47715188661 has the exact same12second timeout
-at statusMenuGeometry185:69 on .dropdown-select-popover, matchingad09CI. This
-predates the95-path runtime release. Baseline log:
-/tmp/workorder-role-filters-prerelease-ci.log; current private CI evidence retained.
-Do not change the runtime or weaken geometry assertions to make this unrelated
-gate appear green. Remaining four downstream CI steps did not execute.
-Owner: staging_release_review bounded diagnosis; root retains release evidence.
-
-
 F-20261130-001 — Chino/older source data missing from staging reports
 Status: Open — historical source unavailable
 Priority: foundational data/report correctness; finish before dependent features.
@@ -160,6 +135,77 @@ No claim of live geofence delivery and no provider settings changed in this plan
 
 FIXED HISTORY
 =============
+
+F-20261206-029 — Role-filter status menu measurement loses its popover
+Status: Fixed locally — localhost4173 verified; not committed/pushed/deployed
+Environment: Linux CI47740351514 onad09afc, December6. All requested Service,
+payment/approval/PDF and tax/preset/recovery browser gates passed before this.
+Evidence: workorder-role-filters.browser.js185 locator.evaluate waits12seconds
+for .dropdown-select-popover after the test already waited visible/animations.
+The check changes viewport320/390/768/1440 before opening the status dropdown.
+Expected: measure the open rendered status menu, preserve viewport/one-line and
+clipping assertions; distinguish actual interaction defect from test timing.
+No demonstrated stock/data failure; don't infer product cause from timeout alone.
+Guarded local normal role-filter run also reached the resize sequence:13DB
+checks and320/390/768status measurements pass, then1440option visibility times
+out. All other role checks pass. Exact dismissal trigger remains unknown.
+Log /tmp/workorder-role-filters-popover-baseline.log. No test/runtime edits.
+Next: bounded disposable reproduction and compare prior baseline CI. Do not
+weaken geometry assertions, add blind retries, or modify runtime without evidence.
+Comparison: pre-release8d83be2 CI47715188661 has the exact same12second timeout
+at statusMenuGeometry185:69 on .dropdown-select-popover, matchingad09CI. This
+predates the95-path runtime release. Baseline log:
+/tmp/workorder-role-filters-prerelease-ci.log; current private CI evidence retained.
+Do not change the runtime or weaken geometry assertions to make this unrelated
+gate appear green. Remaining four downstream CI steps did not execute.
+December6 authorized follow-up: actuallocalhost4173 QA workorder6ba8a9b1,
+no parts/labor, reproduces the causal failure. After Active PATCH, the normal
+3second detail poll updates syncToken; useWorkorderWorkLog resetsview:null and
+ready:false and startsbusy loading. This unmounts/disables the open status
+selector. Holding the320px menu until the real next work-log GET closes it.
+Resize itself is not the React Aria dismissal trigger.
+New normal-discovered browser regression: workorder-status-refresh.browser.test.js
+uses actual hook/selector with controlled HTTP refreshes. Baseline9tests:
+3pass/6fail, including4width unmount checks. Log /tmp/status-menu-regression-red.log.
+Expected fix: preserve same-job view and interaction during background reads,
+keep saving mutually exclusive, invalidate stale reads and clear denied views.
+Owner: root integration/tests/docs/live; status_resize_cause owns hook-only fix.
+Local QA existing rows/stock captured before creating labeled empty fixture.
+No staging/production inventory mutation or commit/push/deploy authorized.
+
+Verified local fix and regression (December6,2026):
+- Reset occurs only when record/request identity changes. Same-job background
+  reads retain the mounted view and keep the selector enabled. Writes remain
+  mutually exclusive and invalidate pending reads; old responses cannot overwrite
+  a saved status. Denied saves clear stale controls and reconcile via current GET;
+  transient read errors retain the view with Retry. Only the canonical hook changed.
+- workorder-status-refresh.browser.test.js is auto-discovered by normal test:unit.
+  Exact HEAD hook comparison:11cases4pass/7fail before fix; new denied-write
+  cases0pass/4fail against the first fix. Final15/15PASS, independent rerunPASS.
+  Logs /tmp/status-menu-regression-final-red.log,
+  /tmp/status-menu-denied-write-red.log, normal regression green evidence.
+- Final guarded npm run verify on a migrated disposable local DB PASS:
+  4207unitpass/0fail/184guardedDBskips;59units,5backup,13performance; structure,
+  syntax and production build pass. /tmp/status-menu-final-verify.log.
+  Initial empty-postgres qualifier caused missing product_module_access_rules;
+  no test assertion changed, rerun uses migrated disposable DB as intended.
+- Unmodified normal test:role-filters:browser PASS:13realDB checks and all four
+  roles, readable status320/390/768/1440, persisted selection and surrounding
+  normal customer/commercial/document flows. /tmp/status-menu-final-role-filters.log.
+- Actual localhost4173 final production UI: QA empty workorder6ba8a9b1 only.
+  Open menu stays open across1200desktop→389phone→1440desktop, no horizontal
+  overflow. On hold and Waiting for office save/reopen; phone selection survives
+  full reload. Real detail-poll reproduction also changes baselineFAIL→fixedPASS.
+  Private screenshots status-desktop/status-mobile/status-desktop-after-mobile.
+- Local preservation1041oldrows unchanged,23QA-only additions; one QA read-state
+  marker advances naturally when viewing. Existing stock/cost/custody/billing
+  unchanged. No hosted data writes, inventory reset, commit, push or deploy.
+- Independent review initially caught denied-save stale data and unbounded fixture
+  waits; both corrected with RED/GREEN coverage and final reviewPASS.
+  Staging/hosted CI and physical phones are not verified by this local task.
+
+
+
 
 F-20261206-028 — Recovery browser test uses removed closed Review tab
 Status: Fixed — Linux CI47740351514 recovery browser step passed

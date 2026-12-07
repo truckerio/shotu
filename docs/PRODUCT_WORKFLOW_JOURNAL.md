@@ -922,3 +922,32 @@ settings, credentials, stock or financial values.395newrows are QA-exclusive.
 No restore/reset performed;198excluded artifacts unchanged. FullCI limitation
 F029 remains explicit; current code re-run47753549453 was pending at checkpoint.
 No additional runtime changes needed for these evidence updates.
+
+## December6,2026 — status-menu resize fix (local only)
+
+F029 is now fixed locally. Live4173 reproduction proved the cause: Active status
+PATCH updates the job timestamp; the3second detail poll changed syncToken and
+reset useWorkorderWorkLog's view, unmounting the open Select. Resize made this
+timing visible; no generic dropdown/CSS change was needed. The canonical hook
+now preserves same-record background views, locks only initial loading/writes,
+invalidates old reads on writes, handles lost access through authoritative reads
+and scopes displayed state to the current record/request.
+
+Behavioral regressions are in normal test:unit:15/15PASS after exact old-hook RED
+(4pass/7fail) and four denied-save review regressions RED(0pass/4fail). Independent
+review found and rechecked the access/error and bounded-fixture cases. No test
+expectation weakened. Unmodified role-filter suite PASS at320/390/768/1440 and
+all four roles. Guarded final npmverify PASS4207unit/184DBskips,59units,backup/
+performance/structure/syntax/build; explicit role suite adds13realDB checks.
+
+Actual final production build on4173: labeled QA-STATUS-RESIZE workorder has
+no parts/labor. Open menu persists1200desktop→389phone→1440desktop and through
+automatic refresh; status selection saves and survives phone reload. Recorded
+localbefore/after row hashes preserve1041pre-existing rows; one QA read marker
+updates from viewing and23newrows are QA-exclusive. No existing inventory, stock
+cost/custody or invoice changed. All prior untracked artifacts are preserved.
+
+No commit/push/deploy per user request. Hosted staging still runs the previous
+release; this task establishes local browser-width coverage, not physical phones
+or hosted CI success. Logs: /tmp/status-menu-final-verify.log and
+/tmp/status-menu-final-role-filters.log; F029 retains original hosted failures.
