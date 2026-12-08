@@ -1180,3 +1180,14 @@ summarypins over scrollingchartcontent. Generalized existingfocusreveal covers
 fullchart and receiptlinks; samecompact/receiptheadercontrols remainpinned.
 Bothwidths realRED→GREEN; all51Reports tests pass. Finalfullverify and independent
 re-review before commit/deployment.
+
+## 2026-12-07 — Minimized report follow-up verified on staging
+Deployed ecb1eeb, Railwaycdd25d0aSUCCESS. F-REPORTCOMPACT02/03 nowverifiedfixed:
+same native1509x1140shortlist pins summarywherebeforehidden;30samebars bothsizes.
+DesktopdoughnutsliceRegional1receipt176.00; actual389phoneFleet+Dec6filters8/1998,
+compactNov23tapemptyandclearworks; titlebelow144pxsummary, nohorizontaloverflow.
+NormalSummaryreturnworks; final53Reportsbrowserchecks and independent6targeted
+checksPASS, fullverify4282PASS185guardedDBskips +59units5backup13perf/buildPASS.
+Existing381544rows unchanged on followuphashcheck. No stagingbusinessdatawrites.
+CI remains separatelytracked in private deliveryexecutionrecord; docs-only followup
+changes no app/testsource and requires no syntheticrecords or inventorymutation.

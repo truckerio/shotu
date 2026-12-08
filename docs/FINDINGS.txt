@@ -1419,7 +1419,7 @@ Independent3pathreviewPASS incl cleanup on policy-connection failure and bounded
 backend-PID acquisition. All10Reports source/test hashes remain identical to870d94b.
 
 F-20261207-REPORTCOMPACT02 — Tall windows can exhaust scrolling before the report minimizes
-Status: Fixed locally, awaiting staging deployment/retest.
+Status: Staging verified — ecb1eeb, deployment cdd25d0a SUCCESS.
 2026-12-07 staging e70c936, native1509x1140 Reports DEMO Chino9receipts. At max
 scroll428.67, expanded metrics were above viewport but compact remained hidden;
 receipt section had not reached old trigger. User correctly saw no minimizedbar.
@@ -1453,7 +1453,7 @@ or advisorylock changes. Root independentdiffreview PASS; logs
 /tmp/service-arrivals-scope-{red,green}.log. Guarded disposable127.0.0.1:5433 only.
 
 F-20261207-REPORTCOMPACT03 — Keyboard focus on a full chart could hide beneath sticky metrics
-Status: Fixed locally, awaiting staging. Independent review of COMPACT02 found
+Status: Staging verified — ecb1eeb. Independent review of COMPACT02 found
 transitionwindow fullchartfocus covered by145.5px summary at390px (same1440).
 Old receipt-only focus handler could not reveal it. Focusreveal now covers the
 report, excludes compact and pinnedreceipt controls, checks actual overlaybottom
@@ -1470,3 +1470,18 @@ reveal now skips thattarget. RealREDbothnormal/reducedmotion recorded doublecall
 GREEN53Reports tests verify exactly one smooth/start or instant/start respectively.
 Log /tmp/reports-summary-return-red.log, /tmp/reports-minimized-reviewed-green.log.
 Full npm run verify and finalsyntax/build validate release; stagingfollow-up pending.
+
+F-20261207-REPORTCOMPACT02/03 — VERIFIED FIXED HISTORY, staging ecb1eeb
+Railway cdd25d0a-2c9e-4bd4-9bf7-b7abb414a315 SUCCESS, exactorigin/stagingSHA.
+Same native1509x1140/9receipts/maxscroll429 case nowcompacttrue; summarytop207.0625
+matches actualscrollviewport207.0625. Both charts retain30dailybars; total2174.00.
+Summaryreturn restores expandedview. DesktopRegionaldoughnutslice filters1receipt
+176.00; clearing restores9/2174.00. Actualresponsive389x844 phonecontentwidth389:
+Fleet1998.00/8rows and Dec6day combined8rows; compacttapNov23 emptyday, clearworks.
+Phonecompacttop0/bottom144.15 andreceipttitletop144, same30minibars. Viewportreset;
+reportleftopen minimized. Fullverify4282PASS185guardedDBskips +59units5backup13perf
+syntax/buildPASS; final53Reports testsPASS, independent6focus/shortlist/motionchecks
+PASS. CItracked separately; no claimofpassing untilterminalGitHubresult.
+Postfollowup snapshot381544preexistingrows/258tables unchanged; no hosteddatawrites,
+no syntheticmonthimport.196preexistingartifactfilehashes unchanged, excludedfromGit.
+Full evidence private final-followup-evidence.json in reports-staging-delivery-20261207.
