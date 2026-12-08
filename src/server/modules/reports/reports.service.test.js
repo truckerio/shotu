@@ -91,6 +91,66 @@ test("paginates the response but hashes and full-export rows from the same full 
   assert.notEqual(page.contentHash, full.contentHash);
 });
 
+test("charts each selected local calendar day using all matching receipt lines beyond the first page", async () => {
+  const rows = [
+    source("1", { received_at: "2026-01-05T17:00:00Z" }),
+    source("2", { received_at: "2026-01-06T07:59:00Z" }),
+    source("3", { received_at: "2026-01-06T07:59:30Z", currency: null, unit_cost: null }),
+    source("4", { received_at: "2026-01-06T08:00:00Z", currency: "USD", unit_cost: null }),
+    source("5", { received_at: "2026-01-06T08:00:00Z", currency: "CAD" }),
+  ];
+  const result = await runReport(definition, {}, dependencies(rows));
+  const usd = result.charts.find((chart) => chart.id === "received-purchase-trend:USD").points;
+  const cad = result.charts.find((chart) => chart.id === "received-purchase-trend:CAD").points;
+  const pointData = ({ value, receiptLineCount, unknownCostRows, valueStatus }) => ({ value, receiptLineCount, unknownCostRows, valueStatus });
+
+  assert.equal(result.rows.length, 1);
+  assert.equal(usd.length, 31);
+  assert.deepEqual(usd.map(({ key }) => key), Array.from({ length: 31 }, (_, i) => `2026-01-${String(i + 1).padStart(2, "0")}`));
+  assert.ok(usd.every(({ grain, currency }) => grain === "day" && currency === "USD"));
+  assert.deepEqual(pointData(usd[0]), { value: "0.00", receiptLineCount: 0, unknownCostRows: 0, valueStatus: "no_receipts" });
+  assert.deepEqual(pointData(usd[4]), { value: "40.02", receiptLineCount: 3, unknownCostRows: 1, valueStatus: "partial" });
+  assert.deepEqual(usd[4].evidenceIds.sort(), ["1", "2"]);
+  assert.deepEqual(pointData(usd[5]), { value: null, receiptLineCount: 2, unknownCostRows: 1, valueStatus: "unknown" });
+  assert.equal(cad.length, 31);
+  assert.deepEqual(pointData(cad[5]), { value: "20.01", receiptLineCount: 2, unknownCostRows: 0, valueStatus: "known" });
+  assert.deepEqual(result.summaries.map(({ currency, value }) => ({ currency, value })), [
+    { currency: "CAD", value: "20.01" }, { currency: "USD", value: "40.02" },
+  ]);
+});
+
+test("retains daily gaps for an entirely unpriced currency and never invents an unidentified currency", async () => {
+  const unknown = { unit_cost: null, held_quantity: "0", rejected_quantity: "0" };
+  const identified = await runReport(definition, {}, dependencies([source("1", unknown)]));
+  const point = identified.charts.find(({ id }) => id === "received-purchase-trend:USD").points[9];
+  assert.equal(point.value, null);
+  assert.equal(point.valueStatus, "unknown");
+  assert.equal(point.unknownCostRows, 1);
+  assert.deepEqual(identified.summaries, []);
+
+  const unidentified = await runReport(definition, {}, dependencies([source("1", { ...unknown, currency: null })]));
+  assert.deepEqual(unidentified.charts, []);
+  assert.equal(unidentified.coverage.unknownCostRows, 1);
+});
+
+test("preserves recorded period rows and longer-range chart buckets", async () => {
+  const trendDefinition = { ...definition, kind: "received_purchase_trend" };
+  const rows = [source("1"), source("2", { received_at: "2026-01-11T20:00:00Z" })];
+  const daily = await runReport(trendDefinition, {}, dependencies(rows, { fullExport: true }));
+  assert.deepEqual(daily.rows.map(({ key, value }) => ({ key, value })), [
+    { key: "2026-01-10", value: "20.01" }, { key: "2026-01-11", value: "20.01" },
+  ]);
+  assert.equal(daily.charts.find(({ kind }) => kind === "line").points.length, 31);
+
+  const weekly = await runReport({
+    ...trendDefinition,
+    period: { ...definition.period, to: "2026-03-01" },
+  }, {}, dependencies(rows));
+  assert.deepEqual(weekly.charts.find(({ kind }) => kind === "line").points.map(({ key, grain, value }) => ({ key, grain, value })), [
+    { key: "2026-01-05", grain: "week", value: "40.02" },
+  ]);
+});
+
 test("fails instead of silently truncating over 5000 source rows", async () => {
   const deps = dependencies([], { readRows: async () => ({ rows: [], overflow: true }) });
   await assert.rejects(runReport(definition, { actor: { id: "a" } }, deps), (error) => error.code === "REPORT_RESULT_TOO_LARGE" && error.statusCode === 422);

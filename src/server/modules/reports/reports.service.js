@@ -5,6 +5,7 @@ import {
   currencyMinorDigits,
   fraction,
   formatMinorUnits,
+  isSupportedFinancialCurrency,
   multiplyFraction,
   parseFinancialDecimal,
   roundHalfUp,
@@ -15,6 +16,7 @@ import { reportDefinitionSchema } from "./reports.schemas.js";
 import { authorizeReportScope } from "./reports-scope.js";
 
 export const REPORT_EXPORT_MAX_ROWS = 5000;
+const MAX_DAILY_TREND_DAYS = 45;
 
 function canonical(value) {
   if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
@@ -146,7 +148,7 @@ function weekKey(day) {
 function periodKey(row, definition) {
   const day = row.receivedLocalDate || localDate(row.receivedAt, definition.timezone);
   const span = daysBetween(definition.period.from, definition.period.to);
-  if (span <= 45) return { key: day, label: day, grain: "day" };
+  if (span <= MAX_DAILY_TREND_DAYS) return { key: day, label: day, grain: "day" };
   if (span <= 180) {
     const key = weekKey(day);
     return { key, label: `Week of ${key}`, grain: "week" };
@@ -170,6 +172,10 @@ function sumByCurrency(rows, field) {
   }));
 }
 
+function hasUnknownUsableCost(row) {
+  return row.receivedPurchaseValue === null && Number(row.usableQuantity) > 0;
+}
+
 function coverage(rows) {
   const quantities = new Map();
   for (const row of rows) {
@@ -185,11 +191,11 @@ function coverage(rows) {
       quantity: formatMinorUnits(roundHalfUp(value, 3), 3).replace(/(?:\.0+|(?<=\.[0-9]*?)0+)$/, "").replace(/\.$/, ""),
     })),
     knownValueRows: rows.filter((row) => row.receivedPurchaseValue !== null).length,
-    unknownCostRows: rows.filter((row) => Number(row.usableQuantity) > 0 && row.receivedPurchaseValue === null).length,
+    unknownCostRows: rows.filter(hasUnknownUsableCost).length,
     heldRows: rows.filter((row) => Number(row.heldQuantity) > 0).length,
     rejectedRows: rows.filter((row) => Number(row.rejectedQuantity) > 0).length,
     shortageRows: rows.filter((row) => Number(row.shortageQuantity) > 0).length,
-    reviewRows: rows.filter((row) => (Number(row.usableQuantity) > 0 && row.receivedPurchaseValue === null) || Number(row.heldQuantity) > 0 || Number(row.rejectedQuantity) > 0 || Number(row.shortageQuantity) > 0).length,
+    reviewRows: rows.filter((row) => hasUnknownUsableCost(row) || Number(row.heldQuantity) > 0 || Number(row.rejectedQuantity) > 0 || Number(row.shortageQuantity) > 0).length,
   };
 }
 
@@ -231,6 +237,41 @@ function trend(rows, definition) {
   }));
 }
 
+function dailyTrendPoints(points, rows, { from, to }) {
+  const days = new Map();
+  const date = new Date(`${from}T00:00:00Z`);
+  const dayCount = daysBetween(from, to);
+  for (let index = 0; index < dayCount; index += 1) {
+    days.set(date.toISOString().slice(0, 10), { receiptLineCount: 0, unknownByCurrency: new Map() });
+    date.setUTCDate(date.getUTCDate() + 1);
+  }
+
+  const recordedPoints = new Map(points.map((point) => [`${point.currency}:${point.key}`, point]));
+  const currencies = new Set(points.map((point) => point.currency));
+  for (const row of rows) {
+    const day = days.get(row.receivedLocalDate);
+    if (!day) continue;
+    day.receiptLineCount += 1;
+    if (!hasUnknownUsableCost(row)) continue;
+    const currency = isSupportedFinancialCurrency(row.currency) ? row.currency : null;
+    if (currency) currencies.add(currency);
+    day.unknownByCurrency.set(currency, (day.unknownByCurrency.get(currency) || 0) + 1);
+  }
+
+  return [...currencies].flatMap((currency) => {
+    const zero = formatMinorUnits(0n, currencyMinorDigits(currency));
+    return [...days].map(([key, { receiptLineCount, unknownByCurrency }]) => {
+      const recorded = recordedPoints.get(`${currency}:${key}`);
+      const unknownCostRows = (unknownByCurrency.get(currency) || 0) + (unknownByCurrency.get(null) || 0);
+      const value = recorded?.value ?? (unknownCostRows ? null : zero);
+      let valueStatus = "known";
+      if (!receiptLineCount) valueStatus = "no_receipts";
+      else if (unknownCostRows) valueStatus = recorded ? "partial" : "unknown";
+      return { key, label: key, currency, value, evidenceIds: recorded?.evidenceIds || [], grain: "day", receiptLineCount, unknownCostRows, valueStatus };
+    });
+  });
+}
+
 function supplierCharts(rows) {
   const groups = new Map();
   for (const row of rows) {
@@ -254,14 +295,17 @@ function supplierCharts(rows) {
 
 function receiptValueCharts(rows, definition) {
   const points = trend(rows, definition);
-  const trends = [...new Set(points.map((point) => point.currency))].map((currency) => ({
+  const { from, to } = definition.period;
+  const isDaily = daysBetween(from, to) <= MAX_DAILY_TREND_DAYS;
+  const chartPoints = isDaily ? dailyTrendPoints(points, rows, definition.period) : points;
+  const trends = [...new Set(chartPoints.map((point) => point.currency))].map((currency) => ({
     id: `received-purchase-trend:${currency}`,
     kind: "line",
     title: `Received purchase value · ${currency}`,
-    xLabel: "Receipt period",
+    xLabel: isDaily ? "Receipt date" : "Receipt period",
     yLabel: `Value (${currency})`,
     currency,
-    points: points.filter((point) => point.currency === currency),
+    points: chartPoints.filter((point) => point.currency === currency),
   }));
   return { points, charts: [...trends, ...supplierCharts(rows)] };
 }

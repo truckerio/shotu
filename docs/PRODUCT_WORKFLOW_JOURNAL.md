@@ -979,6 +979,44 @@ retained with the release task evidence. Earlier local-only
 and failed-CI entries above are historical and intentionally retained.
 
 
+## December6,2026 — fresh both-approval-flow staging retest (test only)
+
+Verified current e6befda deployed/healthy before and after guarded QA commands.
+Fresh isolated company9d62026b (qa-fullflow-20261206b) keeps earlier inventory
+outside every test write. Hosted HTTP runs both estimate→requiredcustomeraccept
+or noapproval→workorderreservation→mechanicdone/managerclose→invoice paths.
+Preset two laborhours and four parts, quotation prices and tax yield690.00net,
+41.13tax,731.13total. Estimate/approval leave stock unchanged; exact PO tire
+reservation and final installed custody/receipt costs verified. Anonymous payment
+access returns401. These lifecycle transitions use real hosted HTTP endpoints;
+the following controls, persistence and downloads are actual signed-in CUA tests.
+
+Browser1440desktop and389phone: preset selector+Apply populates existing labor/
+parts, saves/reloads with four mobile cards. Closed workorders are read-only with
+Invoice total caption. Both Service plans saved/reloaded, available both widths,
+and only the selected truck/customer's plan appears in new-workorder entry.
+Required flow check300.00 leaves431.13; optional two checks300.00+431.13 paid
+with0balance. Payer/method/reference visible, balances persist reload and public
+invoice summary matches staff ledger. Phone document/page width389; preview365,
+no horizontal overflow. Sixteen browser estimate/invoice/receipt/statement PDF
+downloads across both widths/flows all valid and onepage; six representatives
+rendered and independently inspected for layout.
+
+Two presentation concerns are OPEN F030/F031: original invoice total still says
+Amount due after payments, and line Amount includes tax beside pre-tax unit
+prices/subtotal. Financial arithmetic/ledger are correct; documents can confuse
+a reader. Testing request does not authorize a code fix. Recorded evidence and
+next-action scope in FINDINGS. No all-clear wording claim.
+
+Preservation after31,822,143byte fresh backup:381162original rows exact-match,
+one preference.updated_at-only change, all semantic values retained. All11991
+oldrows across86inventory-related tables unchanged;376newQA-exclusive additions.
+Plans/payments leave QA stock and frozen issuedinvoice/closedjob unchanged.
+Private staging-full-flows-retest-20261206 holds manifests, logs, preservation,
+screenshots and PDFs. No physical-phone/real-card/GPS claim, code changes, commit,
+push or deployment.
+
+
 ## December7,2026 — Office collection viewport fix
 - F-20261207-LAYOUT01: authenticated staging baseline showed Workorders,
   Customers,Inspections and Units short cards; Inventory's four pages fit.
@@ -1003,3 +1041,91 @@ viewport restored. No inventory/business writes; physical devices untested.
 Hosted evidence lives outside repo in office-viewport-20261207 task folder.
 Commit/push and runtime deployment verified; full GitHubCI remains in progress
 at this checkpoint. Reports collapsing-summary remains a separate plan only.
+
+
+## December7 — Visible-screen correction for viewport test evidence
+- F-20261207-TESTVIEW01: user's Customers screenshot revealed an emulated
+  viewport larger than visible native test window. Previous DOM-only bottom
+  checks did not validate native clipping. Product geometry assertions remain
+  valid for their synthetic viewport; native visual claim was too broad.
+- Opened clean staging context with viewport:null, closed old emulated staging
+  tab only, kept localhost/other tabs. All8Office pages verified at native size;
+  loaded Customers has visible bottom/radii,4.33pxouter/21.44pxinner bottom gaps.
+  Left clean Customers window in front. No app code/inventory/Git/deploy changes.
+
+
+## December7,2026 — Reports summary shrinks into receipt-reading context
+
+F-20261207-REPORTS01 fixed locally, not deployed. User refinements incorporated:
+one shared summary keeps exact amount/currency and all4metriclabels/values in
+expanded and compact sizes; Receipt details sits below compact summary; receipt
+columns stick below that title. No hidden-summary blank slot: overlay occupies
+zero flow height, so charts flow directly into the receipt section. Sticky offsets
+follow observed heights, not hard-coded numbers. Chart/data/route/filter/export
+owners reused; no new API/data/inventory truth. Oneperiod dot and separate currency
+values remain honest. Full charts remain mounted and keyboard/reducedmotion handled.
+
+Normal Reports browser files27/27PASS including RED/GREEN for each defect; test
+command node --test frontend/src/features/reports/reports-workspace{.browser,.behavior}.test.js.
+Full npm run verify4256unitPASS/184guardedDBskips,59units,5backup,13performance,
+structure/syntax/buildPASS. Private same-component Chromium/WebKit5/5 each and
+final phone WebKit render inspected. Live4173 final desktop1622px: no reserved
+blankgap (52.54px normal section spacing), same2174.00/9/2/0 data, title/column
+stack aligns within0.06px; Summary/scope/filters retained. Earlier389phone geometry
+fits; IAB phone screenshots inconsistent, so component-engine rendering evidence
+is distinguished from live DOM/pinning evidence and physical devices.
+
+Independent source reviewPASS final4pathfreeze. Existing document edits and all
+baseline untracked files preserved. No inventory writes, commit, push or deploy.
+Private evidence: reports-compact-summary-20261207 task; final live header JPEG,
+WebKit phone PNG, live-final.json, review-freeze.json and /tmp/reports-unified-* logs.
+
+## December 7, 2026 — Daily purchase interactions and November QA month
+
+Local4173 only. See F-20261207-REPORTDAY01 and REPORTDAYQA01 for dated evidence.
+Approved dailyline feature completed: exact hover/tap/keyboard amounts, same full/
+compact series, selectedday receipt-only read, clear, scoped export, null gaps for
+unknowncost and zero only for no receipts. Parent scope/total/chart remain. Day
+selection is transient, reload restores parent period. Longer than45days retains
+existing weekly/monthly grouping. All3reviewfindings fixed with RED/GREEN coverage.
+Full verify4268unitPASS/184DBskips,59units/5backup/13performance/build;2additional
+compactselection tests1440/390PASS; independent final8pathreviewPASS24tests.
+Live desktop1422/phone390 selectedday/clear and exactamounts verified; in-app phone
+image mismatch is recorded separately from liveDOM/automatedmobileengine evidence.
+
+User-authorized synthetic November1–30 fullmonth lives in separate QA Only —
+November 2026 Purchase Reports company:26deliveries/78lines,2shops/3vendors,
+20activitydates/10quietdays, knownUSD18116.16 plus unknown-cost examples. Canonical
+POworkflow used, received_at backdates explicitly synthetic newfixtureonly. Root
+snapshotcomparison1066oldrowsunchanged/1109newexclusivelyQA. No existing inventory,
+commit,push,deploy. Signed-in QA report tab retained for usertesting.
+
+Latest request is PLAN ONLY: compare daily bars with histogram and replace supplier
+bars with pie/doughnut. Current tested dailydata and supplier currency totals can
+be reused. No bar/doughnut design implemented or dataset changed for that request.
+
+## December 7, 2026 — Daily bars and supplier doughnut implemented locally
+
+The subsequent user approval replaces the PLAN ONLY note above. See
+F-20261207-REPORTBARS01: purchase daily/compactbars reuse the same data and receipt
+filtercallback, supplierdoughnut slices/legend reuse existing supplierfilter. Exact
+amounts/share, topfive+Others expansion, zero/unknown and one-supplier states covered.
+No backend/schema/state/ledger additions; other stock/pricehistory linecharts remain.
+Local4173 live1422desktop/390phone NovemberQA Chino/Pomona verified supplier+day
+filters, clear, compact30bar parity, sticky receipt labels and unknownNov17costs.
+Full verify4276unitPASS/184DBskips,59units/5backup/13performance/build; focused54/54,
+independent frozen7pathreviewPASS17tests. Snapshot2175oldrows unchanged/zeroadditions.
+No new seed, existinginventory change, commit,push or deploy. Native mobile devices
+not exercised; responsive browser interaction/geometry and automatedtouch tests used.
+
+## December 7, 2026 — Reports staging delivery preflight
+
+User authorized committing/pushing all pending product changes and staging deploy,
+then live desktop/mobile chart/filter checks preserving inventory. Exact12 product
+source/test/docs paths selected; local artifacts and credentials remain excluded.
+F-20261207-REPORTFILTER01 caught and fixed before delivery: expensive-report day and
+supplier selections retain minimum-price scope through receipt reads/exports.
+Two distinct RED/GREEN interaction tests and independent review2UI+31API/domainPASS.
+Railway staging identity independently confirmed; baseline read-only snapshot spans
+258tables/381544existingrows. Existing DEMO Shop workflow receipts will be used;
+November QA month remains local, and no hosted import/stock seed is authorized here.

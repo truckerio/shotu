@@ -133,6 +133,41 @@ boundary + fresh-event/dwell/dedup/tenant checks, prove observed cadence with a
 real authorized tracked unit; manual vehicles continue unit-selection reminders.
 No claim of live geofence delivery and no provider settings changed in this plan.
 
+F-20261206-030 — Paid invoice document still says Amount due for original total
+Status: Open — confirmed during staging retest; no fix authorized in test-only task
+Environment: junior staging e6befda, December6,2026; isolated qa-fullflow-20261206b.
+Observed: required flow invoice731.13 with300.00 recorded shows431.13 balance
+in payment panel/statement, while its issued invoice preview/PDF labels731.13
+Amount due. Optional invoice paid731.13 has0.00 live balance but its invoice
+preview/PDF still says Amount due731.13. Balances and immutable snapshots agree;
+this is misleading document wording, not missing payments or wrong arithmetic.
+Evidence: fresh required/optional desktop/mobile downloads, independent review
+of all16browser PDFs (onepageeach), representative rendered invoice/statement.
+Canonical owners: shared/customer-document-template.js unconditional invoice
+Amount due; CustomerDocumentRenderer.jsx uses Original invoice total only for
+voided/superseded, not for an issued invoice with subsequent payments.
+Reason: customer could mistake the original document total for a current debt.
+Next: separately authorized wording/presentation fix preserving issued invoice
+snapshots and separate payment ledger, with behavioral PDF/UI regressions.
+Private evidence: staging-full-flows-retest-20261206 exports and service-after.json.
+
+F-20261206-031 — Document line Amount mixes tax-inclusive totals with pre-tax rates
+Status: Open — confirmed during staging retest; no fix authorized in test-only task
+Environment: same staging e6befda fresh QA estimates/invoices, desktop and phone.
+Observed:2fuel filters at32.00 display69.60 in unlabeled Amount column; subtotal
+690.00 plus tax41.13 gives correct731.13 total. Displayed line amounts sum731.13,
+while unit prices/subtotal are pre-tax. Same behavior in browser and downloaded
+estimate/invoice. Financial totals are correct; column meaning is unclear.
+Cause: customer-document-model.js amount selects line.total (includes tax), and
+both screen/print templates call it Amount while rendering pre-tax unitPrice and
+subtotal, with separate Tax. No new financial calculation defect demonstrated.
+Reason: a reader cannot reconcile quantity × unit price with the unlabeled amount.
+Next: choose consistent net/tax presentation in canonical screen/print projection;
+cover taxed/untaxed, discounts, inclusive pricing and mixed lines with regression
+checks before a separately authorized fix. Do not rewrite frozen issued records.
+Evidence:16fresh browser PDFs validated; six rendered representatives inspected;
+private exports required-desktop-estimate/invoice and optional-desktop-invoice.
+
 FIXED HISTORY
 =============
 
@@ -1081,6 +1116,29 @@ Prior completed current-workflow run47740351514 passes all requested feature
 gates but remains red on the pre-existing status-menu layout checkF029. Four
 later checks were not executed by that CI run. No entire-CI-green claim.
 
+December6,2026 — fresh full-flow staging retest on e6befda
+--------------------------------------------------------
+Fresh isolated QAcompany9d62026b, no existing stock reused. Hosted real HTTP
+flows both approval classifications: preset labor2hr/four physical lines,
+net690.00/tax41.13/total731.13, estimates and approval do not reserve, activation
+reserves selected PO tire, mechanic+manager close consumes/installs QA stock,
+invoices retain quote totals and exact receipt lineage. Anonymous payments401.
+Actual CUA1440desktop/389phone tests preset Apply fills existing rows and persists
+after reload (phone uses cards), completed workorder read-only, Service plans
+save/reload on both jobs, correct plan appears for selected truck/customer on
+next-job entry. Required payment300.00 leaves431.13; optional300.00+431.13 paid
+with0due. Payer/method/reference retained; live public summaries match ledger.
+Sixteen actual browser estimate/invoice/receipt/statement PDF downloads succeed
+across both flows and both widths; all onepage/valid, six rendered representatives
+readable without clipping. This uncovered wording/presentation F030/F031 above;
+there is no all-clear claim for document clarity. No code fix made.
+Fresh31,822,143byte backup precedes writes. All381163oldrows retain semantic
+values:381162exact hashes plus one Office preference.updated_at-only exception.
+All11991existing rows in86inventory/purchasing/custody tables unchanged;376new
+rows exclusively new QA company. Payments/plans leave QA stock and issuedinvoice/
+closedjob snapshots unchanged. Browser widths tested, no physical phones, real
+charges/messages or real GPS arrival claimed. No commit/push/deploy this retest.
+
 
 F-20261207-LAYOUT01 — Office collection pages stop above viewport bottom
 Status: Fixed locally; authenticated staging deployment verification pending.
@@ -1125,3 +1183,160 @@ saved externally under office-viewport-20261207. Local long-list and form/detail
 regressions remain71/71; fullverify4252unit pass. CI47879569933 still running at
 this documentation checkpoint; no full-CI-green claim. Subsequent evidence-only
 commit changes no runtime source. Existing unrelated dirty docs/artifacts kept.
+
+
+F-20261207-TESTVIEW01 — Emulated test viewport exceeded visible browser window
+Status: Test-environment mismatch confirmed and corrected; no product-code fix.
+Evidence: user Customers screenshot shows bottom missing and unused right strip.
+Old test tab reported1600x1000CSS viewport at90%zoom, device scale0.9, while
+native window1512x861. Earlier page.setViewportSize1440x900 left a fixed emulated
+render area; DOM bottom-gap measurements and Playwright viewport screenshots
+alone did not prove fit inside the actual visible native window. Retain earlier
+synthetic responsive checks as limited geometry evidence, not native-screen proof.
+Resolution: created authenticated local test context with viewport:null; no
+credentials printed/transmitted elsewhere. Closed only the old emulated staging
+tab, retained localhost/other tabs, brought clean Customers window to front.
+Native Customer first check1333x840viewport inside1200x843window; all8Office
+pages checked in native1680x956viewport/1512x861window (90%zoom), no outer
+scroll overflow, bottom gaps about4.33CSSpx and12pxouter corners. Loaded Customers
+shows3records, inner table gap21.44px/radius8px. Native viewportSize() is null.
+Screenshots .playwright-mcp/staging-customers-native-loaded.png and native-window
+captures. No product code, business data, inventory, commit, push or deployment.
+Future live visible-screen checks must use viewport:null; restore native sizing
+by closing emulated test tab/opening native context after responsive emulation.
+
+December7,2026 — Reports compact summary and receipt reading (local only)
+-----------------------------------------------------------------------
+F-20261207-REPORTS01 — Purchase context/column labels disappear while reading
+Status: Fixed locally — localhost4173 and automated browser checks verified.
+User-approved compact-summary/sparkline feature; no commit/push/deploy authorized.
+Canonical owners: ReportsWorkspace.jsx, ReportChart.jsx, reports-workspace.css.
+No shared table, global workspace file, API, financial calculation or inventory
+owner changed. Expanded/compact views reuse one ReportSummary and the same result:
+Received purchase value, Receipt lines, Suppliers, Needs review. Exact currencies
+remain separate, unknowns are not zero, and one recorded period stays a dot.
+Confirmed iteration defects: hidden compact row reserved a blank gap; Receipt
+details shared the compact row; receipt columns scrolled away; phone app shells'
+intermediate overflow blocked document stickiness. All addressed in scoped code:
+compact row is absolute above sticky receipt title, occupies zero flow height,
+actual observed heights set table-header offsets, Reports-only phone shells stop
+clipping the sticky layer while html retains horizontal clipping. Full charts
+stay mounted; Summary returns to overview/focus, row focus is revealed below the
+stack; reduced motion disables the fade. Filters/export/read scope reused.
+Regression evidence (normal test:unit-discovered browser file): initial feature
+RED1pass/3fail, phone-root RED3pass/1fail, title/columns RED2pass/2fail, reserved
+slot RED2pass/3fail, identical metrics RED1pass/4fail. Final Reports files27/27PASS
+at1440/820/390 incl no blank slot, fixed scroll range/title height, stacked labels,
+keyboard focus, unchanged URL, reduced motion, mixed currencies and original tests.
+Logs /tmp/reports-{compact-red,compact-phone-red,sticky-columns-red,empty-slot-red,
+same-summary-red,unified-final}.log. Guarded optional DB tests remain explicit.
+Full npm run verify PASS4256unit/184DBskips,59units,5backup,13performance plus
+structure/syntax/productionbuild. /tmp/reports-unified-verify.log. Private equivalent
+component harness Chromium and WebKit5/5 each; final WebKit screenshot inspected
+after fade completion, no overlap and all4metrics shown on phone. No physicalphone
+claim; in-app phone captures were inconsistent despite matching DOM/hit geometry.
+Live final4173: expanded chart-to-receipt-title gap52.54px (no blank summary slot);
+1622px desktop same USD2174.00/9/2/0 metrics, sticky summary206.95, title281.88,
+columns328.88 directly below title bottom328.93 (subpixel rounding). Filters/scope
+and Summary action retained. Earlier1440desktop and389phone responsive geometry
+also checked; phone width389/content389. Read-only Reports interaction only, no
+inventory/business-data writes. Source-only independent reviewPASS frozen4paths;
+all pre-existing untracked hashes and baseline document contents preserved.
+
+December7,2026 — Daily purchase chart and isolated month fixture (local only)
+-------------------------------------------------------------------------
+F-20261207-REPORTDAY01 — Sparse repeated trend total and period-replacing day drilldown
+Status: Fixed locally; approved daily-chart feature verified, no staging claim.
+Live baseline4173 Dec1–9 repeated USD2174.00 below the periodtotal and clicking
+Dec6 replaced the parentdate range. Canonical reports.service now returns dense,
+currency-separated daypoints for <=45days, reporttimezone boundaries, no_receipts
+zero, partial knownsubtotal and unknown-only null gaps. Longer spans retain prior
+week/month buckets; sparse export rows/ledger are unchanged. Shared ReportLine
+provides full/compact hover, touch, keyboard exactamounts; dayselection reads the
+same report API for receipt details only. Parenttotal/chart/range stay unchanged;
+Show full period clears selection. Selection is transient; reload restores parent
+period. Stale daily requests abort, pending/error rows cannot masquerade as the
+fullperiod, dayexports use their own definition/hash. Existing source filters,
+permissions, sticky table offsets, stock chart consumers and original evidence links
+remain in use. Regressions discovered in review: exact receipt href ignored by
+plot activation, tooltip overflow on390phone, unknown-only compact trend omitted.
+All fixed with behavioral RED/GREEN; no false known-zero/combinedcurrency chart.
+Tests: backend initial8PASS/3FAIL -> reports37PASS; route/export13PASS. New dayfilter
+RED failed missing Show full period -> GREEN. Chart interactions initial0/2 ->5/5.
+Pricehistoryhref RED ->GREEN; private pre-fix phone tooltip End overflow RED1/2 ->
+GREEN2/2; unknown-only compact selector RED0/1 ->GREEN1/1. Normal discovery includes
+all tests. Full npm run verify4268PASS/184guardedDBskips,59units,5backup,13performance,
+structure/syntax/buildPASS; then2additional compactselection tests1440/390PASS.
+Focused Reports+sharedstock46PASS; independent final frozen8path reviewPASS24tests.
+Logs /tmp/reports-{daily-service-red,daily-service-green,daily-route-export,
+day-filter-red,day-filter-green,tooltip-red,unknown-compact-red,daily-all-focused,
+compact-interaction,daily-verify-final}.log; chartlogs /tmp/report-chart-*.log.
+Live4173:1422desktop monthly QA Chino USD8323.97/36lines/3suppliers/1review; dayNov12
+USD1699.00 filters exact Nov12receiptrows while Nov1–30 total/range stays.390phone
+Nov30USD911.68 tooltip within144..246px; tapNov15 shows no receipts; clear restores.
+No horizontaloverflow; same30points compact. IAB phone image mismatch noted under
+REPORTS01 remains a tool limitation; mobile automation and liveDOM distinguished
+from physicaldevice proof. Source/test review fingerprint recorded before/after.
+
+F-20261207-REPORTDAYQA01 — Realistic month reporting evidence unavailable
+Status: Fixed locally — explicitly synthetic QA data, existing inventory preserved.
+User authorized one fullmonth for reporttesting. New company QA Only — November
+2026 Purchase Reports (b299cd21-8ce5-4999-8035-4c4857849fd7): Nov1–30,26canonical
+postedPOdeliveries,78lines,20activedates/10quietdays,2newshops/3vendors. Knownvalue
+USD18116.16,5unknowncostlines,1heldline. All stockposting is confined to the newQA
+company. Synthetic received_at dates touch only newfixture deliveryIDs; actual
+creation/posting timestamps retained. No existing history relabeled or imported.
+Backup made beforeseed; runtimeDB/socket verified (not .env's differentdatabase).
+Root final rowhash verification:1066pre-existingrows unchanged;1109newrows proven
+exclusivelyQAowned. Repeatfixture byte-identical, no duplicates; report30days
+reconcile to exactreceiptvalues and crossshop access negative404. Private evidence
+and0600credentials under orchestrator reports-daily-chart-20261207 task/fixture.
+All196preexistinguntrackedfilehashes unchanged, baseline docs preserved as prefix.
+No commit,push,deployment or existinginventory mutation.
+
+December7,2026 — Daily bars and supplier doughnut (local only)
+------------------------------------------------------------
+F-20261207-REPORTBARS01 — Purchase chart presentation requested after dailyline test
+Status: Fixed locally — approved bar/doughnut design implemented and verified.
+Live baseline NovemberQA Chino USD8323.97,36lines,3suppliers: dailyline and separate
+supplierhorizontalbars. User authorized dailybars, samecompactbars, supplierdoughnut
+and receiptfilters; no Git/deployment/datawrites. ReportChart's shared timeline now
+renders purchase-series bars only; other stock/pricehistory linecharts remain lines.
+Both full/compact bars reuse points, exacttooltip,keyboard,touch and daydetailcallback.
+Quietdays retain zero baseline; unknownprices are distinct outline markers and
+Unknown tooltip, never zero. Existing supplier callback drives slice/legend clicks;
+no new report state/API/inventory owners. SupplierDoughnut shows exactrecorded
+amounts/roundedshares, one-currency-per-series, a fullring for one positive supplier,
+no fake positive share for zero/unknown, topfive+Others expansion for >6suppliers.
+Money/share sums use exactdecimal integer arithmetic; numericconversion onlygeometry.
+Related obsolete singleperiod presentation CSS removed; no new dependencies.
+Automated RED/GREEN: dailybars expectedUI absent0/1 ->1/1; suppliercomponent3missing
+ringfailures ->3/3; supplierfilterintegration2missingringfailures ->2/2. Allnormal
+runner discovered. Focused Reports+sharedstock54/54PASS. Full npm run verify4276unit
+PASS/184guardedDBskips,59units,5backup,13performance,structure/syntax/buildPASS.
+Independent final7pathreviewPASS17tests with HEAD/hashes unchanged before/after.
+Logs /tmp/reports-{bars-red,bars-green,doughnut-integration-red,bars-doughnut-green,
+bars-doughnut-verify}.log; taskfreeze in orchestrator reports-bars-doughnut-20261207.
+Live4173: actual1422desktop/390phone. Month Chino30fullbars=30compactbars samekeys;
+knownsupplier proportions4208.44(50.6%)/2340.55(28.1%)/1774.98(21.3%) reconcile8323.97.
+Desktop sliceCrestline filters receipts/total4208.44; dayNov12 narrows to1506.20
+Crestline only while monthrange remainsNov1–30. Phone Arrowlegend filter total2340.55,
+dayNov12amount192.80; nohorizontaloverflow390/390, boundedtooltip144..246px. Sticky
+summary,title,columns remain stacked (summarybottom312.5/title312.5..358.99/columns359.5).
+Pomona realQA Nov17 shows29knownbars+1unknownmarker,4receiptcostsUnknown. Original
+QA month reused, no newrecords. Root repeatrowhash snapshot2175oldrowsUNCHANGED,
+zeroadditions across258tables excludingauthsessionhousekeeping. Existinginventory
+and all pre-existing source/untracked changes preserved. No commit,push or deploy.
+
+F-20261207-REPORTFILTER01 — Expensive chart drilldowns dropped the price cutoff
+Status: Fixed locally — awaiting staging deployment/retest in this delivery.
+Precommit independentreview found dayselection forced received_purchase_lines,
+so canonical repository disabled expensive-only minUnitPrice filtering; supplier
+selection likewise forced Purchases. This widened receipt rows/dayexports despite
+an expensive parent report. Both now preserve expensive kind/view and configured
+currency/minimum; receipt-row projection already supports that kind, so no newAPI.
+Two independent behavioral regressions: daily below-cutoff row RED2vs1, supplier
+REDPurchasesvsExpensive; both GREEN. Dayexport asserts same kind/threshold. Focused
+Reports47PASS; independent2UI+31repository/schema/service/route/export testsPASS.
+Logs /tmp/reports-expensive-{drill,supplier}-red.log and reports-staging-filter-green.log.
+All changes confined to alreadyauthorized ReportsWorkspace/behavior test paths.

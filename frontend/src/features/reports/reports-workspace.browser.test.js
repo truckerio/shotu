@@ -8,7 +8,8 @@ import { chromium } from "playwright";
 const { outputFiles } = buildSync({ stdin: { contents: `
   import React from 'react'; import { createRoot } from 'react-dom/client';
   import { ReportsWorkspace } from './ReportsWorkspace.jsx';
-  createRoot(document.getElementById('root')).render(<ReportsWorkspace locations={[{id:'first',name:'First shop',companyId:'company'},{id:'second',name:'Second shop',companyId:'company'}]}/>);
+  import '../../styles/workspace-consistency.css';
+  createRoot(document.getElementById('root')).render(<div className="inventory-workspace"><div className="inventory-section-surface"><ReportsWorkspace locations={[{id:'first',name:'First shop',companyId:'company'},{id:'second',name:'Second shop',companyId:'company'}]}/></div></div>);
 `, resolveDir: fileURLToPath(new URL('.', import.meta.url)), loader: 'jsx' }, bundle: true, write: false, outfile: '/virtual/reports.js', platform: 'browser', format: 'esm', jsx: 'automatic', logLevel: 'silent', define: { 'process.env.NODE_ENV': '"test"' } });
 
 let server; let browser; let base; const requests = [];
@@ -17,11 +18,96 @@ const result = { title: 'Received purchases', effectiveScope: { company: { name:
 before(async () => {
   server = createServer(async (req, res) => {
     if (req.url.startsWith('/api/office/reports/')) { let body = ''; for await (const chunk of req) body += chunk; requests.push({ path: req.url, body: JSON.parse(body || '{}') }); res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(req.url.endsWith('/ask') ? { state: 'complete', interpretation: { summary: 'Recorded receipts' }, result } : { result })); return; }
-    const asset = outputFiles.find((file) => req.url === `/${file.path.split('/').at(-1)}`); res.setHeader('content-type', asset ? (req.url.endsWith('.css') ? 'text/css' : 'text/javascript') : 'text/html'); res.end(asset?.contents || '<div id="root"></div><script type="module" src="/reports.js"></script>');
+    const asset = outputFiles.find((file) => req.url === `/${file.path.split('/').at(-1)}`); res.setHeader('content-type', asset ? (req.url.endsWith('.css') ? 'text/css' : 'text/javascript') : 'text/html'); res.end(asset?.contents || '<meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/reports.css"><div id="root"></div><script type="module" src="/reports.js"></script>');
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve)); base = `http://127.0.0.1:${server.address().port}`; browser = await chromium.launch({ headless: true });
 });
 after(async () => { await browser?.close(); await new Promise((resolve) => server?.close(resolve)); });
+
+async function longReport(page, points = [10, 30, 20], mixed = false, daily = false) {
+  const fixture = { ...result, coverage: { ...result.coverage, rowCount: 60, supplierCount: 2, reviewRows: 1 },
+    summaries: mixed ? [...result.summaries, { currency: 'CAD', value: '55.00' }] : result.summaries,
+    charts: [{ id: 'received-purchase-trend:USD', title: 'Purchase trend', kind: 'line', currency: 'USD', points: points.map((value, i) => ({ key: daily ? `2026-11-0${i+1}` : String(i), grain: daily ? "day" : undefined, label: `Period ${i + 1}`, value: String(value) })) }],
+    rows: Array.from({ length: 60 }, (_, i) => ({ ...result.rows[0], deliveryLineId: `receipt-${i}`, reference: `Receipt ${i}`, evidence: [{ type: 'delivery', href: `#receipt-${i}` }] })) };
+  await page.route('**/api/office/reports/run', route => route.fulfill({ json: { result: fixture } }));
+  await page.goto(`${base}/?reportLocation=second&reportCurrency=USD`);
+  // Exercise the actual shared desktop scroller; phones retain document scrolling.
+  await page.addStyleTag({ content: '@media(min-width:701px){.inventory-section-surface{height:650px}}' });
+  await page.addStyleTag({ content: 'html,body,#root{overflow-x:hidden}' });
+  await page.getByRole('heading', { name: 'Received purchases' }).waitFor();
+}
+
+for (const width of [1440, 820, 390]) test(`Receipt summary stays compact without moving rows at ${width}px`, async () => {
+  const page = await browser.newPage({ viewport: { width, height: 800 } });
+  try {
+    await longReport(page);
+    await page.getByText('View exact values', { exact: true }).click();
+    const heading = page.locator('.reports-records-heading');
+    await heading.waitFor({ timeout: 3000 });
+    const expandedGap = await page.evaluate(() => document.querySelector('.reports-records-heading h3').getBoundingClientRect().top - document.querySelector('.reports-charts').getBoundingClientRect().bottom);
+    assert.ok(expandedGap <= 80, 'Expanded charts must not leave an empty compact-summary slot: ' + expandedGap);
+    const original = await page.evaluate(() => ({ height: document.querySelector('.reports-records-heading').offsetHeight,
+      scrollHeight: (innerWidth > 700 ? document.querySelector('.reports-tab-content') : document.scrollingElement).scrollHeight }));
+    await page.getByRole('heading', { name: 'Receipt details' }).scrollIntoViewIfNeeded();
+    await page.evaluate(() => {
+      const records = document.querySelector('.reports-records');
+      const scroller = innerWidth > 700 ? document.querySelector('.reports-tab-content') : document.scrollingElement;
+      scroller.scrollTop += records.getBoundingClientRect().top - (innerWidth > 700 ? scroller.getBoundingClientRect().top : 0) + 150;
+    });
+    await page.waitForFunction(() => document.querySelector('.reports-records-heading')?.dataset.compact === 'true');
+    await page.waitForFunction(() => getComputedStyle(document.querySelector('.reports-minimized-row')).opacity === '1');
+    assert.equal(await heading.getByText('USD 1,234.5678', { exact: true }).isVisible(), true);
+    assert.equal(await heading.locator('svg .reports-day-bar').count(), 3);
+    const metricText = elements => elements.map(e => ({ label: e.querySelector('span').textContent, value: e.querySelector('strong').textContent }));
+    assert.deepEqual(await page.locator('.reports-compact-metrics article').evaluateAll(metricText), await page.locator('.reports-summary-grid article').evaluateAll(metricText), 'Expanded and minimized views retain the same labels and values');
+    const geometry = await page.evaluate(() => ({ height: document.querySelector('.reports-records-heading').offsetHeight,
+      scrollHeight: (innerWidth > 700 ? document.querySelector('.reports-tab-content') : document.scrollingElement).scrollHeight,
+      width: innerWidth, content: document.documentElement.scrollWidth }));
+    assert.equal(geometry.height, original.height, 'Compact state must not change heading height');
+    assert.equal(geometry.scrollHeight, original.scrollHeight, 'Scroll range must remain stable');
+    assert.ok(geometry.content <= geometry.width + 1);
+    const pinned = await heading.evaluate(e => ({ top: e.querySelector('.reports-minimized-row').getBoundingClientRect().top, root: innerWidth > 700 ? e.closest('.reports-tab-content').getBoundingClientRect().top : 0 }));
+    assert.ok(Math.abs(pinned.top - pinned.root) <= 1, 'Summary pins to the actual scroll viewport: ' + JSON.stringify(pinned));
+    const stack = await heading.evaluate(e => ({ title: e.querySelector('h3').getBoundingClientRect().top, summary: e.querySelector('.reports-compact-summary').getBoundingClientRect().bottom, bottom: e.getBoundingClientRect().bottom }));
+    assert.ok(stack.title >= stack.summary, 'Receipt details belongs below the minimized summary');
+    if (width > 760) {
+      const columns = await page.getByRole('columnheader', { name: 'Received', exact: true }).boundingBox();
+      assert.ok(Math.abs(columns.y - stack.bottom) <= 1, 'Column headers stay pinned below the summary/title stack');
+    }
+    const firstReceipt = page.getByRole('link', { name: 'Receipt 0', exact: true });
+    await firstReceipt.focus();
+    const focusBounds = await firstReceipt.evaluate(e => ({ top: e.getBoundingClientRect().top,
+      covered: Math.max(document.querySelector('.reports-records-heading').getBoundingClientRect().bottom,
+        innerWidth > 760 ? document.querySelector('.reports-table thead').getBoundingClientRect().bottom : 0) }));
+    assert.ok(focusBounds.top >= focusBounds.covered - 1, 'Keyboard focus remains below pinned headings');
+    // Focusing the first receipt may bring the overview back into view. Read
+    // further down again before exercising the compact-only Summary action.
+    await page.evaluate(() => { (innerWidth > 700 ? document.querySelector('.reports-tab-content') : document.scrollingElement).scrollTop += 500; });
+    await page.waitForFunction(() => document.querySelector('.reports-records-heading').dataset.compact === 'true');
+    assert.equal(await page.getByRole('button', { name: 'Period 1', exact: true }).count(), 1, 'Full chart controls remain mounted');
+    const route = new URL(page.url()).search;
+    await heading.getByRole('button', { name: 'Back to report summary' }).focus();
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => document.querySelector('.reports-records-heading')?.dataset.compact === 'false');
+    assert.equal(await page.getByRole('heading', { name: 'Received purchases' }).evaluate(e => e === document.activeElement), true);
+    assert.equal(new URL(page.url()).search, route, 'Summary navigation preserves scope and filters');
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    assert.equal(await heading.evaluate(e => getComputedStyle(e.querySelector('.reports-minimized-row')).transitionDuration), '0s');
+  } finally { await page.close(); }
+});
+
+test('Compact trend preserves one-period and separate-currency meanings', async () => {
+  const page = await browser.newPage();
+  try {
+    await longReport(page, [10]);
+    assert.equal(await page.locator('.reports-compact-summary svg .reports-day-bar').count(), 1);
+    assert.equal(await page.locator('.reports-compact-summary svg path').count(), 0);
+    assert.match(await page.locator('.reports-compact-summary').textContent(), /One period/);
+    await longReport(page, [10, 20], true);
+    assert.match(await page.locator('.reports-compact-summary').textContent(), /USD 1,234.5678.*CAD 55.00/);
+    assert.equal(await page.locator('.reports-compact-summary svg').count(), 0, 'Never combine currency trends');
+  } finally { await page.close(); }
+});
 
 test('Reports restores scope, uses the shared result renderer for Ask, and keeps exact decimal display', async () => {
   const page = await browser.newPage();
@@ -31,7 +117,7 @@ test('Reports restores scope, uses the shared result renderer for Ask, and keeps
     assert.equal(requests[0].body.locationIds[0], 'second');
     assert.equal(await page.getByText('Updated 2026-11-29 00:15:00 -08:00', { exact: false }).count(), 1);
     assert.equal(await page.getByText('2026-11-29 00:00:00 -08:00', { exact: true }).count(), 1);
-    assert.equal(await page.getByText('USD 1,234.5678', { exact: true }).count(), 3);
+    assert.equal(await page.getByText('USD 1,234.5678', { exact: true }).filter({ visible: true }).count(), 3);
     await page.getByText('About this report', { exact: true }).click();
     await page.getByText(/Missing costs/, { exact: false }).waitFor();
     await page.getByRole('button', { name: 'Next', exact: true }).click();
@@ -44,4 +130,36 @@ test('Reports restores scope, uses the shared result renderer for Ask, and keeps
     assert.equal(requests.at(-1).path, '/api/office/reports/ask');
     assert.equal(requests.at(-1).body.definition.locationIds[0], 'second');
   } finally { await page.close(); }
+});
+
+
+test('An unknown-only currency retains its same trend in minimized mode', async () => {
+  const page = await browser.newPage({viewport:{width:390,height:800}});
+  try {
+    const fixture={...result,summaries:[],coverage:{unknownCostRows:1,reviewRows:1,rowCount:1},charts:[{id:'received-purchase-trend:USD',title:'Unknown-cost trend',kind:'line',currency:'USD',points:[{key:'2026-11-01',label:'November 1',value:null,valueStatus:'unknown',grain:'day'}]}]};
+    await page.route('**/api/office/reports/run',route=>route.fulfill({json:fixture}));
+    await page.goto(`${base}/?reportLocation=second`);
+    await page.getByRole('heading',{name:'Received purchases',exact:true}).waitFor();
+    assert.equal(await page.locator('.reports-compact-summary svg').count(),1);
+    assert.equal(await page.locator('.reports-compact-summary svg circle').count(),0);
+    assert.match(await page.locator('.reports-compact-summary [role="slider"]').getAttribute('aria-valuetext'),/Unknown/);
+    assert.doesNotMatch(await page.locator('.reports-compact-summary').textContent(),/No trend data/);
+  } finally {await page.close();}
+});
+
+
+for(const width of [1440,390]) test(`Minimized trend selects daily receipt details at ${width}px`, async()=>{
+  const page=await browser.newPage({viewport:{width,height:800},hasTouch:width===390});
+  try{
+    await longReport(page,[10,30,20],false,true);
+    await page.evaluate(()=>{const records=document.querySelector('.reports-records');const scroller=innerWidth>700?document.querySelector('.reports-tab-content'):document.scrollingElement;scroller.scrollTop+=records.getBoundingClientRect().top-(innerWidth>700?scroller.getBoundingClientRect().top:0)+150;});
+    await page.waitForFunction(()=>document.querySelector('.reports-records-heading').dataset.compact==='true');
+    const compact=page.locator('.reports-compact-actions [role="slider"]');
+    await compact.focus();
+    await compact.press('Home'); await compact.press('ArrowRight'); await compact.press('Enter');
+    await page.getByRole('button',{name:'Show full period',exact:true}).waitFor();
+    assert.match(await page.locator('.reports-detail-title').textContent(),/2026-11-02/);
+    assert.equal(await page.locator('.reports-daily-bars .reports-day-bar').count(),3);
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+  }finally{await page.close();}
 });

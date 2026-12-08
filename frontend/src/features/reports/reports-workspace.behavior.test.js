@@ -53,9 +53,18 @@ before(async () => {
         res.end(JSON.stringify({ state: "complete", definition, interpretation: { summary: "Received purchases for October." }, result: result(definition) })); return;
       }
       if (body.locationIds[0] === "first" && req.headers["x-delay-test"]) await new Promise((resolve) => setTimeout(resolve, 150));
+      if (req.headers["x-day-delay"] && body.period.from === "2026-11-15" && body.period.to === "2026-11-15") await new Promise(resolve => setTimeout(resolve, 250));
+      if (req.headers["x-day-error"] && body.period.from === body.period.to) { res.statusCode = 503; res.end(JSON.stringify({ error: "Day receipts unavailable." })); return; }
       const data = result(body);
-      if (req.headers["x-multi-period"] && data.kind === "received_purchase_trend") {
-        data.charts[0].points = [
+      if (req.headers["x-supplier-chart"]) {
+        data.options.suppliers = [{id:"supplier-a",name:"Supplier A"},{id:"supplier-b",name:"Supplier B"}];
+        data.charts.push({id:"received-purchase-suppliers:USD",title:"Purchases by supplier",kind:"bar",currency:"USD",points:[{key:"supplier-a",label:"Supplier A",value:"75.00"},{key:"supplier-b",label:"Supplier B",value:"150.00"}]});
+        if (body.filters.supplierId) data.rows[0].supplier.name = body.filters.supplierId === "supplier-a" ? "Supplier A" : "Supplier B";
+      }
+      if (req.headers["x-expensive-drill"] && data.kind === "expensive_received_purchases") data.charts.push({ id:"received-purchase-trend:USD", title:"Received value", kind:"line", currency:"USD", points:[] });
+      if (req.headers["x-expensive-drill"] && data.kind !== "expensive_received_purchases") data.rows.push({ ...data.rows[0],deliveryLineId:"cheap",unitCost:"25.00",receivedPurchaseValue:"25.00" });
+      if ((req.headers["x-multi-period"] || req.headers["x-expensive-drill"]) && ["received_purchase_trend","expensive_received_purchases"].includes(data.kind)) {
+        data.charts.find(chart => chart.id.startsWith("received-purchase-trend:")).points = [
           { key: "2026-11-01", label: "November 1", grain: "day", value: "0.00" },
           { key: "2026-11-15", label: "November 15", grain: "day", value: "75.00" },
           { key: "2026-11-29", label: "November 29", grain: "day", value: "150.00" },
@@ -178,7 +187,7 @@ test("Ask refinements drive follow-ups and exports, while a provider outage pres
   } finally { await page.close(); }
 });
 
-test("trend displays actual period values, supports a line chart and can return to contributing receipts", async () => {
+test("trend displays actual period values, supports daily bars and can return to contributing receipts", async () => {
   const page = await newPage();
   try {
     await page.goto(`${base}/?reportLocation=second&reportView=trend&reportFrom=2026-11-01&reportTo=2026-11-29`);
@@ -274,7 +283,7 @@ test("a single recorded period uses a compact honest summary instead of a mostly
   try {
     await page.goto(`${base}/?reportLocation=second&reportView=trend&reportFrom=2026-11-01&reportTo=2026-11-29`);
     await page.getByRole("heading", { name: "Receipt trend", exact: true }).waitFor();
-    assert.equal(await page.locator(".reports-line-chart").count(), 0);
+    assert.equal(await page.locator(".reports-daily-bars").count(), 1);
     await page.getByText("One period recorded", { exact: true }).waitFor();
     const chart = await page.locator(".reports-chart").boundingBox();
     assert.ok(chart.height < 240);
@@ -288,11 +297,11 @@ test("multi-period charts have readable axes, inset markers and keyboard-accessi
   const page = await newPage({ extraHTTPHeaders: { "x-multi-period": "1" }, viewport: { width: 768, height: 1024 } });
   try {
     await page.goto(`${base}/?reportLocation=second&reportView=trend&reportFrom=2026-11-01&reportTo=2026-11-29`);
-    const chart = page.getByRole("img", { name: "Received value line chart", exact: true });
+    const chart = page.getByRole("img", { name: "Received value bar chart", exact: true });
     await chart.waitFor();
     assert.notEqual(await chart.getAttribute("preserveAspectRatio"), "none");
     assert.equal(await chart.locator("text").count(), 5);
-    const markers = await chart.locator("circle").evaluateAll(nodes => nodes.map(node => ({ x: Number(node.getAttribute("cx")), y: Number(node.getAttribute("cy")) })));
+    const markers = await chart.locator(".reports-day-bar").evaluateAll(nodes => nodes.map(node => ({ x: Number(node.getAttribute("x")), y: Number(node.getAttribute("y")) })));
     assert.equal(markers.length, 3);
     for (const width of [768, 390]) {
       await page.setViewportSize({ width, height: 1024 });
@@ -303,7 +312,8 @@ test("multi-period charts have readable axes, inset markers and keyboard-accessi
     await page.getByText("View exact values", { exact: true }).click();
     const point = page.getByRole("button", { name: "November 15", exact: true });
     await point.focus(); await page.keyboard.press("Enter");
-    await page.getByRole("heading", { name: "Receipts for second", exact: true }).waitFor();
+    await page.getByRole("button", { name: "Show full period", exact: true }).waitFor();
+    await page.getByRole("link", { name: "QA receipt", exact: true }).waitFor();
     assert.equal(requests.at(-1).body.period.from, "2026-11-15");
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
   } finally { await page.close(); }
@@ -453,4 +463,112 @@ test("choosing a real catalog result applies its normalized id and persists pric
     await page.getByRole("heading", { name: "Receipts for second", exact: true }).waitFor();
     assert.equal(requests.at(-1).body.filters.catalogPartId, "selected-catalog-part");
   } finally { await page.close(); }
+});
+
+
+test("selecting a daily value filters only receipts and clearing restores the period", async () => {
+  const page = await newPage({ extraHTTPHeaders: { "x-multi-period": "1" } });
+  const start = requests.length;
+  try {
+    await page.goto(`${base}/?reportLocation=second&reportView=trend&reportFrom=2026-11-01&reportTo=2026-11-29`);
+    await page.getByText("View exact values", {exact:true}).click();
+    await page.getByRole("button", {name:"November 15",exact:true}).click();
+    await page.getByRole("button", {name:"Show full period",exact:true}).waitFor();
+    assert.equal(new URL(page.url()).searchParams.get("reportFrom"), "2026-11-01");
+    assert.equal(new URL(page.url()).searchParams.get("reportTo"), "2026-11-29");
+    assert.equal(requests.at(-1).body.kind, "received_purchase_lines");
+    assert.equal(requests.at(-1).body.period.from, "2026-11-15");
+    assert.equal(requests.at(-1).body.period.to, "2026-11-15");
+    assert.equal(requests.at(-1).body.filters.currency, "USD");
+    await page.getByRole("heading", {name:"Receipt trend",exact:true}).waitFor();
+    await page.getByRole("link", {name:"QA receipt",exact:true}).waitFor();
+    assert.equal(requests.slice(start).filter(r=>r.body.kind==="received_purchase_trend").length,1);
+    await page.getByRole("button",{name:"Show full period",exact:true}).click();
+    await page.getByRole("heading",{name:"By period",exact:true}).waitFor();
+  } finally { await page.close(); }
+});
+
+
+test("day errors keep the period chart, hide unrelated rows and prevent a misleading export", async () => {
+  const page = await newPage({extraHTTPHeaders:{"x-multi-period":"1","x-day-error":"1"}});
+  try {
+    await page.goto(`${base}/?reportLocation=second&reportView=trend&reportFrom=2026-11-01&reportTo=2026-11-29`);
+    await page.getByText("View exact values",{exact:true}).click();
+    await page.getByRole("button",{name:"November 15",exact:true}).click();
+    await page.getByRole("alert").filter({hasText:"Day receipts unavailable."}).waitFor();
+    assert.equal(await page.locator(".reports-table tbody tr").count(),0);
+    assert.equal(await page.getByRole("button",{name:/Export/}).isEnabled(),false);
+    await page.getByRole("heading",{name:"Receipt trend",exact:true}).waitFor();
+    await page.getByRole("button",{name:"Show full period",exact:true}).click();
+    await page.getByRole("heading",{name:"By period",exact:true}).waitFor();
+  } finally {await page.close();}
+});
+
+test("late daily rows cannot replace a newer day and export uses the selected day's scope", async () => {
+  const page = await newPage({extraHTTPHeaders:{"x-multi-period":"1","x-day-delay":"1"}});
+  try {
+    await page.goto(`${base}/?reportLocation=second&reportView=trend&reportFrom=2026-11-01&reportTo=2026-11-29`);
+    await page.getByText("View exact values",{exact:true}).click();
+    await page.getByRole("button",{name:"November 15",exact:true}).click();
+    await page.getByRole("button",{name:"November 29",exact:true}).click();
+    await page.getByRole("link",{name:"QA receipt",exact:true}).waitFor();
+    await page.waitForTimeout(300);
+    await page.getByRole("button",{name:/Export/}).click();
+    await page.getByRole("menuitem",{name:"Export CSV",exact:true}).click();
+    await page.getByRole("alert").waitFor();
+    assert.deepEqual(requests.at(-1).body.definition.period,{from:"2026-11-29",to:"2026-11-29",dateBasis:"received_at"});
+    assert.equal(requests.at(-1).body.definition.filters.currency,"USD");
+    assert.equal(new URL(page.url()).searchParams.get("reportFrom"),"2026-11-01");
+  } finally {await page.close();}
+});
+
+
+for(const width of [1440,390]) test(`Supplier doughnut and legend filter receipt scope at ${width}px`, async()=>{
+  const page=await newPage({viewport:{width,height:900},hasTouch:width===390,extraHTTPHeaders:{"x-supplier-chart":"1"}});
+  try{
+    await page.goto(`${base}/?reportLocation=second&reportFrom=2026-11-01&reportTo=2026-11-29`);
+    const ring=page.locator('.reports-supplier-doughnut');await ring.waitFor();
+    await ring.getByRole('button',{name:'Supplier A',exact:true}).click();
+    await page.getByRole('button',{name:'Clear supplier filter: Supplier A',exact:true}).waitFor();
+    assert.equal(requests.at(-1).body.filters.supplierId,'supplier-a');
+    assert.equal(requests.at(-1).body.period.from,'2026-11-01');
+    await page.locator('.reports-table').getByText('Supplier A',{exact:true}).waitFor();
+    await page.getByRole('button',{name:'Clear supplier filter: Supplier A',exact:true}).click();
+    await page.getByRole('heading',{name:'Receipts for second',exact:true}).waitFor();
+    assert.equal(requests.at(-1).body.filters.supplierId,undefined);
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+  }finally{await page.close();}
+});
+
+
+test("expensive chart filters and day exports retain the minimum unit price", async()=>{
+  const page=await newPage({extraHTTPHeaders:{"x-expensive-drill":"1","x-supplier-chart":"1"}});
+  try{
+    await page.goto(`${base}/?reportLocation=second&reportView=expensive&reportMin=100&reportCurrency=USD&reportFrom=2026-11-01&reportTo=2026-11-29`);
+    await page.getByText("View exact values",{exact:true}).click();
+    await page.getByRole("button",{name:"November 15",exact:true}).click();
+    await page.getByRole("link",{name:"QA receipt",exact:true}).waitFor();
+    assert.equal(await page.locator(".reports-table tbody tr").count(),1,"Do not include the below-cutoff receipt");
+    assert.equal(requests.at(-1).body.kind,"expensive_received_purchases");
+    assert.equal(requests.at(-1).body.filters.minUnitPrice,"100");
+    await page.getByRole("button",{name:/Export/}).click();await page.getByRole("menuitem",{name:"Export CSV",exact:true}).click();await page.getByRole("alert").waitFor();
+    assert.equal(requests.at(-1).body.definition.kind,"expensive_received_purchases");
+    assert.equal(requests.at(-1).body.definition.filters.minUnitPrice,"100");
+  }finally{await page.close();}
+});
+
+
+test("expensive supplier selection keeps receipts above the selected minimum", async()=>{
+  const page=await newPage({extraHTTPHeaders:{"x-expensive-drill":"1","x-supplier-chart":"1"}});
+  try{
+    await page.goto(`${base}/?reportLocation=second&reportView=expensive&reportMin=100&reportCurrency=USD&reportFrom=2026-11-01&reportTo=2026-11-29`);
+    await page.locator(".reports-supplier-legend").getByRole("button",{name:"Supplier A",exact:true}).click();
+    await page.getByRole("button",{name:"Clear supplier filter: Supplier A",exact:true}).waitFor();
+    await page.getByRole("link",{name:"QA receipt",exact:true}).waitFor();
+    assert.equal(new URL(page.url()).searchParams.get("reportView"),"expensive");
+    assert.equal(requests.at(-1).body.kind,"expensive_received_purchases");
+    assert.equal(requests.at(-1).body.filters.minUnitPrice,"100");
+    assert.equal(requests.at(-1).body.filters.supplierId,"supplier-a");
+    assert.equal(await page.locator(".reports-table tbody tr").count(),1);
+  }finally{await page.close();}
 });

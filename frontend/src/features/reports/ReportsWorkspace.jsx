@@ -10,7 +10,7 @@ import { OperationalDataCell, OperationalDataRow, OperationalDataTable } from ".
 import { reportRouteState, replaceReportRoute } from "../../app/routes/route-state.js";
 import { InventoryReports } from "../inventory/InventoryReports.jsx";
 import { drilldownPeriod } from "./report-period.js";
-import { formatReportMoney, ReportChart } from "./ReportChart.jsx";
+import { formatReportMoney, ReportChart, ReportSparkline } from "./ReportChart.jsx";
 import "./reports-workspace.css";
 
 const VIEWS = [
@@ -45,24 +45,83 @@ function definitionFor(state, locations) {
 const money = formatReportMoney;
 function rowText(row, key) { return key ? String(row?.[key] ?? "Unknown") : "Unknown"; }
 
-export function ReportResultRenderer({ result, onPageChange, onPointAction }) {
-  const rows = Array.isArray(result?.rows) ? result.rows : [];
+function ReportSummary({ summaries, coverage, compact = false }) {
+  return <div className={compact ? "reports-compact-metrics" : "reports-summary-grid"}>
+    <article className="reports-primary-value"><span>Received purchase value</span><strong>{summaries.length ? summaries.map(summary => money(summary.currency, summary.value)).join(" · ") : "No recorded cost"}</strong>{compact ? coverage.unknownCostRows > 0 ? <small>Known prices only</small> : null : <small>{coverage.unknownCostRows > 0 ? "Known prices only · " : ""}Usable PO receipts · Delivery and tax excluded</small>}</article>
+    <article><span>Receipt lines</span><strong>{coverage.rowCount ?? "Unknown"}</strong></article>
+    <article><span>Suppliers</span><strong>{coverage.supplierCount ?? "Unknown"}</strong></article>
+    <article className={coverage.reviewRows > 0 ? "reports-review-value" : ""}><span>Needs review</span><strong>{coverage.reviewRows ?? "Unknown"}</strong></article>
+  </div>;
+}
+
+export function ReportResultRenderer({ result, onPageChange, onPointAction, detail, onClearDay }) {
+  const reportRef = useRef(null), recordsRef = useRef(null), overviewRef = useRef(null);
+  const [compact, setCompact] = useState(false);
+  const [headerHeight, setHeaderHeight] = useState(0);
+  const [summaryHeight, setSummaryHeight] = useState(0);
+  const records = detail ? detail.result : result;
+  const rows = Array.isArray(records?.rows) ? records.rows : [];
   const charts = Array.isArray(result?.charts) ? result.charts : [];
   const coverage = result?.coverage || {};
   const scope = result?.effectiveScope || {};
-  const isTrend = result?.kind === "received_purchase_trend";
-  return <section className="reports-result" aria-live="polite">
+  const isTrend = !detail && result?.kind === "received_purchase_trend";
+  const summaries = Array.isArray(result?.summaries) ? result.summaries : null;
+  const trends = charts.filter(chart => chart.id?.startsWith("received-purchase-trend:"));
+  const trend = trends.length === 1 ? trends[0] : null;
+  useEffect(() => {
+    if (!summaries) return;
+    let frame;
+    const measure = () => {
+      const records = recordsRef.current;
+      const header = records.querySelector('.reports-records-heading');
+      const summarySize = header.querySelector('.reports-minimized-row').offsetHeight;
+      setSummaryHeight(summarySize);
+      setHeaderHeight(header.offsetHeight + summarySize);
+      const container = reportRef.current?.closest(".reports-tab-content");
+      const top = container && /auto|scroll/.test(getComputedStyle(container).overflowY) ? container.getBoundingClientRect().top + container.clientTop : 0;
+      setCompact(records.getBoundingClientRect().top + parseFloat(getComputedStyle(records).paddingTop) <= top + summarySize + 1);
+    };
+    const schedule = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(measure); };
+    const observer = new ResizeObserver(schedule);
+    observer.observe(reportRef.current);
+    observer.observe(recordsRef.current.querySelector('.reports-minimized-row'));
+    window.addEventListener("scroll", schedule, true);
+    window.addEventListener("resize", schedule);
+    measure();
+    return () => { observer.disconnect(); cancelAnimationFrame(frame); window.removeEventListener("scroll", schedule, true); window.removeEventListener("resize", schedule); };
+  }, [result]);
+  const showOverview = () => {
+    overviewRef.current.focus({ preventScroll: true });
+    overviewRef.current.scrollIntoView({ block: "start", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
+  };
+  const revealFocusedRow = (event) => {
+    const heading = recordsRef.current.querySelector(".reports-records-heading");
+    const columns = recordsRef.current.querySelector("thead");
+    const bottom = Math.max(heading.getBoundingClientRect().bottom, columns?.getBoundingClientRect().bottom || 0);
+    if (compact && !heading.contains(event.target) && event.target.getBoundingClientRect().top < bottom) event.target.scrollIntoView({ block: "center", behavior: "instant" });
+  };
+  return <section ref={reportRef} className="reports-result" aria-live="polite">
     <header className="reports-result-heading">
-      <h2>{result?.title || "Report"}</h2>
+      <h2 ref={overviewRef} tabIndex={-1}>{result?.title || "Report"}</h2>
     </header>
-    {Array.isArray(result?.summaries) ? <div className="reports-summary-grid">
-      <article className="reports-primary-value"><span>Received purchase value</span><strong>{result.summaries.length ? result.summaries.map((summary) => money(summary.currency, summary.value)).join(" · ") : "No recorded cost"}</strong><small>{coverage.unknownCostRows > 0 ? "Known prices only · " : ""}Usable PO receipts · Delivery and tax excluded</small></article>
-      <article><span>Receipt lines</span><strong>{coverage.rowCount ?? "Unknown"}</strong></article>
-      <article><span>Suppliers</span><strong>{coverage.supplierCount ?? "Unknown"}</strong></article>
-      <article className={coverage.reviewRows > 0 ? "reports-review-value" : ""}><span>Needs review</span><strong>{coverage.reviewRows ?? "Unknown"}</strong></article>
-    </div> : null}
-    {charts.length ? <div className="reports-charts">{charts.map((chart) => <ReportChart chart={chart} key={chart.id} onPointAction={onPointAction} />)}</div> : null}
-    <section className="reports-records"><h3>{isTrend ? "By period" : "Receipt details"}</h3>
+    {summaries ? <ReportSummary summaries={summaries} coverage={coverage} /> : null}
+    {charts.length ? <div className="reports-charts">{charts.map((chart) => <ReportChart chart={chart} key={chart.id} onPointAction={onPointAction} selectedDay={detail?.day} />)}</div> : null}
+    <section ref={recordsRef} className="reports-records" style={{ "--report-sticky-height": `${headerHeight}px`, "--report-summary-height": `${summaryHeight}px` }} onFocusCapture={summaries ? revealFocusedRow : undefined}>
+      {summaries ? <header className="reports-records-heading" data-compact={compact}>
+        <div className="reports-minimized-row" aria-hidden={!compact}>
+        <div className="reports-records-title"><strong>{result?.title || "Report"}</strong><span className="reports-compact-context">{scope.locations?.map(location => location.name).filter(Boolean).join(", ")}{scope.period ? ` · ${scope.period.from} – ${scope.period.to}` : ""}</span></div>
+        <div className="reports-compact-summary" aria-hidden={!compact}>
+          <ReportSummary summaries={summaries} coverage={coverage} compact />
+          <div className="reports-compact-actions">{summaries.length <= 1 ? <ReportSparkline chart={trend} onPointAction={onPointAction} selectedDay={detail?.day} interactiveDisabled={!compact} /> : null}
+          <button type="button" onClick={showOverview} aria-label="Back to report summary" tabIndex={compact ? 0 : -1} disabled={!compact}>
+            <span>Summary ↑</span>
+          </button></div>
+        </div>
+        </div>
+        <div className="reports-detail-title"><h3>{isTrend ? "By period" : "Receipt details"}</h3>{detail ? <><span>{detail.day}{detail.currency ? ` · ${detail.currency}` : ""}</span><Button onClick={onClearDay}>Show full period</Button></> : null}</div>
+      </header> : <h3>{isTrend ? "By period" : "Receipt details"}</h3>}
+      {detail?.busy ? <p role="status">Loading receipts for {detail.day}…</p> : null}
+      {detail?.error ? <p className="reports-error" role="alert">{detail.error}</p> : null}
       {isTrend ? <OperationalDataTable ariaLabel={result?.title || "Report rows"} columns={[{ id: "period", label: "Period", isRowHeader: true }, { id: "value", label: "Received purchase value" }]} className="reports-table">
         {rows.map((row, index) => <OperationalDataRow id={`trend-${index}`} key={`trend-${index}`}><OperationalDataCell label="Period">{row.label || "Unknown"}</OperationalDataCell><OperationalDataCell label="Received purchase value">{money(row.currency, row.value)}</OperationalDataCell></OperationalDataRow>)}
       </OperationalDataTable> : <OperationalDataTable ariaLabel={result?.title || "Report rows"} columns={ROW_COLUMNS} className="reports-table">
@@ -79,8 +138,8 @@ export function ReportResultRenderer({ result, onPageChange, onPointAction }) {
           </OperationalDataRow>;
         })}
       </OperationalDataTable>}
-      {!rows.length ? <p className="reports-empty">No recorded receipts match this view.</p> : null}
-      {result?.pagination?.pageCount > 1 ? <nav className="reports-pagination" aria-label="Report pages"><Button disabled={result.pagination.page <= 1} onClick={() => onPageChange?.(result.pagination.page - 1)}>Previous</Button><span>Page {result.pagination.page} of {result.pagination.pageCount} · {result.pagination.total} records</span><Button disabled={result.pagination.page >= result.pagination.pageCount} onClick={() => onPageChange?.(result.pagination.page + 1)}>Next</Button></nav> : null}
+      {!rows.length && !detail?.busy && !detail?.error ? <p className="reports-empty">No recorded receipts match this view.</p> : null}
+      {records?.pagination?.pageCount > 1 ? <nav className="reports-pagination" aria-label="Report pages"><Button disabled={records.pagination.page <= 1} onClick={() => onPageChange?.(records.pagination.page - 1)}>Previous</Button><span>Page {records.pagination.page} of {records.pagination.pageCount} · {records.pagination.total} records</span><Button disabled={records.pagination.page >= records.pagination.pageCount} onClick={() => onPageChange?.(records.pagination.page + 1)}>Next</Button></nav> : null}
     </section>
     <details className="reports-coverage"><summary>About this report</summary><div>
       <p className="reports-source-note">Shows purchase-order receipts at recorded prices. Direct receipts, card spending, delivery and tax are not included.</p>
@@ -101,14 +160,16 @@ export function ReportsWorkspace({ locations = [] }) {
   const readRoute = useCallback(() => reportRouteState(undefined, locations), [locations]);
   const [state, setState] = useState(readRoute);
   const [result, setResult] = useState(null); const [error, setError] = useState(""); const [busy, setBusy] = useState(false); const [exportBusy, setExportBusy] = useState(false); const [question, setQuestion] = useState(""); const [clarification, setClarification] = useState(null); const requestRef = useRef(0); const controllerRef = useRef(null);
+  const [daySelection, setDaySelection] = useState(null);
+  const [dayResult, setDayResult] = useState(null);
   const cancel = useCallback(() => { requestRef.current += 1; controllerRef.current?.abort(); controllerRef.current = null; setBusy(false); }, []);
-  useEffect(() => { const restore = () => { cancel(); setState(readRoute()); setResult(null); setError(""); }; window.addEventListener("popstate", restore); return () => { window.removeEventListener("popstate", restore); cancel(); }; }, [cancel, readRoute]);
+  useEffect(() => { const restore = () => { cancel(); setDaySelection(null); setState(readRoute()); setResult(null); setError(""); }; window.addEventListener("popstate", restore); return () => { window.removeEventListener("popstate", restore); cancel(); }; }, [cancel, readRoute]);
   useEffect(() => {
     if (!locations.length) return;
     const routed = reportRouteState(undefined, locations);
     setState((current) => current.locationId === routed.locationId && current.unavailableLocation === routed.unavailableLocation ? current : { ...current, locationId: routed.locationId, unavailableLocation: routed.unavailableLocation });
   }, [locations]);
-  const update = useCallback((patch) => { cancel(); setResult(null); setState((current) => { const next = { ...current, ...patch, unavailableLocation: false, page: patch.page === undefined && Object.keys(patch).some((key) => key !== "page") ? 1 : patch.page ?? current.page }; replaceReportRoute(next); return next; }); }, [cancel]);
+  const update = useCallback((patch) => { setDaySelection(null); cancel(); setResult(null); setState((current) => { const next = { ...current, ...patch, unavailableLocation: false, page: patch.page === undefined && Object.keys(patch).some((key) => key !== "page") ? 1 : patch.page ?? current.page }; replaceReportRoute(next); return next; }); }, [cancel]);
   const definition = useMemo(() => definitionFor(state, locations), [state, locations]);
   const selectedLocation = locations.find((location) => location.id === state.locationId);
   const isStockView = state.view === "stock" || state.view === "stock-cost";
@@ -166,16 +227,39 @@ export function ReportsWorkspace({ locations = [] }) {
     }
   }, [cancel, definition, state.view]);
   useEffect(() => { if (state.tab === "reports" && !isStockView && !state.unavailableLocation && !(state.view === "prices" && !state.partId)) void run(); }, [isStockView, run, state.partId, state.tab, state.unavailableLocation, state.view]);
+  const activeDay = daySelection?.source === result ? daySelection : null;
+  useEffect(() => {
+    if (!activeDay) return;
+    const controller = new AbortController();
+    const base = result.definition || definition;
+    const dayDefinition = { ...base, kind: base.kind === "expensive_received_purchases" ? base.kind : "received_purchase_lines", period: { ...base.period, from: activeDay.day, to: activeDay.day }, filters: { ...base.filters, ...(activeDay.currency ? { currency: activeDay.currency } : {}) }, page: activeDay.page, sort: "newest" };
+    setDayResult({ selection: activeDay, busy: true });
+    (async () => {
+      try {
+        const response = await fetch("/api/office/reports/run", { method: "POST", credentials: "same-origin", signal: controller.signal, headers: { "content-type": "application/json", accept: "application/json" }, body: JSON.stringify(dayDefinition) });
+        const payload = await response.json();
+        if (!response.ok) throw new Error(payload.error?.message || payload.error || "Could not load this day's receipts.");
+        if (!controller.signal.aborted) setDayResult({ selection: activeDay, result: { ...(payload.result || payload), definition: payload.definition || payload.result?.definition || dayDefinition } });
+      } catch (failure) { if (!controller.signal.aborted) setDayResult({ selection: activeDay, error: failure.message }); }
+    })();
+    return () => controller.abort();
+  }, [activeDay, result, definition]);
+  const detail = activeDay ? { ...activeDay, ...(dayResult?.selection === activeDay ? dayResult : { busy: true }) } : null;
   const selectPart = (part) => update({ partId: part.id, partQuery: part.partNumber });
-  const download = async (format) => { if (!result) return; setExportBusy(true); setError(""); try { await exportReport(result.definition || definition, result, format); } catch (failure) { setError(failure.message); } finally { setExportBusy(false); } };
+  const download = async (format) => { const target = detail ? detail.result : result; if (!target) return; setExportBusy(true); setError(""); try { await exportReport(target.definition || definition, target, format); } catch (failure) { setError(failure.message); } finally { setExportBusy(false); } };
   const changePage = (page) => {
+    if (activeDay) { setDaySelection({ ...activeDay, page }); return; }
     if (!result) return;
     const nextDefinition = { ...(result.definition || definition), page };
     update({ page });
     if (state.tab === "ask") void run("/api/office/reports/run", nextDefinition);
   };
   const openPoint = (chart, point) => {
-    const patch = { tab: "reports", view: "purchases", currency: point.currency || chart.currency || state.currency };
+    if (point.grain === "day" && chart.id?.startsWith("received-purchase-trend:")) {
+      setDaySelection({ source: result, day: point.key, currency: point.currency || chart.currency || state.currency, page: 1 });
+      return;
+    }
+    const patch = { tab: "reports", view: result?.definition?.kind === "expensive_received_purchases" ? "expensive" : "purchases", currency: point.currency || chart.currency || state.currency };
     if (chart.id?.startsWith("received-purchase-suppliers:")) patch.supplierId = point.key;
     if (chart.id?.startsWith("received-purchase-trend:")) Object.assign(patch, drilldownPeriod(point, result?.effectiveScope?.period || result?.definition?.period));
     update(patch);
@@ -209,7 +293,7 @@ export function ReportsWorkspace({ locations = [] }) {
       <div className="reports-toolbar-actions">
         <div className="reports-view"><Dropdown aria-label="Report view" value={state.view} onChange={(event) => { const view = event.target.value; update({ view, ...(["stock", "stock-cost"].includes(view) ? { tab: "reports" } : {}) }); }}>{VIEWS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</Dropdown></div>
         {filters}
-        {result ? <MenuTrigger><AriaButton className="reports-export-trigger" isDisabled={exportBusy}>Export <span aria-hidden="true">⌄</span></AriaButton><Popover className="reports-export-popover" placement="bottom end"><Menu aria-label="Export report"><MenuItem onAction={() => download("csv")}>Export CSV</MenuItem><MenuItem onAction={() => download("pdf")}>Export PDF</MenuItem></Menu></Popover></MenuTrigger> : null}
+        {result ? <MenuTrigger><AriaButton className="reports-export-trigger" isDisabled={exportBusy || Boolean(detail && !detail.result)}>Export <span aria-hidden="true">⌄</span></AriaButton><Popover className="reports-export-popover" placement="bottom end"><Menu aria-label="Export report"><MenuItem onAction={() => download("csv")}>Export CSV</MenuItem><MenuItem onAction={() => download("pdf")}>Export PDF</MenuItem></Menu></Popover></MenuTrigger> : null}
       </div>
     </header>
     {state.unavailableLocation ? <p role="alert">This shop is unavailable. Choose a shop.</p> : null}
@@ -236,7 +320,7 @@ export function ReportsWorkspace({ locations = [] }) {
       {isPriceHistory && !state.partId ? <p className="reports-empty" role="status">Choose a part in Filters to see its recorded price history.</p> : null}
       {isStockView ? <InventoryReports embedded locations={locations} locationId={state.locationId} onLocationChange={(locationId) => update({ locationId })} period={scopedStockPeriod} timezone={Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"} usageView={state.view === "stock-cost" ? "cost" : "usage"} currency={state.currency || "USD"} /> : null}
     </>}
-    {result ? <ReportResultRenderer result={result} onPageChange={changePage} onPointAction={openPoint} /> : null}
+    {result ? <ReportResultRenderer result={result} onPageChange={changePage} onPointAction={openPoint} detail={detail} onClearDay={() => setDaySelection(null)} /> : null}
     </div>
   </section>;
 }
