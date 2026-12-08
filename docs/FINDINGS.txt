@@ -1417,3 +1417,56 @@ Final CI-harness local gate: full npm run verify4278PASS/185guardedDBskips,59uni
 explicitsecond custody schedule; the realdisposable runner executesall78, zero skips.
 Independent3pathreviewPASS incl cleanup on policy-connection failure and bounded
 backend-PID acquisition. All10Reports source/test hashes remain identical to870d94b.
+
+F-20261207-REPORTCOMPACT02 — Tall windows can exhaust scrolling before the report minimizes
+Status: Fixed locally, awaiting staging deployment/retest.
+2026-12-07 staging e70c936, native1509x1140 Reports DEMO Chino9receipts. At max
+scroll428.67, expanded metrics were above viewport but compact remained hidden;
+receipt section had not reached old trigger. User correctly saw no minimizedbar.
+The update was deployed; its trigger incorrectly depended on receipt-sectionposition.
+Minimal fix: same summary/bar controls in a zero-height sticky host spanning the
+whole report, triggered when expanded metrics leave actual scrollviewport. No new
+data state, reserved whitespace, stockwrites or duplicated charts. Receipt title
+and table headers retain existing measured sticky offsets.
+Regression node --test --test-name-pattern='Short receipt lists' frontend/src/features/reports/reports-workspace.browser.test.js:
+RED desktop1440 false!==true (mobile390 alreadypassed); full suite GREEN10/10
+including both short-list widths, longlists1440/820/390, stable scrollheight,
+keyboardfocus, Summaryreturn, reducedmotion and compactdailyfilters.
+Logs /tmp/reports-short-summary-{red,green}.log. Independent review/deployment pending.
+
+F-20261207-CIREPORT03 — Arrival concurrency test counted a valid outside-fence observation
+Status: Fixed locally — test harness only; product locking unchanged.
+CI47971334918 attempt2 passed portal PDFs, then service-arrivals:db failed
+'disable and observation serialize' actual1 expected0 at QA line81. Test leaves
+a second shop enabled; if disable wins first, subsequent serialized observation
+legitimately stores outside phase with no locationId. Both operations hold the
+same company advisorytransactionlock. Company-wide zero count is invalid.
+Next: assert disabledshop candidate absent and no disabledshopalerts, exercise
+both serialized orders, retain valid outside observation; disposable local DB only.
+
+F-20261207-CIREPORT03 local verification: exact old broad count RED1vs0 after
+deterministic disable→observation order; GREEN normal test:service-arrivals:db
+13checks, both serialorders plus existing concurrent pair. Assertions require
+zero states for disabledcompany/asset/location, noalerts for disabledshop, and
+exact legitimate outside-state preserved for otherenabledshop. No productcode
+or advisorylock changes. Root independentdiffreview PASS; logs
+/tmp/service-arrivals-scope-{red,green}.log. Guarded disposable127.0.0.1:5433 only.
+
+F-20261207-REPORTCOMPACT03 — Keyboard focus on a full chart could hide beneath sticky metrics
+Status: Fixed locally, awaiting staging. Independent review of COMPACT02 found
+transitionwindow fullchartfocus covered by145.5px summary at390px (same1440).
+Old receipt-only focus handler could not reveal it. Focusreveal now covers the
+report, excludes compact and pinnedreceipt controls, checks actual overlaybottom
+for charts and existing title/column stack for receipt links. Browser regressions
+REDboth1440/390 coveredfocus; GREEN51Reports tests including keyboarddayfilter
+after reveal, shortlists, stablegeometry, reducedmotion and supplier/dailygraphs.
+Logs /tmp/reports-minimized-focus-red.log and /tmp/reports-minimized-all-green.log.
+No extra control/state and no datawrites. Standardsticky content scrolls beneath
+the summary; keyboardfocus is revealed rather than covered.
+
+COMPACT02/03 final local gate: independentfocusreview also caught Summaryreturn
+focuspreempting its smoothscroll. Existingheading action owns its scroll; generic
+reveal now skips thattarget. RealREDbothnormal/reducedmotion recorded doublecalls;
+GREEN53Reports tests verify exactly one smooth/start or instant/start respectively.
+Log /tmp/reports-summary-return-red.log, /tmp/reports-minimized-reviewed-green.log.
+Full npm run verify and finalsyntax/build validate release; stagingfollow-up pending.

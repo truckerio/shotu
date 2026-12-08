@@ -1164,3 +1164,19 @@ Final local gate for the QA-only follow-up:4278unitPASS/185guardedDBskips plus59
 cases withoutskips). Independentreview passed allthreeharness paths. Reports code
 hashes remain unchanged; follow-up deployment needs only parity/ready and a Reports
 smoke check, with full earlierdesktop/mobile evidence retained.
+
+## 2026-12-07 — Staging minimized report bar follow-up
+Environment e70c936 staging, read-only existing DEMO Chino receipts. Userreported
+missing minimizedtopbar; sameSHA was deployed but native1509x1140 short9rowreport
+maxscroll could not reach receipt-position trigger (F-20261207-REPORTCOMPACT02).
+Requested behavior: expandedtotal/details become pinned summary as metricsleave
+view even with shortlist, same bars/filters, receipt title and columnsbelow.
+Local10browserregressions pass after realRED; staging remainsunverified for this
+follow-up until deployment. CI revealed separatetestexpectation issue
+F-20261207-CIREPORT03; do not alter service-arrival productlocking or inventory.
+
+Independent review found F-20261207-REPORTCOMPACT03 keyboardfocus edge while
+summarypins over scrollingchartcontent. Generalized existingfocusreveal covers
+fullchart and receiptlinks; samecompact/receiptheadercontrols remainpinned.
+Bothwidths realRED→GREEN; all51Reports tests pass. Finalfullverify and independent
+re-review before commit/deployment.

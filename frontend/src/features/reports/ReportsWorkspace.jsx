@@ -55,7 +55,7 @@ function ReportSummary({ summaries, coverage, compact = false }) {
 }
 
 export function ReportResultRenderer({ result, onPageChange, onPointAction, detail, onClearDay }) {
-  const reportRef = useRef(null), recordsRef = useRef(null), overviewRef = useRef(null);
+  const reportRef = useRef(null), recordsRef = useRef(null), overviewRef = useRef(null), minimizedRef = useRef(null);
   const [compact, setCompact] = useState(false);
   const [headerHeight, setHeaderHeight] = useState(0);
   const [summaryHeight, setSummaryHeight] = useState(0);
@@ -74,17 +74,17 @@ export function ReportResultRenderer({ result, onPageChange, onPointAction, deta
     const measure = () => {
       const records = recordsRef.current;
       const header = records.querySelector('.reports-records-heading');
-      const summarySize = header.querySelector('.reports-minimized-row').offsetHeight;
+      const summarySize = minimizedRef.current.offsetHeight;
       setSummaryHeight(summarySize);
       setHeaderHeight(header.offsetHeight + summarySize);
       const container = reportRef.current?.closest(".reports-tab-content");
       const top = container && /auto|scroll/.test(getComputedStyle(container).overflowY) ? container.getBoundingClientRect().top + container.clientTop : 0;
-      setCompact(records.getBoundingClientRect().top + parseFloat(getComputedStyle(records).paddingTop) <= top + summarySize + 1);
+      setCompact(reportRef.current.querySelector(".reports-summary-grid").getBoundingClientRect().bottom <= top + 1);
     };
     const schedule = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(measure); };
     const observer = new ResizeObserver(schedule);
     observer.observe(reportRef.current);
-    observer.observe(recordsRef.current.querySelector('.reports-minimized-row'));
+    observer.observe(minimizedRef.current);
     window.addEventListener("scroll", schedule, true);
     window.addEventListener("resize", schedule);
     measure();
@@ -94,21 +94,20 @@ export function ReportResultRenderer({ result, onPageChange, onPointAction, deta
     overviewRef.current.focus({ preventScroll: true });
     overviewRef.current.scrollIntoView({ block: "start", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
   };
-  const revealFocusedRow = (event) => {
-    const heading = recordsRef.current.querySelector(".reports-records-heading");
-    const columns = recordsRef.current.querySelector("thead");
-    const bottom = Math.max(heading.getBoundingClientRect().bottom, columns?.getBoundingClientRect().bottom || 0);
-    if (compact && !heading.contains(event.target) && event.target.getBoundingClientRect().top < bottom) event.target.scrollIntoView({ block: "center", behavior: "instant" });
+  const revealFocusedControl = (event) => {
+    if (!compact || event.target === overviewRef.current || minimizedRef.current.contains(event.target)) return;
+    let bottom = minimizedRef.current.getBoundingClientRect().bottom;
+    if (recordsRef.current.contains(event.target)) {
+      const heading = recordsRef.current.querySelector(".reports-records-heading");
+      if (heading.contains(event.target)) return;
+      const columns = recordsRef.current.querySelector("thead");
+      bottom = Math.max(bottom, heading.getBoundingClientRect().bottom, columns?.getBoundingClientRect().bottom || 0);
+    }
+    if (event.target.getBoundingClientRect().top < bottom) event.target.scrollIntoView({ block: "center", behavior: "instant" });
   };
-  return <section ref={reportRef} className="reports-result" aria-live="polite">
-    <header className="reports-result-heading">
-      <h2 ref={overviewRef} tabIndex={-1}>{result?.title || "Report"}</h2>
-    </header>
-    {summaries ? <ReportSummary summaries={summaries} coverage={coverage} /> : null}
-    {charts.length ? <div className="reports-charts">{charts.map((chart) => <ReportChart chart={chart} key={chart.id} onPointAction={onPointAction} selectedDay={detail?.day} />)}</div> : null}
-    <section ref={recordsRef} className="reports-records" style={{ "--report-sticky-height": `${headerHeight}px`, "--report-summary-height": `${summaryHeight}px` }} onFocusCapture={summaries ? revealFocusedRow : undefined}>
-      {summaries ? <header className="reports-records-heading" data-compact={compact}>
-        <div className="reports-minimized-row" aria-hidden={!compact}>
+  return <section ref={reportRef} className="reports-result-shell" aria-live="polite" onFocusCapture={summaries ? revealFocusedControl : undefined}>
+    {summaries ? <div className="reports-summary-overlay" data-compact={compact}>
+        <div ref={minimizedRef} className="reports-minimized-row" aria-hidden={!compact}>
         <div className="reports-records-title"><strong>{result?.title || "Report"}</strong><span className="reports-compact-context">{scope.locations?.map(location => location.name).filter(Boolean).join(", ")}{scope.period ? ` · ${scope.period.from} – ${scope.period.to}` : ""}</span></div>
         <div className="reports-compact-summary" aria-hidden={!compact}>
           <ReportSummary summaries={summaries} coverage={coverage} compact />
@@ -118,6 +117,15 @@ export function ReportResultRenderer({ result, onPageChange, onPointAction, deta
           </button></div>
         </div>
         </div>
+    </div> : null}
+    <div className="reports-result">
+    <header className="reports-result-heading">
+      <h2 ref={overviewRef} tabIndex={-1}>{result?.title || "Report"}</h2>
+    </header>
+    {summaries ? <ReportSummary summaries={summaries} coverage={coverage} /> : null}
+    {charts.length ? <div className="reports-charts">{charts.map((chart) => <ReportChart chart={chart} key={chart.id} onPointAction={onPointAction} selectedDay={detail?.day} />)}</div> : null}
+    <section ref={recordsRef} className="reports-records" style={{ "--report-sticky-height": `${headerHeight}px`, "--report-summary-height": `${summaryHeight}px` }}>
+      {summaries ? <header className="reports-records-heading" data-compact={compact}>
         <div className="reports-detail-title"><h3>{isTrend ? "By period" : "Receipt details"}</h3>{detail ? <><span>{detail.day}{detail.currency ? ` · ${detail.currency}` : ""}</span><Button onClick={onClearDay}>Show full period</Button></> : null}</div>
       </header> : <h3>{isTrend ? "By period" : "Receipt details"}</h3>}
       {detail?.busy ? <p role="status">Loading receipts for {detail.day}…</p> : null}
@@ -147,6 +155,7 @@ export function ReportResultRenderer({ result, onPageChange, onPointAction, deta
       <p>{scope.company?.name} · Received date · {scope.timezone || "UTC"}{result?.sourceFreshness?.asOf ? ` · Updated ${result.sourceFreshness.asOfDisplay || result.sourceFreshness.asOf}` : ""}</p>
       {(coverage.notices || []).map((notice, index) => <p key={index}>{typeof notice === "string" ? notice : notice.message}</p>)}
     </div></details>
+    </div>
   </section>;
 }
 

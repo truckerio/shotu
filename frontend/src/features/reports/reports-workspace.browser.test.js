@@ -24,11 +24,11 @@ before(async () => {
 });
 after(async () => { await browser?.close(); await new Promise((resolve) => server?.close(resolve)); });
 
-async function longReport(page, points = [10, 30, 20], mixed = false, daily = false) {
+async function longReport(page, points = [10, 30, 20], mixed = false, daily = false, rowCount = 60) {
   const fixture = { ...result, coverage: { ...result.coverage, rowCount: 60, supplierCount: 2, reviewRows: 1 },
     summaries: mixed ? [...result.summaries, { currency: 'CAD', value: '55.00' }] : result.summaries,
     charts: [{ id: 'received-purchase-trend:USD', title: 'Purchase trend', kind: 'line', currency: 'USD', points: points.map((value, i) => ({ key: daily ? `2026-11-0${i+1}` : String(i), grain: daily ? "day" : undefined, label: `Period ${i + 1}`, value: String(value) })) }],
-    rows: Array.from({ length: 60 }, (_, i) => ({ ...result.rows[0], deliveryLineId: `receipt-${i}`, reference: `Receipt ${i}`, evidence: [{ type: 'delivery', href: `#receipt-${i}` }] })) };
+    rows: Array.from({ length: rowCount }, (_, i) => ({ ...result.rows[0], deliveryLineId: `receipt-${i}`, reference: `Receipt ${i}`, evidence: [{ type: 'delivery', href: `#receipt-${i}` }] })) };
   await page.route('**/api/office/reports/run', route => route.fulfill({ json: { result: fixture } }));
   await page.goto(`${base}/?reportLocation=second&reportCurrency=USD`);
   // Exercise the actual shared desktop scroller; phones retain document scrolling.
@@ -56,8 +56,8 @@ for (const width of [1440, 820, 390]) test(`Receipt summary stays compact withou
     });
     await page.waitForFunction(() => document.querySelector('.reports-records-heading')?.dataset.compact === 'true');
     await page.waitForFunction(() => getComputedStyle(document.querySelector('.reports-minimized-row')).opacity === '1');
-    assert.equal(await heading.getByText('USD 1,234.5678', { exact: true }).isVisible(), true);
-    assert.equal(await heading.locator('svg .reports-day-bar').count(), 3);
+    assert.equal(await page.locator('.reports-minimized-row').getByText('USD 1,234.5678', { exact: true }).isVisible(), true);
+    assert.equal(await page.locator('.reports-minimized-row svg .reports-day-bar').count(), 3);
     const metricText = elements => elements.map(e => ({ label: e.querySelector('span').textContent, value: e.querySelector('strong').textContent }));
     assert.deepEqual(await page.locator('.reports-compact-metrics article').evaluateAll(metricText), await page.locator('.reports-summary-grid article').evaluateAll(metricText), 'Expanded and minimized views retain the same labels and values');
     const geometry = await page.evaluate(() => ({ height: document.querySelector('.reports-records-heading').offsetHeight,
@@ -66,9 +66,9 @@ for (const width of [1440, 820, 390]) test(`Receipt summary stays compact withou
     assert.equal(geometry.height, original.height, 'Compact state must not change heading height');
     assert.equal(geometry.scrollHeight, original.scrollHeight, 'Scroll range must remain stable');
     assert.ok(geometry.content <= geometry.width + 1);
-    const pinned = await heading.evaluate(e => ({ top: e.querySelector('.reports-minimized-row').getBoundingClientRect().top, root: innerWidth > 700 ? e.closest('.reports-tab-content').getBoundingClientRect().top : 0 }));
+    const pinned = await heading.evaluate(e => ({ top: document.querySelector('.reports-minimized-row').getBoundingClientRect().top, root: innerWidth > 700 ? e.closest('.reports-tab-content').getBoundingClientRect().top : 0 }));
     assert.ok(Math.abs(pinned.top - pinned.root) <= 1, 'Summary pins to the actual scroll viewport: ' + JSON.stringify(pinned));
-    const stack = await heading.evaluate(e => ({ title: e.querySelector('h3').getBoundingClientRect().top, summary: e.querySelector('.reports-compact-summary').getBoundingClientRect().bottom, bottom: e.getBoundingClientRect().bottom }));
+    const stack = await heading.evaluate(e => ({ title: e.querySelector('h3').getBoundingClientRect().top, summary: document.querySelector('.reports-compact-summary').getBoundingClientRect().bottom, bottom: e.getBoundingClientRect().bottom }));
     assert.ok(stack.title >= stack.summary, 'Receipt details belongs below the minimized summary');
     if (width > 760) {
       const columns = await page.getByRole('columnheader', { name: 'Received', exact: true }).boundingBox();
@@ -86,13 +86,13 @@ for (const width of [1440, 820, 390]) test(`Receipt summary stays compact withou
     await page.waitForFunction(() => document.querySelector('.reports-records-heading').dataset.compact === 'true');
     assert.equal(await page.getByRole('button', { name: 'Period 1', exact: true }).count(), 1, 'Full chart controls remain mounted');
     const route = new URL(page.url()).search;
-    await heading.getByRole('button', { name: 'Back to report summary' }).focus();
+    await page.getByRole('button', { name: 'Back to report summary' }).focus();
     await page.keyboard.press('Enter');
     await page.waitForFunction(() => document.querySelector('.reports-records-heading')?.dataset.compact === 'false');
     assert.equal(await page.getByRole('heading', { name: 'Received purchases' }).evaluate(e => e === document.activeElement), true);
     assert.equal(new URL(page.url()).search, route, 'Summary navigation preserves scope and filters');
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    assert.equal(await heading.evaluate(e => getComputedStyle(e.querySelector('.reports-minimized-row')).transitionDuration), '0s');
+    assert.equal(await heading.evaluate(e => getComputedStyle(document.querySelector('.reports-minimized-row')).transitionDuration), '0s');
   } finally { await page.close(); }
 });
 
@@ -162,4 +162,75 @@ for(const width of [1440,390]) test(`Minimized trend selects daily receipt detai
     assert.equal(await page.locator('.reports-daily-bars .reports-day-bar').count(),3);
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
   }finally{await page.close();}
+});
+
+for (const width of [1440, 390]) test(`Short receipt lists keep the minimized summary available at ${width}px`, async () => {
+  const page = await browser.newPage({ viewport: { width, height: 1140 } });
+  try {
+    await longReport(page, [10, 30, 20], false, true, 9);
+    await page.addStyleTag({ content: '@media(min-width:701px){.inventory-section-surface{height:1100px}}' });
+    const original = await page.evaluate(() => {
+      const scroller = innerWidth > 700 ? document.querySelector('.reports-tab-content') : document.scrollingElement;
+      const height = scroller.scrollHeight;
+      scroller.scrollTop = height;
+      return height;
+    });
+    await page.waitForTimeout(200);
+    const state = await page.evaluate(() => {
+      const scroller = innerWidth > 700 ? document.querySelector('.reports-tab-content') : document.scrollingElement;
+      const root = innerWidth > 700 ? scroller.getBoundingClientRect().top : 0;
+      const summary = document.querySelector('.reports-minimized-row');
+      return { root, expandedBottom: document.querySelector('.reports-summary-grid').getBoundingClientRect().bottom,
+        compact: document.querySelector('.reports-records-heading').dataset.compact,
+        top: summary.getBoundingClientRect().top, height: scroller.scrollHeight };
+    });
+    assert.ok(state.expandedBottom < state.root, 'The original metrics have scrolled out of view');
+    assert.equal(state.compact, 'true', 'A short receipt list must not prevent minimizing the summary');
+    assert.ok(Math.abs(state.top - state.root) <= 1, 'The minimized summary pins immediately below the toolbar');
+    assert.equal(state.height, original, 'Minimizing must not add scroll space');
+    await page.getByRole('button', { name: 'Back to report summary' }).click();
+    await page.waitForFunction(() => document.querySelector('.reports-records-heading').dataset.compact === 'false');
+  } finally { await page.close(); }
+});
+
+for (const width of [1440, 390]) test(`Full-chart keyboard focus stays visible during minimization at ${width}px`, async () => {
+  const page = await browser.newPage({ viewport: { width, height: 800 } });
+  try {
+    await longReport(page, [10, 30, 20], false, true);
+    await page.evaluate(() => {
+      const scroller = innerWidth > 700 ? document.querySelector('.reports-tab-content') : document.scrollingElement;
+      const top = innerWidth > 700 ? scroller.getBoundingClientRect().top : 0;
+      scroller.scrollTop += document.querySelector('.reports-summary-grid').getBoundingClientRect().bottom - top + 36;
+    });
+    await page.waitForFunction(() => document.querySelector('.reports-records-heading').dataset.compact === 'true');
+    await page.locator('.reports-charts [role="slider"]').focus();
+    await page.waitForTimeout(100);
+    const state = await page.evaluate(() => ({ focus: document.activeElement.getBoundingClientRect().top,
+      covered: document.querySelector('.reports-minimized-row').getBoundingClientRect().bottom,
+      compact: document.querySelector('.reports-records-heading').dataset.compact }));
+    assert.ok(state.compact === 'false' || state.focus >= state.covered - 1, 'Sticky metrics must not cover the focused full chart: ' + JSON.stringify(state));
+    await page.keyboard.press('End');
+    await page.keyboard.press('Enter');
+    await page.getByRole('button', { name: 'Show full period' }).waitFor();
+    assert.match(await page.locator('.reports-detail-title').textContent(), /2026-11-03/);
+  } finally { await page.close(); }
+});
+
+for (const reducedMotion of ['no-preference', 'reduce']) test(`Summary return owns its ${reducedMotion} scrolling`, async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 800 }, reducedMotion });
+  try {
+    await longReport(page);
+    await page.evaluate(() => { document.querySelector('.reports-tab-content').scrollTop = 700; });
+    await page.waitForFunction(() => document.querySelector('.reports-records-heading').dataset.compact === 'true');
+    await page.evaluate(() => {
+      const heading = document.querySelector('.reports-result-heading h2');
+      const original = heading.scrollIntoView;
+      heading.scrollCalls = [];
+      heading.scrollIntoView = function(options) { this.scrollCalls.push(options); return original.call(this, options); };
+    });
+    await page.getByRole('button', { name: 'Back to report summary' }).click();
+    await page.waitForFunction(() => document.querySelector('.reports-records-heading').dataset.compact === 'false');
+    assert.deepEqual(await page.locator('.reports-result-heading h2').evaluate(e => e.scrollCalls),
+      [{ block: 'start', behavior: reducedMotion === 'reduce' ? 'instant' : 'smooth' }], 'Focus handling must not preempt the explicit Summary return');
+  } finally { await page.close(); }
 });

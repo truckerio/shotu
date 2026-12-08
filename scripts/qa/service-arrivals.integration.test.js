@@ -73,13 +73,29 @@ try {
  assert.equal(await acknowledgeArrivalAlert(f.companyId,[f.locationId],alerts[0].id,f.officeId),false);
  assert.equal(await processArrivalObservation({companyId:f.companyId,assetId:f.assetId,observation:obs(300),now:new Date(+t+300_000)},due),null);
  await query('update locations set active=true where id=$1',[f.locationId]);
+ const assertDisabledShopCleared=async label=>{
+   assert.equal((await query("select count(*)::int n from service_arrival_states where company_id=$1 and asset_id=$2 and state->>'locationId'=$3",[f.companyId,f.assetId,f.locationId])).rows[0].n,0,label);
+   assert.equal((await listArrivalAlerts(f.companyId,[f.locationId])).length,0,label);
+ };
+ // Exercise both serial orders explicitly; the concurrent pair may take either.
  await processArrivalObservation({companyId:f.companyId,assetId:f.assetId,observation:obs(360),now:new Date(+t+360_000)},due);
+ await processArrivalObservation({companyId:f.companyId,assetId:f.assetId,observation:obs(420),now:new Date(+t+420_000)},due);
+ await saveArrivalSettings({...setting,radiusMeters:200,enabled:false});
+ await assertDisabledShopCleared('observation before disable clears the disabled shop visit');
+ await saveArrivalSettings({...setting,radiusMeters:200,enabled:true});
+ await processArrivalObservation({companyId:f.companyId,assetId:f.assetId,observation:obs(480),now:new Date(+t+480_000)},due);
+ await saveArrivalSettings({...setting,radiusMeters:200,enabled:false});
+ await processArrivalObservation({companyId:f.companyId,assetId:f.assetId,observation:obs(540),now:new Date(+t+540_000)},due);
+ const outside=(await query('select state from service_arrival_states where company_id=$1 and asset_id=$2',[f.companyId,f.assetId])).rows[0]?.state;
+ assert.deepEqual(outside,{phase:'outside',observedAt:obs(540).observedAt},'the other enabled shop retains a valid outside observation');
+ await assertDisabledShopCleared('disable before observation cannot restore a disabled shop visit');
+ await saveArrivalSettings({...setting,radiusMeters:200,enabled:true});
+ await processArrivalObservation({companyId:f.companyId,assetId:f.assetId,observation:obs(600),now:new Date(+t+600_000)},due);
  await Promise.all([
-   processArrivalObservation({companyId:f.companyId,assetId:f.assetId,observation:obs(420),now:new Date(+t+420_000)},due),
+   processArrivalObservation({companyId:f.companyId,assetId:f.assetId,observation:obs(660),now:new Date(+t+660_000)},due),
    saveArrivalSettings({...setting,radiusMeters:200,enabled:false}),
  ]);
- assert.equal((await query('select count(*)::int n from service_arrival_states where company_id=$1',[f.companyId])).rows[0].n,0,'disable and observation serialize');
- assert.equal((await listArrivalAlerts(f.companyId,[f.locationId])).length,0);
+ await assertDisabledShopCleared('disable and observation serialize without a disabled shop visit');
  console.log('service arrival disposable database checks passed');
 } finally {await closePool();}
 
