@@ -1340,3 +1340,43 @@ REDPurchasesvsExpensive; both GREEN. Dayexport asserts same kind/threshold. Focu
 Reports47PASS; independent2UI+31repository/schema/service/route/export testsPASS.
 Logs /tmp/reports-expensive-{drill,supplier}-red.log and reports-staging-filter-green.log.
 All changes confined to alreadyauthorized ReportsWorkspace/behavior test paths.
+
+December7,2026 — Hosted Reports delivery and inventory-preserving retest
+---------------------------------------------------------------------
+F-20261207-REPORTBARS01 / REPORTDAY01 — Staging verified on870d94b24a9873efd8894e4910ce9e10f1a3c3c1
+Status: Fixed — Railway staging exactcommit deployed successfully; previous local
+records retained above. Deployment491a8474-e57d-462e-b79c-2099b02c5d8d SUCCESS and
+/health/ready reports ready/databaseavailable. Source12pathdelivery includes earlier
+compactsummary, dailyreadmodel, chart UI and tests; no inventory sources/migrations.
+Live signed-in existing QA receipts, DEMO Chino, Nov8–Dec7 (30days), desktop1707CSSpx:
+30fullbars=30compactbars/same dates, USD2174.00/9lines/2suppliers. Doughnut1998.00
+(91.9%)/176.00(8.1%). DayDec6shows9contributingrows while parentperiod/total remains;
+quietNov8 shows0.00+No receipts and emptytable. Regional slice filters1row/176.00 and
+fullring100%; clear restores9. Compact nativeclick filtersNov23. Receiptcolumnstop
+339.67 aligns headingbottom339.83; all labels remain below minimizedsummary.
+Live phone389CSSpx/content389: 30bars, supplierlegend filtersFleet8rows/1998.00;
+combinedDec6still8rows/1998.00, boundedtooltip137.66..251.67px. NativecharttapNov21
+and compacttapNov23 eachfilteremptydays. Compactsummarybottom144/titlebegins144,
+30minibars retained. Responsive browser evidence, no physicalphone claim. Temporary
+viewport reset; stagingreporttab leftavailable. Existing QA data reused; local
+November syntheticmonth deliberately not imported. No hosted seed or inventorywrite.
+
+F-20261207-REPORTFILTER01 — Staging verified on same870d94b deployment
+Status: Fixed. Minimum100USD with Fleet supplier and Dec6day keeps Expensive items,
+only2tirelines eachunitcost240.0000, total720.00. RealCSVdownload reports Expensive
+recorded unit costs, dateDec6toDec6,2records/720.00 and excludes all lowercostparts.
+Downloaded report-b20091983904a2b065ce026d6302a37850eb60e34681396eb34b8428577fbb6e.csv.
+Two distinct RED/GREEN regressions and independent review2UI+31domain/API/exportPASS;
+full fresh npm run verify4278PASS/184guardedDBskips,59units,5backup,13performance,
+structure/syntax/buildPASS. Actualhosted fullclient/APIfilter and CSVboundary verified.
+
+Preservation: exact staging identity resolved independently through Railway;
+read-only before/after hashes381544pre-existingrows across258tables unchanged.
+Authsessionhousekeeping excluded by canonicalpreservationtool; no business-row
+exceptions or inventory writes. Rawdata snapshots/credentials stayprivate0600.
+Git870d94b equals origin/staging;196preexistinguntrackedfilehashespreserved, caches
+and generatedHTML/screenshots excluded. CI is checked separately from deployment;
+workflow status/evidence retained in private reports-staging-delivery-20261207 task.
+Logs /tmp/reports-staging-{verify,filter-green,preservation-after}.log; full structured
+live-evidence.json and staging-before-rows.json under thattask. Subsequent auditdocs
+commit changes no tested source; compare before asserting final deployment parity.

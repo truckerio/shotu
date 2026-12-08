@@ -1129,3 +1129,19 @@ Two distinct RED/GREEN interaction tests and independent review2UI+31API/domainP
 Railway staging identity independently confirmed; baseline read-only snapshot spans
 258tables/381544existingrows. Existing DEMO Shop workflow receipts will be used;
 November QA month remains local, and no hosted import/stock seed is authorized here.
+
+## December 7, 2026 — Staging daily bars, doughnut and receipt filters verified
+
+Delivered12productpaths as870d94b; exactorigin/stagingparity and Railway deployment
+491a8474-e57d-462e-b79c-2099b02c5d8d SUCCESS/ready verified. See REPORTBARS01,
+REPORTDAY01 and REPORTFILTER01 hostedaddenda in FINDINGS. Existing staging DEMO QA
+receipts reused in30dayNov8–Dec7 window, not the local November fixture; no imports.
+Desktop1707/mobile389: full+compact30bars, supplier slice/legend filters and clear,
+combinedday/supplier results, quietdayempty states, boundedamounttooltip and sticky
+receiptlabels verified. All2174.00 reconciles supplier1998.00+176.00; expensive100USD
+cutoff keeps2tirelines/720.00 throughsupplier/day and realCSVdownload. Fullverify4278
+PASS/184DBskips,59units,5backup,13performance/build; independentreview passed.
+Stagingread-onlysnapshot381544oldrows/258tables unchanged; no inventory/datawrites.
+CI results and final docs-only release parity tracked in private execution record;
+this journal distinguishes committed code, deployed runtime and actual signed-in
+UI evidence. Final audit commit is documentation only and does not alter testedcode.
