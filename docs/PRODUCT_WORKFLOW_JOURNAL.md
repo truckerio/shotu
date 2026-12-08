@@ -1145,3 +1145,22 @@ Stagingread-onlysnapshot381544oldrows/258tables unchanged; no inventory/datawrit
 CI results and final docs-only release parity tracked in private execution record;
 this journal distinguishes committed code, deployed runtime and actual signed-in
 UI evidence. Final audit commit is documentation only and does not alter testedcode.
+
+## December 7, 2026 — Delivery CI harness corrections
+
+After successful hosted Reports checks, two GitHub failures were investigated rather
+than callingCIgreen. CIREPORT01 is a stale CSSgrid-string assertion after the earlier
+Officeflexlayout change: actual edge/sidebar checks now cover the same userinvariant.
+CIREPORT02 is a globalquerytext concurrencyprobe missing an indirect policylockqueue;
+exact backend/blocker-chain proof retains directrowlock and queuedwriter scenarios
+with the same3seconddeadline. Taskqueuefile runs after otherparallelfixtures; a
+private source-lock-bypass fault is rejected by its directcase. Both originalfailures
+reproduced RED; fourroleUI GREEN and inventoryworkflow74+4=78GREEN. Only three QA
+harness/testfiles changed; Office
+and inventory product owners remain untouched. GitHubfinal status is retained with
+release IDs and evidence in reports-staging-delivery-20261207 execution record.
+Final local gate for the QA-only follow-up:4278unitPASS/185guardedDBskips plus59units,
+5backup,13performance/build; both actualCI suites exercised (fourroleflows,78inventory
+cases withoutskips). Independentreview passed allthreeharness paths. Reports code
+hashes remain unchanged; follow-up deployment needs only parity/ready and a Reports
+smoke check, with full earlierdesktop/mobile evidence retained.

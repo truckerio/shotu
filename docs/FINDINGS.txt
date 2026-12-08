@@ -1380,3 +1380,40 @@ workflow status/evidence retained in private reports-staging-delivery-20261207 t
 Logs /tmp/reports-staging-{verify,filter-green,preservation-after}.log; full structured
 live-evidence.json and staging-before-rows.json under thattask. Subsequent auditdocs
 commit changes no tested source; compare before asserting final deployment parity.
+
+F-20261207-CIREPORT01 — Role UI CI used a grid-string check after Office switched to flex
+Status: Fixed locally — test-only correction; follow-up GitHub run tracked in deliverytask.
+Run47968415588 passed Reports and preceding suites, then failed role-filters.browser.js
+wideOffice check: split(' ') on gridTemplateColumns returned2 for literalminmax(0,1fr)
+with a space while the layout was display:flex and table filled both edges. Existing
+062026f viewport behavior is intentional; no Office/product CSS changed. Browser
+assertion now checks actual table left/right/width againstframe and repeats wide
+mechanic-sidebarabsence. Original fullrunner RED reproduced exact2vs1; GREENall4roles
+and responsive flowsPASS. RealCSS negativefaultinjects a258pxsidebargap and newcheck
+rejects it. Logs /tmp/reports-role-filter-{red,green,geometry}.log. Existing normalCI
+suite retained; no assertions removed without equivalent observable coverage.
+
+F-20261207-CIREPORT02 — Custody lock probe mistook a valid lock queue for a timeout
+Status: Fixed locally — inventory test harness only; businessinventorylogic unchanged.
+Docs-onlyrun47969329890 failedinventory-workflows before Reports at waitingfor2case
+querylocks. Parallelfixturecleanup can queue aROWEXCLUSIVEpolicywriter behind the
+transition's SHARElock; PostgreSQL then queues claimSHARE before the claim reaches
+its case-rowlock. Old global pg_stat_activity query-text count missed that valid
+wait and could also count unrelated backends. Newprobe records exactpoolacquire PIDs
+and traverses pg_blocking_pids back to the explicitcaseblocker. The existing testcase
+now deliberately queues that policywriter to reproduce the schedule, preserving its
+holdtransition/staleclaim/noassignment assertions and unchanged3seconddeadline.
+The directrowlock scenario remains separate from the queuedpolicy scenario; taskqueue
+file runs after otherparallelfixtures so foreigncleanup cannot preempt directlock
+arrival. All otherfiles stayparallel. A privatefaultloader bypassing source-rowlock
+makes the directcaseFAIL whilequeuedcasepasses, proving row-lockcoverage is retained.
+Deterministicoldprobe RED exacttimeout2 -> newprobe GREEN4/4; fullinventory workflow
+74parallel+4taskqueue=78PASS. Logs /tmp/reports-custody-probe-{red,green}.log and
+/tmp/reports-inventory-ci-final.log plus custody-lock-fault-red.log. Freshguarded
+loopbackQA DBs only, cleanedup. No
+staging inventorywrites, appcode change, timeoutinflation or CI skip/workflow bypass.
+Final CI-harness local gate: full npm run verify4278PASS/185guardedDBskips,59units,
+5backup,13performance,structure/syntax/buildPASS. One additional guardedskip is the
+explicitsecond custody schedule; the realdisposable runner executesall78, zero skips.
+Independent3pathreviewPASS incl cleanup on policy-connection failure and bounded
+backend-PID acquisition. All10Reports source/test hashes remain identical to870d94b.

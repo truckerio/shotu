@@ -334,13 +334,13 @@ try {
         });
         assert.ok(fullWidth, "Office workorder table must fill the space formerly occupied by the mechanic selector");
         await page.setViewportSize({ width: 1800, height: 900 });
-        const wideLayout = await page.locator(".office-layout").evaluate(layout => ({
-          columns: getComputedStyle(layout).gridTemplateColumns.split(" ").length,
-          tableWidth: layout.querySelector(".office-table-shell").getBoundingClientRect().width,
-          width: layout.getBoundingClientRect().width,
-        }));
-        assert.equal(wideLayout.columns, 1, "Wide Office layouts must not restore the removed mechanic sidebar column");
-        assert.ok(Math.abs(wideLayout.tableWidth - wideLayout.width) <= 2);
+        const wideLayout = await page.locator(".office-layout").evaluate(layout => {
+          const table = layout.querySelector(".office-table-shell").getBoundingClientRect();
+          const frame = layout.getBoundingClientRect();
+          return { leftGap: table.left - frame.left, rightGap: frame.right - table.right, widthDifference: frame.width - table.width };
+        });
+        assert.ok(Object.values(wideLayout).every(distance => Math.abs(distance) <= 2), `Wide Office table must fill both frame edges without a reserved sidebar column: ${JSON.stringify(wideLayout)}`);
+        assert.equal(await page.getByRole("complementary", { name: "Mechanic workload", exact: true }).count(), 0, "Wide Office layouts must not restore the removed mechanic sidebar");
         await page.setViewportSize({ width: 1440, height: 900 });
         const rows = page.locator(".office-table-shell .mechanic-work-row");
         await rows.filter({ hasText: workorders[0].serial }).waitFor();

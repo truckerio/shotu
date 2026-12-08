@@ -9,16 +9,23 @@ import { createInventoryReuseFixture, reuseDigest } from './inventory-reuse.fixt
 
 const enabled=process.env.RUN_POSTGRES_INTEGRATION==='1';
 const hash=(value)=>createHash('sha256').update(value).digest('hex');
-const waitForBlockedCaseLocks=async(count,timeoutMs=3000)=>{
+const nextBackendPid=()=>new Promise((resolve,reject)=>{
+ const pool=getPool();
+ const acquired=client=>{clearTimeout(timer);resolve(client.processID);};
+ const timer=setTimeout(()=>{pool.off('acquire',acquired);reject(new Error('Timed out acquiring the custody test backend.'));},3000);
+ pool.once('acquire',acquired);
+});
+const waitForBlockedBackend=async(pid,blockerPid,timeoutMs=3000)=>{
  const deadline=Date.now()+timeoutMs;
  while(Date.now()<deadline){
-  const row=(await query(`select count(*)::int count from pg_stat_activity activity
-    where activity.wait_event_type='Lock' and activity.state='active'
-      and activity.query ilike '%inventory_reuse_cases%'`)).rows[0];
-  if(row.count>=count)return;
-  await new Promise((resolve)=>setTimeout(resolve,10));
+  const row=(await query(`with recursive blockers(pid) as (
+    select unnest(pg_blocking_pids($1::int))
+    union select unnest(pg_blocking_pids(blockers.pid)) from blockers
+   ) select exists(select 1 from blockers where pid=$2::int) blocked`,[pid,blockerPid])).rows[0];
+  if(row.blocked)return;
+  await new Promise(resolve=>setTimeout(resolve,10));
  }
- throw new Error(`Timed out waiting for ${count} blocked custody source lock(s).`);
+ throw new Error(`Backend ${pid} did not block behind ${blockerPid}.`);
 };
 after(async()=>{if(enabled)await closePool();});
 
@@ -288,13 +295,15 @@ test('unified task queue derives every source without stock mutation and assignm
  }
 });
 
-test('custody assignment serializes behind the canonical case transition without returning a newer incompatible task', {skip:!enabled}, async()=>{
+for(const queuedPolicyWriter of [false,true]) test(`custody assignment serializes behind the canonical case transition without returning a newer incompatible task${queuedPolicyWriter ? ' with a queued policy writer' : ''}`, {skip:!enabled}, async()=>{
  const fixture=await createInventoryReuseFixture();
  const blocker=await getPool().connect();
+ let policyWaiter=null;
  const base={companyId:fixture.companyId,locationId:fixture.locationId};
  const command=(action,actorId,extra={})=>({...base,action,capability:action,actorId,idempotencyKey:randomUUID(),requestHash:reuseDigest(randomUUID()),...extra});
- let transition=null;let claim=null;
+ let transition=null;let claim=null;let policyLock=null;
  try{
+  if(queuedPolicyWriter)policyWaiter=await getPool().connect();
   await configureInventoryReuse({...base,actorId:fixture.adminId,kind:'grant',userId:fixture.receiverId,capabilities:['receive','route'],reason:'Task assignment concurrency QA'});
   const removed=(await mutateInventoryReuse(command('remove',fixture.removerId,{usageId:fixture.usageId,reason:'Concurrency QA removal'}))).case;
   const received=(await mutateInventoryReuse(command('receive',fixture.receiverId,{caseId:removed.id,exactUnitId:fixture.unitId,evidence:'Exact unit received for concurrency QA',expectedVersion:removed.caseVersion}))).case;
@@ -303,15 +312,28 @@ test('custody assignment serializes behind the canonical case transition without
 
   await blocker.query('begin');
   await blocker.query('select id from inventory_reuse_cases where company_id=$1 and id=$2 for update',[fixture.companyId,received.id]);
+  const transitionBackend=nextBackendPid();
   transition=mutateInventoryReuse(command('release',fixture.releaseId,{caseId:received.id,decision:'hold',inspectionEvidence:'Canonical reviewer changed the route',reason:'Hold for review',expectedVersion:received.caseVersion}));
-  await waitForBlockedCaseLocks(1);
-  claim=mutateInventoryTaskAssignment({...base,actorId:fixture.receiverId,actorRole:'office',action:'claim',sourceType:'removed_part_custody',sourceId:received.id,sourceVersion:task.sourceVersion,expectedAssignmentVersion:0,idempotencyKey:`custody-race-${randomUUID()}`,reason:'Claim before reviewer transition'});
-  await waitForBlockedCaseLocks(2);
+  const transitionPid=await transitionBackend;
+  await waitForBlockedBackend(transitionPid,blocker.processID);
+  // A queued policy writer models another fixture's cleanup. PostgreSQL can
+  // fairly queue the claim's SHARE lock before it reaches the custody row.
+  if(policyWaiter){
+   await policyWaiter.query('begin');
+   policyLock=policyWaiter.query('lock table workorder_module_policy_scopes in row exclusive mode');
+   await waitForBlockedBackend(policyWaiter.processID,transitionPid);
+  }
+  const claimBackend=nextBackendPid();
+  claim=mutateInventoryTaskAssignment({...base,actorId:fixture.receiverId,actorRole:'office',action:'claim',sourceType:'removed_part_custody',sourceId:received.id,sourceVersion:task.sourceVersion,expectedAssignmentVersion:0,idempotencyKey:`custody-race-${randomUUID()}`,reason:'Claim before reviewer transition'}).then(value=>({value}),error=>({error}));
+  const claimPid=await claimBackend;
+  await waitForBlockedBackend(claimPid,blocker.processID);
   await blocker.query('commit');
 
   const transitioned=await transition;
+  if(policyWaiter){await policyLock;await policyWaiter.query('commit');}
   assert.equal(transitioned.case.status,'hold');
-  await assert.rejects(claim,{code:'INVENTORY_TASK_SOURCE_STALE'});
+  const claimOutcome=await claim;
+  assert.equal(claimOutcome.error?.code,'INVENTORY_TASK_SOURCE_STALE','A claim on the old source version must reject');
   assert.equal((await query(`select count(*)::int count from inventory_task_assignments
     where company_id=$1 and source_type='removed_part_custody' and source_id=$2`,[fixture.companyId,received.id])).rows[0].count,0);
 
@@ -324,6 +346,7 @@ test('custody assignment serializes behind the canonical case transition without
  }
  finally{
   await blocker.query('rollback').catch(()=>{});blocker.release();
+  if(policyWaiter){await policyWaiter.query('rollback').catch(()=>{});policyWaiter.release();}
   await Promise.allSettled([transition,claim].filter(Boolean));
   await query('delete from inventory_task_assignment_commands where company_id=$1',[fixture.companyId]);
   await query('delete from inventory_task_assignment_events where company_id=$1',[fixture.companyId]);
