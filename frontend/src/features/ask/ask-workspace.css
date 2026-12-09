@@ -41,6 +41,8 @@
  .ask-workspace { display: block; height: 100%; }
  .ask-conversation { height: 100%; min-height: 450px; }
  .ask-conversation-header { flex-wrap: wrap; }
+ .ask-report > header { flex-direction: column; }
+ .ask-export { width: 100%; }
  .ask-report-pane { display: none; border: 0; height: 100%; }
  .ask-workspace.is-report-open .ask-conversation { display: none; }
  .ask-workspace.is-report-open .ask-report-pane { display: block; }

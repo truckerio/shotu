@@ -9,19 +9,18 @@ Fixed history retains the original ID and evidence. Reopen an ID if it returns.
 OPEN FINDINGS
 =============
 
-F-20261208-ASKPDF01 — Ask PDF export fails when ephemeral parent is absent
-Status: Awaiting staging verification — local fix/regression passed
-Environment: staging8394101, December8 America/Los_Angeles.
-Observed: live authenticated Ask report2174USD loaded; PDF link navigated to500
-internal_error. Railway request log confirms ENOENT mkdtemp /app/.tmp/ask-report-….
-Expected: report downloads work without requiring an earlier print request to
-initialize runtime temporary folders, and survive ephemeral directory cleanup.
-Cause: Ask PDF helper created a child temp directory without recreating parent;
-existing canonical report/truck PDF helpers already ensure the parent at use.
-Change: same recursive mkdir at Ask export boundary; no inventory or report-data change.
-Regression: node --test src/server/modules/ask/ask-export.test.js RED2pass/1fail
-with missing parent, GREEN3pass after fix; includes removal/recreation between2exports.
-Actual staging PDF retest pending deployment. Preserve this issue until verified.
+F-20261208-ASKMOBILE01 — Narrow report header squeezes action labels
+Status: Awaiting staging verification — local RED/GREEN passed
+Observed: live report Refresh width55.49/height80.2, label split across3lines.
+PDF/CSV and chartfollowup work; report has no document-level horizontal overflow.
+Expected: readable actions with intact labels and44px touch targets.
+Reason: adjacent title/scope and flex actions compete for narrow content width.
+Change: existing mobile CSS stacks report heading and actions; no new state.
+Regression: final test against original CSS RED actionsTop82/titleBottom186;
+restored CSS GREEN14/14 normal Ask workspace+PDF tests. Logs
+/tmp/ask-header-final-red.log, /tmp/ask-final-ui-export-green.log.
+Next: deploy and retest actual389px report actions.
+
 
 F-20261208-PRESETCI01 — Hosted preset test edits before editor focus settles
 Status: Awaiting hosted CI verification — test synchronization added
@@ -32,7 +31,8 @@ is a supported timing hypothesis: editor schedules part-field focus in rAF, whic
 can redirect an immediate quantity fill. Product quantities/validation unchanged.
 Change: wait for actual part-field focus, assert correct selected part and qty2,
 then preserve original qty3 autosave/reload assertions. No sleeps or weakened checks.
-Normal command GREEN13DBtests+browser locally; hosted CI followup still pending.
+Normal command GREEN13DBtests+browser locally. Hosted run48204486025 onb616621
+passed the preset step; full CI still running. Preserve the local-RED limit.
 
 
 F-20261130-001 — Chino/older source data missing from staging reports
@@ -302,6 +302,25 @@ staging and unrestricted knowledge/record coverage are not claimed.
 
 FIXED HISTORY
 =============
+
+F-20261208-ASKPDF01 — Ask PDF export fails when ephemeral parent is absent
+Status: Fixed — staging b616621 verified
+Environment: staging8394101, December8 America/Los_Angeles.
+Observed: live authenticated Ask report2174USD loaded; PDF link navigated to500
+internal_error. Railway request log confirms ENOENT mkdtemp /app/.tmp/ask-report-….
+Expected: report downloads work without requiring an earlier print request to
+initialize runtime temporary folders, and survive ephemeral directory cleanup.
+Cause: Ask PDF helper created a child temp directory without recreating parent;
+existing canonical report/truck PDF helpers already ensure the parent at use.
+Change: same recursive mkdir at Ask export boundary; no inventory or report-data change.
+Regression: node --test src/server/modules/ask/ask-export.test.js RED2pass/1fail
+with missing parent, GREEN3pass after fix; includes removal/recreation between2exports.
+Staging retest: Railway6c5eb633 SUCCESS b616621; same original saved purchase
+run651cdf12 PDF now downloads on desktop1920x1200 and responsive389x844; both
+Letter1page/38067bytes with2174USD scope/date/source. Oil report c9c74fef
+PDF1page/44983bytes with5gal; CSV2174USD verified. Inventory84tables/18873rows
+remain unchanged. Regression normal unit suite includes this test.
+
 
 F-20261208-ASKBUILD01 — Ask integration review gaps
 Status: Fixed — localhost4173 verified; staging not changed

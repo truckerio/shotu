@@ -24,3 +24,22 @@ test('rejects a loaded conversation from another company',async()=>{conversation
 test('charts without a complete point filter are not actionable',async()=>{const partial={...report,charts:[{...report.charts[0],points:[{key:'x',label:'Unscoped',value:'1'}]}]};messages=[{id:'m',role:'assistant',text:'Report',runId:'run',result:{type:'report',report:partial}}];run={id:'run',conversationId:'conv',status:'complete'};const page=await browser.newPage();try{await page.goto(base);await page.getByRole('button',{name:'History'}).click();await page.getByRole('button',{name:'Usage'}).click();await page.getByText('Unscoped').waitFor();assert.equal(await page.getByRole('button',{name:'Unscoped'}).count(),0);}finally{await page.close();}});
 
 test('conversation scope chips follow the newest validated plan, not the original scope or viewed report',async()=>{conversationData={id:'conv',title:'Usage',companyId:'co',locationIds:['yard'],period:{from:'2026-12-01',to:'2026-12-09'},currency:'USD'};messages=[{id:'old',role:'assistant',text:'Old report',runId:'old-run',result:{type:'report',plan:{locationIds:['yard'],period:{from:'2026-12-01',to:'2026-12-09'},filters:{},currency:'USD'},report:{...report,title:'Old report'}}},{id:'new',role:'assistant',text:'New report',runId:'new-run',result:{type:'report',plan:{locationIds:['yard','yard2'],period:{from:'2026-11-01',to:'2026-11-01'},filters:{partId:'part-1'},currency:'EUR'},report:{...report,title:'New report'}}}];run={id:'new-run',conversationId:'conv',status:'complete'};const page=await browser.newPage();try{await page.goto(base);await page.getByRole('button',{name:'History'}).click();await page.getByRole('button',{name:'Usage'}).click();const scope=page.getByLabel('Conversation scope');await scope.getByText('2026-11-01 – 2026-11-01').waitFor({timeout:2000});assert.match(await scope.innerText(),/Chino, Pomona/);assert.match(await scope.innerText(),/EUR/);await page.getByRole('button',{name:'View report'}).first().click();assert.match(await scope.innerText(),/2026-11-01/);}finally{conversationData={id:'conv',title:'Usage',companyId:'co'};await page.close();}});
+
+test('phone report actions stay readable below a long heading and scope',async()=>{
+  const longReport={...report,title:'Known received purchase value and recorded quantity',scope:{...report.scope,companyName:'Maintenance company',locations:[{id:'yard',name:'Maintenance shop'}]}};
+  messages=[{id:'phone',role:'assistant',text:'Report',runId:'run',result:{type:'report',report:longReport}}];run={id:'run',conversationId:'conv',status:'complete'};
+  const page=await browser.newPage({viewport:{width:389,height:844}});
+  try{
+    await page.goto(base);await page.getByRole('button',{name:'History'}).click();await page.getByRole('button',{name:'Usage'}).click();await page.getByRole('button',{name:'View report'}).click();
+    const geometry=await page.locator('.ask-report > header').evaluate(header=>{
+      const title=header.firstElementChild.getBoundingClientRect(), actions=header.querySelector('.ask-export').getBoundingClientRect(), button=header.querySelector('.ask-export button'), range=document.createRange();
+      range.selectNodeContents(document.createTreeWalker(button,NodeFilter.SHOW_TEXT).nextNode());const text=[...range.getClientRects()].map(rect=>({width:rect.width,height:rect.height}));
+      const controls=[...header.querySelectorAll('.ask-export button,.ask-export a')].map(el=>{const r=el.getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,bottom:r.bottom};});
+      return {titleBottom:title.bottom,actionsTop:actions.top,text,controls,viewport:innerWidth,scroll:document.documentElement.scrollWidth};
+    });
+    assert.ok(geometry.actionsTop>=geometry.titleBottom,JSON.stringify(geometry));
+    assert.equal(geometry.text.length,1,JSON.stringify(geometry));
+    assert.ok(geometry.controls.every(rect=>rect.left>=0&&rect.right<=geometry.viewport),JSON.stringify(geometry));
+    assert.ok(geometry.scroll<=geometry.viewport+1,JSON.stringify(geometry));
+  }finally{await page.close();}
+});

@@ -1356,3 +1356,14 @@ remote PDF retest pending. F-20261208-PRESETCI01 records hosted test focus timin
 failure and test-only synchronization; quantity assertions retained, local full
 preset command passes, original local failure not reproduced. Neither local proof
 is labeled staging/hosted-CI success. Existing inventory remains untouched.
+
+December8 staging followup onb616621: same original purchase run651cdf12 now
+downloads PDFs desktop1920x1200 and responsive389x844,2174USD and one Letterpage.
+Oil custom question clarified engineoil ambiguity; exact DEMO-OIL answer5gal
+matches independent actualusage query. All-yard followup changes scope to both
+DEMO shops; tappingDec6 produces a new scoped report. History reload retains
+conversation/reports. Mobile invoicepayment apphelp has sources. CSV2174 verified;
+oilPDF5gal/1page verified. No inventorywrites; repeat84tables/18873rows digests
+unchanged. F-ASKPDF01 moved to FIXED HISTORY. Mobile Refreshlabel squeezed into
+3lines; F-ASKMOBILE01 CSS+browserregression REDoldgeometry/GREEN14 currenttests,
+hosted visual retest pending. Presetstep onCI48204486025 passed; fullCIpending.
