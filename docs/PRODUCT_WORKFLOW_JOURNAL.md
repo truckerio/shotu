@@ -1486,3 +1486,23 @@ Unknown/ambiguous names remain unresolved rather than guessed. Current refers to
 visible latest validated cohort. Original deployment full role-filters CI passed;
 ask-entry failed only the Linux overflow. New combined build/CI/hosted recheck
 pending. Existinginventory18828rows/89tables and198excludedentries unchanged.
+
+December9 hosted follow-up a6a5139: deployment699f6dfc SUCCESS/ready200, fresh
+index-SttbNmAr asset. Original persisted failed conversation recovered by exact
+"Use the current selected location" reply. Exact "this Chino shop" fullmonth
+prompt also passes with Dec1-31 Chino2174USD, supplier176+1998. Keyboarddetails/
+Morecharts/About, desktop1440x900 and phone391x844, CSV and1pagePDF allverified;
+actual downloaded files contain2174.00,176.00,1998.00,Dec6 and intactnotes.
+Phone secondarychart correctly produces Fleet1998USD Dec6. Existing89tables/
+18828inventoryrows unchanged; no inventory writes. CI48375402396 stillrunning,
+localfullverify4422pass/200guardedskip, AskDB33/33, focused45/45 and repaircost
+Linux/macOS regression pass. Do not interpret pending CI as passed.
+
+December9 release verification closure: code commit a6a5139 workflow48375402396
+SUCCESS, bothjobs including repair-cost browser. Initial Ask job timed out before
+build/tests while apt+browser setup consumed9m30s; one same-SHA exact-job rerun
+passed. Role-filters succeeded initially. Both release findings now retained in
+FIXED HISTORY with RED/GREEN and hosted scope boundaries. All requested desktop/
+mobile chart actions, details and downloads verified against real staging QAdata,
+with no inventory writes and exact before/after89table18828row match. Final notes
+are documentation only; deployed source assets are unchanged by this closure.

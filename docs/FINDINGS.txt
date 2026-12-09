@@ -9,45 +9,6 @@ Fixed history retains the original ID and evidence. Reopen an ID if it returns.
 OPEN FINDINGS
 =============
 
-F-20261209-ASKRELEASECI01 — Repair-cost correction form overflows on Linux mobile
-Status: Awaiting hosted CI verification — Linux/macOS regression now passes
-Environment: GitHub48372125252, commit df765e5, ask-entry-workflows job148546884630.
-Observed: test:repair-costs:browser correction form at390px has scrollWidth418;
-existing assertion rejects28px overflow. Thirteen preceding database cases pass.
-Reason: form must fit phone viewport; do not relax assertion or mask overflow.
-Linux disposable Chromium reproduces RED document475/fieldset right488 at390px.
-Cause: native fieldset intrinsic minimum width. Panel-scoped min-width:0 fixes
-without hiding overflow. Existing documentwidth assertion retained; explicit
-fieldset bounds guard added. Linux/macOS full GREEN390/1440 plus13DB pass.
-Assigned release verifier;
-no inventory writes, staging settings or production changes authorized by this fix.
-Evidence: private release ci-ask-entry-failed.log; /tmp/repair-overflow-linux-red.log,
-/tmp/repair-overflow-linux-final.log, /tmp/repair-overflow-final.log; buildPASS.
-
-F-20261209-ASKSCOPE01 — Current-location follow-up repeats no-match clarification
-Status: Awaiting staging verification — bounded regression fix passes locally
-Environment: df765e5, authenticated DEMOoffice, Chino3c55df76 scope, Dec2026.
-Observed: existing daily2174USD report/charttap/refresh succeeds. Follow-up adding
-supplier/day for "this Chino shop" then "Use the current selected location" both
-return no matching location. Fresh conversation without location reference works,
-with same2174USD total and supplier176+1998. Canonical data and authorization
-are present; exact provider interpretation and scope recovery are being audited.
-Reason: selected location should be reusable without a clarification loop.
-Fix: ignore deictic-only current/selected location searches; retry a missing named
-shop without a leading this/that wrapper through the same authorized resolver.
-An explicit current-selection answer to a failed lookup clears only a stale name
-present in original text and absent from latest answer. A fresh/repeated named
-shop prompts which shops to include; ambiguous/unknown names still clarify.
-Current scope is latest validated cohort, matching visible Ask scope chips.
-RED: original route/worker regressions returned clarification instead of report;
-mixed-directive initial fix silently omitted new shop. GREEN33AskDB/45focused,
-including all-yards wording superseded, conjunction and general mixed scope,
-unknown/ambiguous, currency,
-dates and supplier/day retained. /tmp/workorder-ask-scope-{red,green}.log and
-/tmp/workorder-ask-scope-mixed-{red,green,focused}.log. Exact original provider
-search literal not persisted, so original staging phrases still require retest.
-No inventory writes; no guessed location or unauthorized scope expansion.
-
 
 F-20261208-PORTALCI01 — Final CI times out waiting for customer estimate PDF
 Status: Open — intermittent CI failure, no product defect established
@@ -327,7 +288,70 @@ and wider offline workflow guidance. Unknown workflows still clarify safely.
 FIXED HISTORY
 =============
 
+F-20261209-ASKRELEASECI01 — Repair-cost correction form overflows on Linux mobile
+Status: Fixed — Linux/macOS regression and hosted GitHub CI passed
+Environment: GitHub48372125252, commit df765e5, ask-entry-workflows job148546884630.
+Observed: test:repair-costs:browser correction form at390px has scrollWidth418;
+existing assertion rejects28px overflow. Thirteen preceding database cases pass.
+Reason: form must fit phone viewport; do not relax assertion or mask overflow.
+Linux disposable Chromium reproduces RED document475/fieldset right488 at390px.
+Cause: native fieldset intrinsic minimum width. Panel-scoped min-width:0 fixes
+without hiding overflow. Existing documentwidth assertion retained; explicit
+fieldset bounds guard added. Linux/macOS full GREEN390/1440 plus13DB pass.
+Assigned release verifier;
+no inventory writes, staging settings or production changes authorized by this fix.
+Evidence: private release ci-ask-entry-failed.log; /tmp/repair-overflow-linux-red.log,
+/tmp/repair-overflow-linux-final.log, /tmp/repair-overflow-final.log; buildPASS.
+
+
+CI closure: a6a5139 workflow48375402396 SUCCESS, bothjobs; ask-entry repair-cost
+browser passes on GitHub Chromium. Attempt1 timed out during apt/browser setup
+before build/tests. Installation consumed about9m30s; one exact-job rerun passed
+without timeout/assertion changes. Role-filters succeeded on first attempt.
+
+F-20261209-ASKSCOPE01 — Current-location follow-up repeats no-match clarification
+Status: Fixed — local regression and original staging phrases verified
+Environment: df765e5, authenticated DEMOoffice, Chino3c55df76 scope, Dec2026.
+Observed: existing daily2174USD report/charttap/refresh succeeds. Follow-up adding
+supplier/day for "this Chino shop" then "Use the current selected location" both
+return no matching location. Fresh conversation without location reference works,
+with same2174USD total and supplier176+1998. Canonical data and authorization
+are present; exact provider interpretation and scope recovery are being audited.
+Reason: selected location should be reusable without a clarification loop.
+Fix: ignore deictic-only current/selected location searches; retry a missing named
+shop without a leading this/that wrapper through the same authorized resolver.
+An explicit current-selection answer to a failed lookup clears only a stale name
+present in original text and absent from latest answer. A fresh/repeated named
+shop prompts which shops to include; ambiguous/unknown names still clarify.
+Current scope is latest validated cohort, matching visible Ask scope chips.
+RED: original route/worker regressions returned clarification instead of report;
+mixed-directive initial fix silently omitted new shop. GREEN33AskDB/45focused,
+including all-yards wording superseded, conjunction and general mixed scope,
+unknown/ambiguous, currency,
+dates and supplier/day retained. /tmp/workorder-ask-scope-{red,green}.log and
+/tmp/workorder-ask-scope-mixed-{red,green,focused}.log. Exact original provider
+search literal not persisted, so original staging phrases still require retest.
+No inventory writes; no guessed location or unauthorized scope expansion.
+
+
+Staging closure: a6a5139 deployment699f6dfc SUCCESS/ready200, assetindex-SttbNmAr.
+Reopened original persisted failed conversation, repeated exact current-selected
+reply now returns full Dec1-31 Chino2174USD supplier/day report. Exact original
+"for this Chino shop" prompt then succeeds with same scope/total. Desktop1440
+and phone391 layout/details/Morecharts and CSV/PDF values preserved; secondary
+mobile chart action narrows Fleet1998USD/Dec6. Before/after inventory hashes match
+all89tables18828originalrows. CI code candidate a6a5139 workflow48375402396 passed bothjobs after one
+browser-dependency setup rerun; no remaining failure in this release.
+
 F-20261208-ASKUI01 — Ask report repeats context and exposes too much supporting text
+Staging evidence December9: df765e5 then a6a5139 deployed successfully and checked
+in authenticated desktop1440x900/phone391x844. One primary chart stays visible;
+Morecharts/details/About progressively reveal original data and notes. Main and
+secondary chart actions retain correct supplier/day scope (2174 total,1998Fleet).
+CSV/PDF downloads contain full canonical data, not only currently expanded rows.
+Phone actions and summaries measure44px high; document width matches viewport.
+Original inventory hash comparison89tables18828rows exact. See journal for runtime
+SHA/asset and follow-up regression details; this supersedes local-only boundary.
 Status: Fixed — localhost4173 verified December9; not deployed
 Evidence: live localhost1440 report shows repeated full metric/date in KPI and
 three chart headers, two open tables, eight default methodology paragraphs and
