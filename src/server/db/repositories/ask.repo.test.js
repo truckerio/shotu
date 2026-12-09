@@ -19,7 +19,7 @@ test('durable runs deduplicate messages and reject stale or cancelled lease writ
   assert.equal(first.id,same.id);
   const later=await repo.enqueueAskMessage(c.id,owner,'next','42424242-4242-4242-8242-424242424242',null,pool);
   const claims=await Promise.all([repo.claimAskRun(pool),repo.claimAskRun(pool)]);
-  assert.equal(claims.filter(Boolean).length,1); let claim=claims.find(Boolean); 
+  assert.equal(claims.filter(Boolean).length,1); let claim=claims.find(Boolean);
   assert.equal(claim.id,first.id); assert.equal(claim.ownerId,owner);
   await pool.query("update ask_runs set lease_until=now()-interval '1 second' where id=$1",[claim.id]);
   const recoveryClaims=await Promise.all([repo.claimAskRun(pool),repo.claimAskRun(pool)]); assert.equal(recoveryClaims.filter(Boolean).length,1); const recovered=recoveryClaims.find(Boolean); assert.equal(recovered.id,first.id); assert.notEqual(recovered.leaseToken,claim.leaseToken); claim=recovered;
@@ -37,6 +37,6 @@ test('durable runs deduplicate messages and reject stale or cancelled lease writ
   await pool.query(`insert into ask_messages(conversation_id,role,body,created_at) select $1,'user', 'bulk-'||n,now()+n*interval '1 second' from generate_series(1,505) n`,[c.id]);
   await pool.query(`insert into ask_runs(conversation_id,message_id,status,result,created_at) select conversation_id,id,'complete',jsonb_build_object('type','answer','text',body),created_at from ask_messages where conversation_id=$1 and body like 'bulk-%'`,[c.id]);
   const latest=await repo.getAskRuns(c.id,pool); assert.equal(latest.length,500); assert.equal(latest.at(-1).result.text,'bulk-505'); assert.equal(latest[0].result.text,'bulk-6');
-  const target=latest[10]; const previous=await repo.getAskPriorRuns(c.id,target.id,pool); assert.ok(previous.every(row=>row.created_at < target.created_at)); assert.ok(!previous.some(row=>row.result?.text==='bulk-505')); 
+  const target=latest[10]; const previous=await repo.getAskPriorRuns(c.id,target.id,pool); assert.ok(previous.every(row=>row.created_at < target.created_at)); assert.ok(!previous.some(row=>row.result?.text==='bulk-505'));
  } finally { if(c){await pool.query('delete from ask_runs where conversation_id=$1',[c.id]); await pool.query('delete from ask_messages where conversation_id=$1',[c.id]); await pool.query('delete from ask_conversations where id=$1',[c.id]);} if(shop) await pool.query('delete from locations where id=$1',[shop]); if(owner || other) await pool.query('delete from user_profiles where id=any($1::uuid[])',[[owner,other].filter(Boolean)]); await pool.end();}
 });
