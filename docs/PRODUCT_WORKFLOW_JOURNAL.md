@@ -1383,3 +1383,15 @@ F-PRESETCI01 now FIXED HISTORY for actual hosted presetstep pass onb616621;
 full latestCI stillpending and tracked in release evidence, not claimed green.
 Staging existing inventory untouched throughout; final contentdigest comparison
 required before completion. No changes to production, taxconfiguration or stock.
+
+Final docs-only739fba4 deployed SUCCESS. CI48205984134 failed customerportal
+estimatePDF download15s timeout; F-PORTALCI01 investigating independently from
+AskPDF (live downloads passed). b616621 fullCIpassed, a2ecec4 sameportalstep passed.
+Old F-20261130-005 invalid-providerkey moved to FIXED HISTORY based on current
+real staging provider200 and authenticated reports, with no credential changes.
+
+F-PORTALCI01 normal guarded disposable integration passes34tests/bothapproval
+scenarios/8PDFs; hosted timeoutnotreproduced. No product/test change justified.
+739fba4 failed job rerun; full74ccd00CI48205161337 SUCCESS. FinalCodea2ecec4
+CI48205605753 stillrunning withoutfailure. Remaining CI outcomes kept in private
+release task evidence; no blanket timeout increase or weakened assertions.

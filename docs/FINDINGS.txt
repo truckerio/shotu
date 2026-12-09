@@ -9,6 +9,21 @@ Fixed history retains the original ID and evidence. Reopen an ID if it returns.
 OPEN FINDINGS
 =============
 
+F-20261208-PORTALCI01 — Final CI times out waiting for customer estimate PDF
+Status: Open — intermittent CI failure, no product defect established
+Environment: GitHub48205984134 ondocs-only739fba4, customer-truck-portal browser.
+Observed: line110 estimate Download PDF event timed out at15s; preceding b616621
+fullCIpassed and a2ecec4 passed sameportalstep. Hosted AskPDFs work.
+Cause unknown; do not assume regression, renderer delay or broaden timeouts blindly.
+Normal npm run test:customer-truck-portal:browser PASS on fresh guardedloopbackDB:
+34integrationtests, bothapprovalscenarios,8PDFs; /tmp/customer-truck-portal-local.log.
+CI RED did not reproduce. Existing renderer subprocess12s/test15s; logs lack
+HTTPresponse/artifacts to distinguish latency from requestfailure. No product or
+test change justified; assertions/timeouts unchanged. Exact failed CI job rerun.
+Next if recurrent: capture matching export HTTPstatus, UIalerts/serverstderr;
+retain bytevalidity and bothapprovalscenarios. Existing inventory untouched.
+
+
 F-20261130-001 — Chino/older source data missing from staging reports
 Status: Open — historical source unavailable
 Priority: foundational data/report correctness; finish before dependent features.
@@ -83,19 +98,6 @@ no payment or margin totals without actual supporting data.
 Boundary: fleet-wide passport and customer revenue remain plan-only. The scoped
 per-repair truck report is separately implemented and verified in the December6
 release; it does not complete the customer-wide passport/revenue plan.
-
-F-20261130-005 — Staging Ask Reports provider key is rejected
-Status: Open — requires credential replacement by user
-Environment: staging junior service, Nov30; observed on deployment318c9509.
-Observed: real QA Ask request displays provider authentication is not configured.
-Read-only configuration check confirms OPENAI_API_KEY exists, with no report-key
-or endpoint override. Direct official /v1/models authentication probe returns
-HTTP401, error.code invalid_api_key (secret never printed or written to repo).
-Reason: the report interpreter cannot authenticate; ordinary report definitions,
-filters, charts and downloads are independent and still work.
-Next: user replace OPENAI_API_KEY in Railway staging junior service; retest real
-Ask after provider deploy. Do not paste credentials in chat or repo. Local fake
-provider regressions are not proof that the hosted credential works.
 
 F-20261201-006 — Phone navigation labels are crowded
 Status: Open — shared navigation UX, not changed by the reports data fixes
@@ -276,6 +278,22 @@ staging and unrestricted knowledge/record coverage are not claimed.
 
 FIXED HISTORY
 =============
+
+F-20261130-005 — Staging Ask Reports provider key is rejected
+Status: Fixed — December8 staging real-provider verification
+Environment: staging junior service, Nov30; observed on deployment318c9509.
+Observed: real QA Ask request displays provider authentication is not configured.
+Read-only configuration check confirms OPENAI_API_KEY exists, with no report-key
+or endpoint override. Direct official /v1/models authentication probe returns
+HTTP401, error.code invalid_api_key (secret never printed or written to repo).
+Reason: the report interpreter cannot authenticate; ordinary report definitions,
+filters, charts and downloads are independent and still work.
+Verification December8: staging configured provider HTTP200/valid structuredplan;
+real authenticated Ask purchase2174USD and oilusage5gal custom reports,
+clarification and all-yard followup work on b616621/a2ecec4. No env orcredential
+changes by this release. Original401 retained as dated evidence, not currentstate.
+Never print/store credential values in repo or chat.
+
 
 F-20261208-PRESETCI01 — Hosted preset test edits before editor focus settles
 Status: Fixed — hosted preset step passed on b616621
