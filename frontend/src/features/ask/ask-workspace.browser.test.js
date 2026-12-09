@@ -39,6 +39,8 @@ test('phone report actions stay readable below a long heading and scope',async()
     });
     assert.ok(geometry.actionsTop>=geometry.titleBottom,JSON.stringify(geometry));
     assert.equal(geometry.text.length,1,JSON.stringify(geometry));
+    assert.equal(geometry.controls.length,3);
+    assert.ok(geometry.controls.every(rect=>rect.bottom-rect.top>=44),JSON.stringify(geometry));
     assert.ok(geometry.controls.every(rect=>rect.left>=0&&rect.right<=geometry.viewport),JSON.stringify(geometry));
     assert.ok(geometry.scroll<=geometry.viewport+1,JSON.stringify(geometry));
   }finally{await page.close();}

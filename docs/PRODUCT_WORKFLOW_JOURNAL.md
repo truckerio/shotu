@@ -1367,3 +1367,9 @@ oilPDF5gal/1page verified. No inventorywrites; repeat84tables/18873rows digests
 unchanged. F-ASKPDF01 moved to FIXED HISTORY. Mobile Refreshlabel squeezed into
 3lines; F-ASKMOBILE01 CSS+browserregression REDoldgeometry/GREEN14 currenttests,
 hosted visual retest pending. Presetstep onCI48204486025 passed; fullCIpending.
+
+Staging74ccd00 Railway5c45078e SUCCESS, actual389px header actions now below
+full heading/scope, Refresh intact, no pageoverflow; original PDF still downloads.
+Exportlink height35.625px prompted ASKMOBILE01 touchfollowup min44px, same mobile
+CSS/behavioraltest only; RED/GREEN11 confirms all3controls. Hosted followup pending.
+Both additive Ask migrations229/230 match staging migration ledger checksums.

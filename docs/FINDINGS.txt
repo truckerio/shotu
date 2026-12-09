@@ -19,7 +19,11 @@ Change: existing mobile CSS stacks report heading and actions; no new state.
 Regression: final test against original CSS RED actionsTop82/titleBottom186;
 restored CSS GREEN14/14 normal Ask workspace+PDF tests. Logs
 /tmp/ask-header-final-red.log, /tmp/ask-final-ui-export-green.log.
-Next: deploy and retest actual389px report actions.
+Staging74ccd00 atactual389x844 now keeps Refresh intact below title; original
+purchase PDF stilldownloads. Exportlinks35.625px revealed small touch targets.
+Followup mobile-only minheight44 with rendered3-control height assertion:
+RED /tmp/ask-touch-red.log, GREEN11/11 /tmp/ask-touch-green.log.
+Next: deploy touch followup and verify actual mobile44px actions.
 
 
 F-20261208-PRESETCI01 — Hosted preset test edits before editor focus settles

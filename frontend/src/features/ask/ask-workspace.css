@@ -43,6 +43,7 @@
  .ask-conversation-header { flex-wrap: wrap; }
  .ask-report > header { flex-direction: column; }
  .ask-export { width: 100%; }
+ .ask-export > button, .ask-export > a { min-height: 44px; box-sizing: border-box; display: inline-flex; align-items: center; }
  .ask-report-pane { display: none; border: 0; height: 100%; }
  .ask-workspace.is-report-open .ask-conversation { display: none; }
  .ask-workspace.is-report-open .ask-report-pane { display: block; }
