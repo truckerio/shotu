@@ -48,6 +48,8 @@ jobs:
       - run: npm run test:workorder-service:browser
       - run: npm run test:service-presets:browser
       - run: npm run test:reports:browser
+      - run: npm run test:ask:db
+      - run: node --test frontend/src/app/ask-assistant.browser.test.js frontend/src/features/ask/ask-workspace.browser.test.js src/server/modules/ask/*.test.js src/server/routes/ask.routes.test.js
       - run: npm run test:workflow-recovery:browser
       - run: node scripts/qa/inventory-price-presentation.browser.js
       - run: npm run test:opentaxrate:db

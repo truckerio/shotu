@@ -48,7 +48,11 @@ const ai = httpServer(async (req, res) => {
   assert.equal(input.text?.format?.strict, true);
   if (!askOnline) return res.writeHead(503).end("offline");
   const question = JSON.parse(input.input?.[1]?.content || "{}").question || "";
-  const answer = question.includes("clarify")
+  const answer = input.text?.format?.name === "ask_plan" ? {
+    metrics: ["received_quantity"], groupBy: [], entitySearch: [],
+    period: JSON.parse(input.input?.[1]?.content || "{}").period,
+    currency: null, clarification: null, order: null,
+  } : question.includes("clarify")
     ? {
         intent: "part_price_history",
         period: { preset: "unchanged" },
@@ -628,7 +632,6 @@ try {
   await page.reload();
   await page.locator('.reports-table [data-label="Part"]').waitFor();
   assert.equal((await page.locator('.reports-table [data-label="Part"]').innerText()).split("\n")[0], "USD-005");
-  await page.getByRole("button", { name: "Clear part filter: USD-005", exact: true }).click();
   await page.getByRole("heading", { name: "Received purchases", exact: true }).waitFor();
   await page.setViewportSize({ width: 768, height: 1024 });
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
@@ -639,31 +642,77 @@ try {
   await page.screenshot({ path: join(artifacts, "filters.png"), fullPage: false });
   await page.keyboard.press("Escape");
   await page.getByRole("tab", { name: "Ask", exact: true }).first().click();
-  await page
-    .getByRole("textbox", { name: "Question", exact: true })
-    .fill("Show received purchases");
-  await page.getByRole("button", { name: "Ask", exact: true }).first().click();
-  await page
-    .getByRole("heading", { name: "Received purchases", exact: true })
-    .first()
-    .waitFor();
+  const conversationRequest = page.waitForResponse(response => response.url().endsWith("/api/ask/conversations") && response.request().method() === "POST");
+  askOnline = false;
+  await page.getByRole("textbox", { name: "Your question", exact: true }).fill("How do approvals work for estimates?");
+  const helpRequest = page.waitForResponse(response => /\/api\/ask\/conversations\/[^/]+\/messages$/.test(response.url()) && response.request().method() === "POST");
+  await page.locator(".ask-composer").getByRole("button", { name: "Ask", exact: true }).click();
+  const created = await conversationRequest;
+  assert.equal(created.status(), 201);
+  const sentScope = JSON.parse(created.request().postData());
+  assert.equal(sentScope.companyId, f.companyId);
+  assert.deepEqual(sentScope.locationIds, [f.locationId]);
+  assert.deepEqual(sentScope.period, { from: d.period.from, to: d.period.to });
+  assert.equal(sentScope.currency, "USD");
+  assert.equal(sentScope.initialFilters.partId, main.knownPartId);
+  const helpSent = await helpRequest;
+  assert.equal(helpSent.status(), 202);
+  await page.getByText(/approval-free flow can proceed without that step/i).waitFor({ timeout: 30000 });
+  const helpRun = await office.request.get(`${base}/api/ask/runs/${(await helpSent.json()).run.id}`);
+  assert.equal((await helpRun.json()).run.result.type, "answer");
+  askOnline = true;
+  await page.getByRole("textbox", { name: "Your question", exact: true }).fill("Show received purchase quantity");
+  const messageRequest = page.waitForResponse(response => /\/api\/ask\/conversations\/[^/]+\/messages$/.test(response.url()) && response.request().method() === "POST");
+  await page.locator(".ask-composer").getByRole("button", { name: "Ask", exact: true }).click();
+  const sent = await messageRequest;
+  assert.equal(sent.status(), 202);
+  const runId = (await sent.json()).run.id;
+  await page.getByRole("button", { name: "View report", exact: true }).waitFor({ timeout: 30000 });
+  const runResponse = await office.request.get(`${base}/api/ask/runs/${runId}`);
+  assert.equal(runResponse.status(), 200);
+  const result = (await runResponse.json()).run.result;
+  assert.equal(result.type, "report");
+  assert.deepEqual(result.plan.locationIds, [f.locationId]);
+  assert.equal(result.plan.filters.partId, main.knownPartId);
+  assert.deepEqual(result.plan.period, sentScope.period);
+  assert.equal(result.plan.currency, "USD");
+  assert.equal(result.report.scope.companyId, f.companyId);
+  assert.equal(result.report.metrics.find(metric => metric.unit === "ea").value, "2.000");
+  await page.getByRole("button", { name: "View report", exact: true }).click();
+  await page.locator(".ask-report").getByText("2.000 ea", { exact: true }).waitFor();
+  for (const format of ["csv", "pdf"]) {
+    const exported = await office.request.get(`${base}/api/ask/runs/${runId}/export?format=${format}`);
+    assert.equal(exported.status(), 200, await exported.text());
+    const bytes = Buffer.from(await exported.body());
+    if (format === "csv") { assert.match(bytes.toString("utf8"), /2\.000/); assert.match(bytes.toString("utf8"), /2026-01-01/); }
+    else assert.match(bytes.subarray(0, 5).toString("ascii"), /^%PDF-/);
+    assert.equal(await page.locator(".ask-report").getByRole("link", { name: format.toUpperCase(), exact: true }).count(), 1);
+  }
   await page.screenshot({ path: join(artifacts, "ask.png"), fullPage: false });
   askOnline = false;
-  await page
-    .getByRole("textbox", { name: "Question", exact: true })
-    .fill("Show received purchases again");
-  await page.getByRole("button", { name: "Ask", exact: true }).first().click();
-  await page.getByRole("alert").waitFor();
-  assert.match(
-    await page.getByRole("alert").textContent(),
-    /temporarily unavailable/i,
-  );
-  await page.getByRole("tab", { name: "Reports", exact: true }).first().click();
-  await page
-    .getByRole("heading", { name: "Received purchases", exact: true })
-    .first()
-    .waitFor();
+  await page.getByRole("textbox", { name: "Your question", exact: true }).fill("Show received purchase quantity again");
+  await page.locator(".ask-composer").getByRole("button", { name: "Ask", exact: true }).click();
+  const failed = page.getByRole("status").filter({ hasText: "Ask could not complete this request" });
+  await failed.waitFor({ timeout: 30000 });
+  const manualDuringOutage = await post(office, "/api/office/reports/run", d);
+  assert.equal(manualDuringOutage.status(), 200, await manualDuringOutage.text());
+  const outageReport = await manualDuringOutage.json();
+  assert.deepEqual(outageReport.definition, d);
+  assert.equal(outageReport.export.rowCount, 104);
+  assert.equal(outageReport.rows.length, 100);
+  assert.ok(outageReport.rows.some(row => row.part.partNumber === "USD2-005"));
   askOnline = true;
+  await failed.getByRole("button", { name: "Retry", exact: true }).click();
+  await failed.waitFor({ state: "hidden", timeout: 30000 });
+  await page.waitForFunction(() => [...document.querySelectorAll(".ask-message button")].filter(button => button.textContent.trim() === "View report").length === 2, null, { timeout: 30000 });
+  await page.getByRole("button", { name: "New conversation", exact: true }).click();
+  await page.getByRole("button", { name: "History", exact: true }).click();
+  await page.getByRole("navigation", { name: "Conversation history" }).getByRole("button", { name: /How do approvals work for estimates/i }).click();
+  await page.getByText(/approval-free flow can proceed without that step/i).waitFor();
+  assert.equal(await page.getByRole("button", { name: "View report", exact: true }).count(), 2);
+  await page.getByRole("tab", { name: "Reports", exact: true }).first().click();
+  await page.getByRole("button", { name: "Clear part filter: USD-005", exact: true }).click();
+  await page.getByRole("heading", { name: "Received purchases", exact: true }).first().waitFor();
   await page.setViewportSize({ width: 390, height: 844 });
   const toolbar = await page.locator(".reports-toolbar").boundingBox();
   assert.ok(toolbar.height <= 120, `Phone toolbar is ${toolbar.height}px`);
@@ -673,6 +722,7 @@ try {
     width: innerWidth,
   }));
   assert.ok(geo.scroll <= geo.width + 1);
+  await page.getByRole("button", { name: "Filters", exact: true }).focus();
   await page.keyboard.press("Tab");
   assert.ok(
     await page.evaluate(() =>
