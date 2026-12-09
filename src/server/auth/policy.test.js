@@ -87,3 +87,9 @@ test("financial reports and exports require inventory cost permission", () => {
     assert.equal(permissionForRequest("POST", path), PERMISSION.INVENTORY_COST_READ);
   }
 });
+
+test('Ask route family requires staff authentication before scoped domain checks', () => {
+  for (const [method, path] of [['GET', '/api/ask/context'], ['POST', '/api/ask/conversations'], ['GET', '/api/ask/runs/id/export']]) {
+    assert.equal(permissionForRequest(method, path), PERMISSION.AUTHENTICATED);
+  }
+});

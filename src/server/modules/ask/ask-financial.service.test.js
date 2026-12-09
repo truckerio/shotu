@@ -1,0 +1,59 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { executeAskFinancialPlan } from './ask-financial.service.js';
+const co='11111111-1111-4111-8111-111111111111', yard='22222222-2222-4222-8222-222222222222';
+const scope={companyId:co,locationIds:[yard]}, plan={metric:'outstanding_balance',groupBy:['yard'],filters:{},period:{from:'2026-12-01',to:'2026-12-31'},timezone:'UTC'};
+const authorized={companyId:co,company:{name:'QA'},locations:[{id:yard,name:'QA yard'}]};
+const stub=rows=>({client:{query:async()=>({rows})},authorizeScope:async()=>authorized,authorizeModule:async()=>{}});
+test('balance rounds each issued total as canonical payments do and treats unknown history as unknown',async()=>{
+ const rows=[{id:'a',currency:'USD',total_amount:'10.0050',received:'4.00',confirmed:true,day:'2026-12-01'},{id:'b',currency:'USD',total_amount:'5.00',received:'0',confirmed:false,day:'2026-12-02'}];
+ const result=await executeAskFinancialPlan(plan,scope,{},stub(rows));
+ assert.equal(result.tables[0].rows[0].value,null);assert.equal(result.tables[0].rows[0].unknownCount,'1');
+ const known=await executeAskFinancialPlan(plan,scope,{},stub(rows.slice(0,1)));assert.equal(known.tables[0].rows[0].value,'6.01');
+});
+test('unsupported grouping and filters cannot reach a query',async()=>{
+ const deps=stub([]);deps.client.query=()=>{throw Error('unexpected query')};
+ assert.equal((await executeAskFinancialPlan({...plan,groupBy:['vehicle']},scope,{},deps)).type,'unavailable');
+ assert.equal((await executeAskFinancialPlan({...plan,filters:{supplierId:co}},scope,{},deps)).type,'unavailable');
+});
+test('unconfirmed opening history prevents a misleading payment total',async()=>{
+ const result=await executeAskFinancialPlan({...plan,metric:'payment_collected'},scope,{},stub([{count:'1'}]));
+ assert.equal(result.type,'unavailable');assert.match(result.text,/unconfirmed/);
+});
+
+test('SQL respects invoice revisions, document payments, currencies and unknown opening history', { skip: !process.env.ASK_FINANCIAL_TEST_DB_CONFIG }, async()=>{
+ const { readFile }=await import('node:fs/promises'); const { default: pg }=await import('pg');
+ const config=JSON.parse(await readFile(process.env.ASK_FINANCIAL_TEST_DB_CONFIG,'utf8'));
+ const database=new URL(config.DATABASE_URL);
+ assert.ok(['127.0.0.1','localhost','[::1]'].includes(database.hostname) && /^\/ask_build_test_[a-f0-9]{32}$/.test(database.pathname), 'Only a disposable local Ask database is allowed');
+ const client=new pg.Client({connectionString:config.DATABASE_URL}); await client.connect();
+ try {
+  await client.query('begin');
+  await client.query(`create temporary table customer_documents(id uuid,company_id uuid,location_id uuid,document_type text);
+   create temporary table customer_document_revisions(id uuid,company_id uuid,document_id uuid,revision_number integer,issued_at timestamptz,currency text,total_amount numeric,recipient_snapshot jsonb);
+   create temporary table customer_document_events(company_id uuid,revision_id uuid,event_type text);
+   create temporary table customer_invoice_payment_events(company_id uuid,document_id uuid,kind text,amount numeric,occurred_on date);`);
+  const ids=['aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb','cccccccc-cccc-4ccc-8ccc-cccccccccccc','dddddddd-dddd-4ddd-8ddd-dddddddddddd','eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee','ffffffff-ffff-4fff-8fff-ffffffffffff'];
+  await client.query(`insert into customer_documents values ($1,$4,$5,'invoice'),($2,$4,$5,'invoice'),($3,$4,$5,'invoice')`,[ids[0],ids[1],ids[2],co,yard]);
+  await client.query(`insert into customer_document_revisions values
+    ($1,$7,$5,1,'2026-12-01Z','USD',100,'{"name":"QA A"}'),
+    ($2,$7,$5,2,'2026-12-02Z','USD',120,'{"name":"QA A"}'),
+    ($3,$7,$6,1,'2026-12-03Z','USD',50,'{"name":"QA B"}'),
+    ($4,$7,$8,1,'2026-12-04Z','USD',999,'{"name":"Voided"}')`,[ids[3],ids[4],ids[5],'12345678-1111-4111-8111-111111111111',ids[0],ids[1],co,ids[2]]);
+  await client.query(`insert into customer_document_events values ($1,$2,'issued'),($1,$2,'superseded'),($1,$3,'issued'),($1,$4,'issued'),($1,$5,'issued'),($1,$5,'voided')`,[co,ids[3],ids[4],ids[5],'12345678-1111-4111-8111-111111111111']);
+  await client.query(`insert into customer_invoice_payment_events values ($1,$2,'tracking_started',0,null),($1,$2,'receipt',30,'2026-12-05'),($1,$2,'refund',5,'2026-12-06')`,[co,ids[0]]);
+  const deps={client,authorizeScope:async()=>authorized,authorizeModule:async()=>{}};
+  const invoices=await executeAskFinancialPlan({...plan,metric:'invoice_charges'},scope,{},deps);assert.equal(invoices.tables[0].rows[0].value,'170.00');
+  const balances=await executeAskFinancialPlan(plan,scope,{},deps);assert.equal(balances.tables[0].rows[0].value,null);assert.equal(balances.tables[0].rows[0].unknownCount,'1');
+  const payment=await executeAskFinancialPlan({...plan,metric:'payment_collected'},scope,{},deps);assert.equal(payment.type,'unavailable');
+  await client.query(`insert into customer_invoice_payment_events values ($1,$2,'opening_confirmed',0,null)`,[co,ids[1]]);
+  const known=await executeAskFinancialPlan(plan,scope,{},deps);assert.equal(known.tables[0].rows[0].value,'145.00');
+  const collected=await executeAskFinancialPlan({...plan,metric:'payment_collected'},scope,{},deps);assert.equal(collected.tables[0].rows[0].value,'25.00');
+  await client.query(`insert into customer_documents values ($1,$2,$3,'invoice'),($4,$5,$3,'invoice')`,['44444444-4444-4444-8444-444444444444',co,yard,'55555555-5555-4555-8555-555555555555','66666666-6666-4666-8666-666666666666']);
+  await client.query(`insert into customer_document_revisions values ($1,$3,$5,1,'2026-12-05Z','EUR',20,'{"name":"EUR"}'),($2,$4,$6,1,'2026-12-05Z','USD',10000,'{"name":"Other company"}')`,['77777777-7777-4777-8777-777777777777','88888888-8888-4888-8888-888888888888',co,'66666666-6666-4666-8666-666666666666','44444444-4444-4444-8444-444444444444','55555555-5555-4555-8555-555555555555']);
+  await client.query(`insert into customer_document_events values ($1,$2,'issued'),($3,$4,'issued')`,[co,'77777777-7777-4777-8777-777777777777','66666666-6666-4666-8666-666666666666','88888888-8888-4888-8888-888888888888']);
+  const mixed=await executeAskFinancialPlan({...plan,metric:'invoice_charges'},scope,{},deps);
+  assert.deepEqual(Object.fromEntries(mixed.tables[0].rows.map(row=>[row.currency,row.value])),{USD:'170.00',EUR:'20.00'});
+
+ } finally { await client.query('rollback'); await client.end(); }
+});

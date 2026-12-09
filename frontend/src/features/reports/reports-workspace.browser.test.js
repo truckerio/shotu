@@ -109,7 +109,7 @@ test('Compact trend preserves one-period and separate-currency meanings', async 
   } finally { await page.close(); }
 });
 
-test('Reports restores scope, uses the shared result renderer for Ask, and keeps exact decimal display', async () => {
+test('Reports restores scope and keeps exact decimal display', async () => {
   const page = await browser.newPage();
   try {
     await page.goto(`${base}/?reportLocation=second`);
@@ -123,12 +123,6 @@ test('Reports restores scope, uses the shared result renderer for Ask, and keeps
     await page.getByRole('button', { name: 'Next', exact: true }).click();
     await page.waitForTimeout(25);
     assert.equal(requests.at(-1).body.page, 2);
-    await page.getByRole('tab', { name: 'Ask' }).click();
-    await page.getByRole('textbox', { name: 'Question' }).fill('Show received purchases');
-    await page.getByRole('button', { name: 'Ask', exact: true }).click();
-    await page.getByRole('heading', { name: 'Received purchases' }).waitFor();
-    assert.equal(requests.at(-1).path, '/api/office/reports/ask');
-    assert.equal(requests.at(-1).body.definition.locationIds[0], 'second');
   } finally { await page.close(); }
 });
 

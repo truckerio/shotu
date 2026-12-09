@@ -13,11 +13,11 @@ const { outputFiles } = buildSync({ stdin: { contents: `
 import React from 'react'; import {createRoot} from 'react-dom/client';
 import '../../typography.css'; import '../../styles.css'; import './office.css';
 import '../../styles/workspace-consistency.css';
-import {OfficeWorkspace} from './OfficeWorkspace.jsx';
+import {OfficeWorkspace} from './OfficeWorkspace.jsx'; import {AskAssistantProvider} from '../../app/AskAssistant.jsx';
 const count=Number(new URLSearchParams(location.search).get('qaCount')||0);
 const drafts=Array.from({length:count},(_,i)=>({id:'d-'+i,ownerId:'qa',payload:{formData:{unitNo:'DRAFT-'+(i+1),mechanicConcern:'QA repair'}}}));
 const actor={id:'qa',role:'office',name:'QA Office',companyId:'qa-company',companyName:'QA company',companyIds:['qa-company']};
-createRoot(document.getElementById('root')).render(<OfficeWorkspace drafts={drafts} actor={actor} inspectionAccess={{canRead:true,canWrite:true}}/>);
+createRoot(document.getElementById('root')).render(<AskAssistantProvider actor={actor}><OfficeWorkspace drafts={drafts} actor={actor} inspectionAccess={{canRead:true,canWrite:true}}/></AskAssistantProvider>);
 `, resolveDir: fileURLToPath(new URL('.', import.meta.url)), loader:'jsx' }, bundle:true, loader:{'.svg':'dataurl'}, write:false, outfile:'/virtual/office.js', format:'esm', platform:'browser', jsx:'automatic', logLevel:'silent', define:{'process.env.NODE_ENV':'"test"'} });
 let server, browser, base, artifacts;
 before(async()=>{
@@ -108,4 +108,9 @@ test('Inspection create form remains reachable inside desktop frame',async()=>{
   assert.equal(await page.evaluate(()=>scrollY),0);
   await cancel.click();await page.getByRole('table',{name:'Inspections',exact:true}).waitFor();
  }finally{await page.close();}
+});
+
+for (const width of [320, 390]) test('Office mobile navigation opens Ask without crowding at '+width+'px',async()=>{
+ const page=await open('workorders',{width,height:844});
+ try {const nav=page.getByRole('navigation',{name:'Office workspace'}).filter({visible:true});const ask=nav.getByRole('button',{name:'Ask',exact:true});await ask.waitFor({timeout:2000});const boxes=await nav.locator('button:visible').evaluateAll(buttons=>buttons.map(button=>button.getBoundingClientRect().toJSON()));assert.ok(boxes.every(box=>box.width>=44&&box.height>=44));await ask.click();await page.getByRole('dialog',{name:'Ask assistant'}).waitFor();} finally {await page.close();}
 });

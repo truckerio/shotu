@@ -1,0 +1,42 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import pg from 'pg';
+import * as repo from './ask.repo.js';
+const url=process.env.ASK_TEST_DATABASE_URL;
+const valid=()=>{try {const u=new URL(url); return ['127.0.0.1','localhost','[::1]'].includes(u.hostname) && /^\/ask_build_test_[a-f0-9]{32}$/.test(u.pathname) && process.env.DATABASE_URL===url;} catch{return false;}};
+test('durable runs deduplicate messages and reject stale or cancelled lease writes', {skip:!valid()}, async()=>{
+ const pool=new pg.Pool({connectionString:url}); let c,owner,other,shop;
+ try {
+  const company=(await pool.query('select id from companies limit 1')).rows[0].id;
+  owner=(await pool.query("insert into user_profiles(display_name) values ('Ask QA owner') returning id")).rows[0].id;
+  other=(await pool.query("insert into user_profiles(display_name) values ('Ask QA other') returning id")).rows[0].id;
+  shop=(await pool.query("insert into locations(company_id,name) values ($1,$2) returning id",[company,`Ask QA shop ${crypto.randomUUID()}`])).rows[0].id;
+  c=await repo.createAskConversation(owner,{companyId:company,locationIds:[shop]},pool);
+  assert.equal(await repo.getAskConversation(c.id,other,pool),null);
+  const id='31313131-3131-4131-8131-313131313131';
+  const first=await repo.enqueueAskMessage(c.id,owner,'hello',id,null,pool);
+  const same=await repo.enqueueAskMessage(c.id,owner,'hello',id,null,pool);
+  assert.equal(first.id,same.id);
+  const later=await repo.enqueueAskMessage(c.id,owner,'next','42424242-4242-4242-8242-424242424242',null,pool);
+  const claims=await Promise.all([repo.claimAskRun(pool),repo.claimAskRun(pool)]);
+  assert.equal(claims.filter(Boolean).length,1); let claim=claims.find(Boolean); 
+  assert.equal(claim.id,first.id); assert.equal(claim.ownerId,owner);
+  await pool.query("update ask_runs set lease_until=now()-interval '1 second' where id=$1",[claim.id]);
+  const recoveryClaims=await Promise.all([repo.claimAskRun(pool),repo.claimAskRun(pool)]); assert.equal(recoveryClaims.filter(Boolean).length,1); const recovered=recoveryClaims.find(Boolean); assert.equal(recovered.id,first.id); assert.notEqual(recovered.leaseToken,claim.leaseToken); claim=recovered;
+  assert.equal(await repo.finishAskRun(first.id,'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',{type:'answer',text:'bad',sources:[]},pool),false);
+  await repo.cancelAskRun(first.id,owner,pool);
+  assert.equal(await repo.finishAskRun(first.id,claim.leaseToken,{type:'answer',text:'late',sources:[]},pool),false);
+  assert.equal((await repo.getAskMessages(c.id,pool)).length,2);
+  const laterMessage=(await pool.query("insert into ask_messages(conversation_id,role,body) values($1,'user','later result') returning id",[c.id])).rows[0].id;
+  await pool.query("insert into ask_runs(conversation_id,message_id,status,result) values($1,$2,'complete',$3)",[c.id,laterMessage,JSON.stringify({type:'answer',text:'must not affect retry'})]);
+  const retry=await repo.retryAskRun(first.id,owner,pool); assert.equal(retry.status,'queued');
+  const next=await repo.claimAskRun(pool); assert.notEqual(next.leaseToken,claim.leaseToken); assert.deepEqual(next.input_context,claim.input_context);
+  assert.equal(await repo.finishAskRun(first.id,next.leaseToken,{type:'answer',text:'ok',sources:[]},pool),true);
+  assert.equal((await repo.getAskMessages(c.id,pool)).length,4);
+  assert.equal((await repo.claimAskRun(pool)).id,later.id);
+  await pool.query(`insert into ask_messages(conversation_id,role,body,created_at) select $1,'user', 'bulk-'||n,now()+n*interval '1 second' from generate_series(1,505) n`,[c.id]);
+  await pool.query(`insert into ask_runs(conversation_id,message_id,status,result,created_at) select conversation_id,id,'complete',jsonb_build_object('type','answer','text',body),created_at from ask_messages where conversation_id=$1 and body like 'bulk-%'`,[c.id]);
+  const latest=await repo.getAskRuns(c.id,pool); assert.equal(latest.length,500); assert.equal(latest.at(-1).result.text,'bulk-505'); assert.equal(latest[0].result.text,'bulk-6');
+  const target=latest[10]; const previous=await repo.getAskPriorRuns(c.id,target.id,pool); assert.ok(previous.every(row=>row.created_at < target.created_at)); assert.ok(!previous.some(row=>row.result?.text==='bulk-505')); 
+ } finally { if(c){await pool.query('delete from ask_runs where conversation_id=$1',[c.id]); await pool.query('delete from ask_messages where conversation_id=$1',[c.id]); await pool.query('delete from ask_conversations where id=$1',[c.id]);} if(shop) await pool.query('delete from locations where id=$1',[shop]); if(owner || other) await pool.query('delete from user_profiles where id=any($1::uuid[])',[[owner,other].filter(Boolean)]); await pool.end();}
+});

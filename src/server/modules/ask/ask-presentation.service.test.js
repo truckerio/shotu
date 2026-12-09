@@ -1,0 +1,51 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {presentAskReport,useAskRowBudget} from './ask-presentation.service.js';
+
+test('summary and day chart retain exact decimal totals by unit and unknown coverage',()=>{
+ const rows=[{yard:'Chino',yardId:'y',day:'2026-12-01',unit:'gal',value:'9007199254740993.125',unknownCount:'0'},{yard:'Chino',yardId:'y',day:'2026-12-02',unit:'gal',value:'0.875',unknownCount:'0'},{yard:'Chino',yardId:'y',day:'2026-12-01',unit:'ea',value:null,unknownCount:'1'}];
+ const result=presentAskReport({metric:'received_quantity',label:'Received',rows,groupBy:['day']});
+ assert.equal(result.metrics.find(x=>x.unit==='gal').value,'9007199254740994.000');
+ assert.equal(result.metrics.find(x=>x.unit==='ea').value,null);
+ assert.deepEqual(result.charts.find(x=>x.unit==='gal'&&x.title.includes('by day')).points.map(x=>x.value),['9007199254740993.125','0.875']);
+ assert.equal(result.charts.find(x=>x.unit==='ea'&&x.title.includes('by day')).points[0].value,null);
+});
+test('turnaround summary uses workorder counts instead of summing or averaging group means',()=>{
+ const rows=[{yard:'A',yardId:'a',unit:'hours',value:'2',sampleCount:'1',weightSum:'7200'},{yard:'B',yardId:'b',unit:'hours',value:'10',sampleCount:'3',weightSum:'108000'}];
+ assert.equal(presentAskReport({metric:'workorder_turnaround_hours',label:'Turnaround',rows,groupBy:[]}).metrics[0].value,'8.0000');
+});
+test('distinct job counts grouped by part are not misleadingly added',()=>{
+ const result=presentAskReport({metric:'consumed_jobs',label:'Jobs',rows:[{yard:'A',yardId:'a',part:'DEF',partId:'p',unit:'jobs',value:'1'}],groupBy:['part']});
+ assert.equal(result.metrics.length,0);
+});
+test('shared result budget rejects overflow rather than truncating',()=>{
+ const deps={budget:{remainingRows:5000}}; assert.equal(useAskRowBudget(deps,3000),true); assert.equal(useAskRowBudget(deps,2001),false);
+});
+
+test('ranking compares exact decimal values within units and scoped report links retain filters',async()=>{
+ const {orderAskRows,askSourceHref}=await import('./ask-presentation.service.js');
+ const rows=[{unit:'gal',value:'9007199254740993.1'},{unit:'gal',value:'9007199254740993.2'},{unit:'gal',value:null}];
+ assert.equal(orderAskRows(rows,'value_desc')[0].value,'9007199254740993.2');
+ const href=askSourceHref('received_quantity',{period:{from:'2026-12-01',to:'2026-12-07'}},{yardId:'yard',partId:'part'});
+ const url=new URL(href,'https://local.test'); assert.equal(url.searchParams.get('reportLocation'),'yard'); assert.equal(url.searchParams.get('reportPart'),'part'); assert.equal(url.searchParams.get('reportFrom'),'2026-12-01');
+});
+
+test('cross-yard grouping keeps stable entity identity and weights duration',async()=>{
+ const {aggregateAskRows}=await import('./ask-presentation.service.js');
+ const rows=[{yard:'A',yardId:'a',vehicle:'Truck',vehicleId:'v',unit:'hours',value:'2',sampleCount:'1',weightSum:'7200',unknownCount:'0'},{yard:'B',yardId:'b',vehicle:'Truck',vehicleId:'v',unit:'hours',value:'10',sampleCount:'3',weightSum:'108000',unknownCount:'0'}];
+ const aggregate=aggregateAskRows(rows,['vehicle'],'workorder_turnaround_hours');
+ assert.equal(aggregate.length,1); assert.equal(aggregate[0].value,'8.0000'); assert.equal(aggregate[0].yardId,undefined);
+});
+test('series actions include stable yard, part, vehicle and date filters',()=>{
+ const rows=[{yard:'Chino',yardId:'y',part:'DEF',partId:'p',vehicle:'Truck',vehicleId:'v',day:'2026-12-01',unit:'gal',value:'2',unknownCount:'0'}];
+ const result=presentAskReport({metric:'consumed_quantity',label:'Used',rows,groupBy:['yard','part','vehicle','day']});
+ assert.deepEqual(result.charts.find(c=>c.title.includes('by vehicle')).points[0].filter,{locationIds:['y'],partId:'p',vehicleId:'v',period:{from:'2026-12-01',to:'2026-12-01'}});
+ const unsafe=presentAskReport({metric:'workorder_count',label:'Jobs',rows:[{...rows[0],status:'open'}],groupBy:['day','status']});
+ assert.equal(unsafe.charts[0].points[0].filter,undefined);
+});
+test('known subtotal remains visible with missing cost and marks partial coverage',()=>{
+ const rows=[{yard:'A',yardId:'a',day:'2026-12-01',unit:'USD',value:'7.82',unknownCount:'1'}];
+ const result=presentAskReport({metric:'received_value',label:'Known purchase value',rows,groupBy:['day'],money:true});
+ assert.equal(result.metrics[0].value,'7.82'); assert.equal(result.metrics[0].unknownCount,'1');
+ assert.equal(result.charts[0].points[0].valueStatus,'partial');
+});

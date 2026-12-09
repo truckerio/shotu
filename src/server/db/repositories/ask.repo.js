@@ -1,0 +1,105 @@
+import { randomUUID } from 'node:crypto';
+import { getPool } from '../pool.js';
+
+export async function claimAskRun(pool = getPool()) {
+  const token = randomUUID();
+  await pool.query("update ask_runs set status='failed',progress='Failed',error='{\"code\":\"ASK_ATTEMPTS_EXHAUSTED\",\"message\":\"Ask could not complete this request. Please try again.\"}'::jsonb,completed_at=now(),lease_token=null,lease_until=null where status='working' and lease_until < now() and attempts >= 3");
+  const result = await pool.query(`with candidate as (
+    select r.id,c.owner_id,c.company_id,c.location_ids,c.context,c.timezone,c.period,c.currency,c.initial_filters,m.body as text,m.choice_id
+    from ask_runs r join ask_conversations c on c.id=r.conversation_id join ask_messages m on m.id=r.message_id
+    where r.attempts < 3 and
+      (r.status='queued' or (r.status='working' and r.lease_until < now()))
+      and not exists (select 1 from ask_runs active where active.conversation_id=r.conversation_id and active.id<>r.id and active.status='working' and active.lease_until >= now())
+      and not exists (select 1 from ask_runs earlier where earlier.conversation_id=r.conversation_id and earlier.status in ('queued','working') and (earlier.created_at,earlier.id)<(r.created_at,r.id))
+    order by r.created_at,r.id for update of r,c skip locked limit 1
+  ) update ask_runs r set status='working',progress='Working',lease_token=$1,
+      lease_until=now()+interval '90 seconds',attempts=attempts+1,
+      input_context=coalesce(r.input_context,jsonb_build_object(
+        'priorPlan',(select p.result->'plan' from ask_runs p where p.conversation_id=r.conversation_id and (p.created_at,p.id)<(r.created_at,r.id) and p.result ? 'plan' order by p.created_at desc,p.id desc limit 1),
+        'latest',(select p.result-'report' from ask_runs p where p.conversation_id=r.conversation_id and (p.created_at,p.id)<(r.created_at,r.id) and p.result is not null order by p.created_at desc,p.id desc limit 1)))
+    from candidate where r.id=candidate.id
+    returning r.*,candidate.owner_id,candidate.company_id,candidate.location_ids,candidate.context,candidate.timezone,candidate.period,candidate.currency,candidate.initial_filters,candidate.text,candidate.choice_id`, [token]);
+  const row = result.rows[0];
+  return row ? { ...row, leaseToken: row.lease_token, ownerId: row.owner_id, companyId: row.company_id, locationIds: row.location_ids, choiceId: row.choice_id } : null;
+}
+
+export async function finishAskRun(id, token, result, pool = getPool()) {
+  const status = result.type === 'clarification' ? 'needs_clarification'
+    : result.type === 'unavailable' ? 'partially_complete' : 'complete';
+  const client = await pool.connect();
+  try {
+    await client.query('begin');
+    const updated = await client.query(`update ask_runs set status=$3,progress='Finished',result=$4,
+      completed_at=now(),lease_token=null,lease_until=null
+      where id=$1 and status='working' and lease_token=$2 and lease_until > now()
+      returning conversation_id`, [id, token, status, JSON.stringify(result)]);
+    if (updated.rowCount) {
+      await client.query(`insert into ask_messages (conversation_id,role,body,run_id,result)
+        values ($1,'assistant',$2,$3,$4)`, [updated.rows[0].conversation_id, result.text || '', id, JSON.stringify(result)]);
+    }
+    await client.query('commit');
+    return Boolean(updated.rowCount);
+  } catch (error) { await client.query('rollback'); throw error; }
+  finally { client.release(); }
+}
+
+export async function failAskRun(id, token, error, pool = getPool()) {
+  const result = await pool.query(`update ask_runs set status='failed',progress='Failed',error=$3,
+    completed_at=now(),lease_token=null,lease_until=null
+    where id=$1 and status='working' and lease_token=$2 and lease_until > now()`, [id, token, JSON.stringify(error)]);
+  return Boolean(result.rowCount);
+}
+
+export async function createAskConversation(ownerId, input, pool = getPool()) {
+  const result = await pool.query(`insert into ask_conversations
+    (owner_id,company_id,location_ids,context,timezone,period,currency,initial_filters)
+    values ($1,$2,$3,$4,$5,$6,$7,$8) returning *`,
+  [ownerId,input.companyId,input.locationIds,input.context || null,input.timezone || null,input.period || null,input.currency || null,input.initialFilters || {}]);
+  return result.rows[0];
+}
+export async function getAskConversation(id, ownerId, pool = getPool()) {
+  return (await pool.query('select * from ask_conversations where id=$1 and owner_id=$2', [id,ownerId])).rows[0] || null;
+}
+export async function listAskConversations(ownerId, companyId, pool = getPool()) {
+  return (await pool.query('select * from ask_conversations where owner_id=$1 and company_id=$2 order by updated_at desc limit 100', [ownerId,companyId])).rows;
+}
+export async function getAskMessages(conversationId, pool = getPool()) {
+  return (await pool.query('select * from (select * from ask_messages where conversation_id=$1 order by created_at desc,id desc limit 500) recent order by created_at,id', [conversationId])).rows;
+}
+export async function getAskRuns(conversationId, pool = getPool()) {
+  return (await pool.query('select * from (select * from ask_runs where conversation_id=$1 order by created_at desc,id desc limit 500) recent order by created_at,id', [conversationId])).rows;
+}
+export async function getAskPriorRuns(conversationId, runId, pool = getPool()) {
+  return (await pool.query(`select * from (select p.* from ask_runs p join ask_runs target on target.id=$2 and target.conversation_id=$1 where p.conversation_id=$1 and (p.created_at,p.id)<(target.created_at,target.id) order by p.created_at desc,p.id desc limit 500) recent order by created_at,id`,[conversationId,runId])).rows;
+}
+export async function getAskRun(id, ownerId, pool = getPool()) {
+  return (await pool.query(`select r.*,c.owner_id,c.company_id,c.location_ids,c.context,c.timezone,c.period,c.currency,
+    m.body as text from ask_runs r join ask_conversations c on c.id=r.conversation_id
+    join ask_messages m on m.id=r.message_id where r.id=$1 and c.owner_id=$2`, [id,ownerId])).rows[0] || null;
+}
+export async function enqueueAskMessage(conversationId, ownerId, text, clientMessageId, choiceId, pool = getPool()) {
+  const client = await pool.connect();
+  try {
+    await client.query('begin');
+    const conversation = await client.query('select id from ask_conversations where id=$1 and owner_id=$2 for update', [conversationId,ownerId]);
+    if (!conversation.rowCount) { await client.query('rollback'); return null; }
+    const existing = await client.query(`select r.* from ask_messages m join ask_runs r on r.message_id=m.id
+      where m.conversation_id=$1 and m.client_message_id=$2`, [conversationId,clientMessageId]);
+    if (existing.rowCount) { await client.query('commit'); return existing.rows[0]; }
+    const message = await client.query(`insert into ask_messages(conversation_id,role,body,client_message_id,choice_id)
+      values ($1,'user',$2,$3,$4) returning id`, [conversationId,text,clientMessageId,choiceId || null]);
+    const run = await client.query(`insert into ask_runs(conversation_id,message_id,status) values ($1,$2,'queued') returning *`, [conversationId,message.rows[0].id]);
+    await client.query("update ask_conversations set updated_at=now(),title=case when title='New conversation' then left($2,160) else title end where id=$1", [conversationId,text]);
+    await client.query('commit'); return run.rows[0];
+  } catch (error) { await client.query('rollback'); throw error; } finally { client.release(); }
+}
+export async function cancelAskRun(id, ownerId, pool = getPool()) {
+  return (await pool.query(`update ask_runs r set status='cancelled',progress='Cancelled',completed_at=now(),lease_token=null,lease_until=null
+    from ask_conversations c where r.id=$1 and c.id=r.conversation_id and c.owner_id=$2
+    and r.status in ('queued','working') returning r.*`, [id,ownerId])).rows[0] || null;
+}
+export async function retryAskRun(id, ownerId, pool = getPool()) {
+  return (await pool.query(`update ask_runs r set status='queued',progress='Queued',error=null,result=null,
+    attempts=0,completed_at=null,lease_token=null,lease_until=null from ask_conversations c
+    where r.id=$1 and c.id=r.conversation_id and c.owner_id=$2 and r.status in ('failed','cancelled') returning r.*`, [id,ownerId])).rows[0] || null;
+}

@@ -161,32 +161,6 @@ test("late responses cannot replace the current shop or its export scope", async
   } finally { await page.close(); }
 });
 
-test("Ask refinements drive follow-ups and exports, while a provider outage preserves the last report", async () => {
-  const page = await newPage();
-  const pageErrors = []; page.on("pageerror", (error) => pageErrors.push(error.message));
-  try {
-    await page.goto(`${base}/?reportLocation=second`);
-    await page.getByRole("heading", { name: "Receipts for second", exact: true }).waitFor();
-    await page.getByRole("tab", { name: "Ask", exact: true }).click();
-    const question = page.getByRole("textbox", { name: "Question", exact: true });
-    await question.fill("last month"); await page.getByRole("button", { name: "Ask", exact: true }).click();
-    await page.getByRole("heading", { name: "Receipts for second", exact: true }).waitFor();
-    await question.fill("same purchases"); await page.getByRole("button", { name: "Ask", exact: true }).click();
-    await page.getByRole("heading", { name: "Receipts for second", exact: true }).waitFor();
-    const askRequests = requests.filter((request) => request.path.endsWith("/ask"));
-    assert.equal(askRequests.at(-1).body.definition.period.from, "2026-10-01");
-    assert.equal(new URL(page.url()).searchParams.get("reportFrom"), "2026-10-01", "the refined report period must survive reload");
-    await page.getByRole("button", { name: "Export", exact: false }).click();
-    await page.getByRole("menuitem", { name: "Export PDF", exact: true }).click();
-    await page.getByRole("alert").filter({ hasText: "Refresh it before downloading" }).waitFor();
-    assert.equal(requests.at(-1).body.definition.period.from, "2026-10-01");
-    await question.fill("fail"); await page.getByRole("button", { name: "Ask", exact: true }).click();
-    await page.getByRole("alert").filter({ hasText: "Ask is unavailable" }).waitFor();
-    assert.equal(await page.getByRole("heading", { name: "Receipts for second", exact: true }).count(), 1);
-    assert.deepEqual(pageErrors, [], "export/provider failures must be visible, not unhandled promises");
-  } finally { await page.close(); }
-});
-
 test("trend displays actual period values, supports daily bars and can return to contributing receipts", async () => {
   const page = await newPage();
   try {
@@ -232,24 +206,6 @@ test("a retained currency is visible and clearable after leaving expensive items
   } finally { await page.close(); }
 });
 
-
-test("Ask chart drill-down opens contributing receipts rather than clearing the answer", async () => {
-  const page = await newPage();
-  try {
-    await page.goto(`${base}/?reportLocation=second&reportFrom=2026-11-01&reportTo=2026-11-29`);
-    await page.getByRole("heading", { name: "Receipts for second", exact: true }).waitFor();
-    await page.getByRole("tab", { name: "Ask", exact: true }).click();
-    await page.getByRole("textbox", { name: "Question", exact: true }).fill("trend");
-    await page.getByRole("button", { name: "Ask", exact: true }).click();
-    await page.getByRole("heading", { name: "Receipt trend", exact: true }).waitFor();
-    await page.getByRole("button", { name: "November 2026", exact: true }).click();
-    await page.getByRole("heading", { name: "Receipts for second", exact: true }).waitFor();
-    assert.equal(await page.getByRole("tab", { name: "Reports", exact: true }).getAttribute("aria-selected"), "true");
-    assert.equal(requests.at(-1).body.kind, "received_purchase_lines");
-    assert.equal(requests.at(-1).body.period.to, "2026-11-29");
-    assert.equal(requests.at(-1).body.filters.currency, "USD");
-  } finally { await page.close(); }
-});
 
 test("phone filters stay compact enough to reach the report without a long stacked form", async () => {
   const page = await newPage({ viewport: { width: 390, height: 844 } });
@@ -427,11 +383,14 @@ test("one-sided Stock dates persist through reload instead of snapping to the de
   } finally { await page.close(); }
 });
 
-test("selecting Stock from Ask returns to the Reports tab", async () => {
+test("Reports tab restores manual controls after opening Ask", async () => {
   const page = await newPage();
   try {
-    await page.goto(`${base}/?reportLocation=first&reportTab=ask`);
-    await page.getByRole("tab", { name: "Ask", exact: true }).waitFor();
+    await page.goto(`${base}/?reportLocation=first`);
+    await page.getByRole("heading", { name: "Receipts for first", exact: true }).waitFor();
+    await page.getByRole("tab", { name: "Ask", exact: true }).click();
+    await page.getByLabel("Your question").waitFor();
+    await page.getByRole("tab", { name: "Reports", exact: true }).click();
     await page.getByRole("button", { name: "Report view" }).click();
     await page.getByRole("option", { name: "Stock", exact: true }).click();
     assert.equal(await page.getByRole("tab", { name: "Reports", exact: true }).getAttribute("aria-selected"), "true");
@@ -571,4 +530,27 @@ test("expensive supplier selection keeps receipts above the selected minimum", a
     assert.equal(requests.at(-1).body.filters.supplierId,"supplier-a");
     assert.equal(await page.locator(".reports-table tbody tr").count(),1);
   }finally{await page.close();}
+});
+
+test('Ask inherits selected Reports scope and filters in the conversation request', async () => {
+  const page = await newPage();
+  let created;
+  try {
+    await page.route('**/api/ask/**', async route => {
+      const request = route.request(), path = new URL(request.url()).pathname;
+      if (path === '/api/ask/conversations' && request.method() === 'POST') { created = request.postDataJSON(); return route.fulfill({ json: { conversation: { id: 'conv', ...created } } }); }
+      if (path === '/api/ask/conversations' && request.method() === 'GET') return route.fulfill({ json: { conversations: [] } });
+      if (path.endsWith('/messages')) return route.fulfill({ json: { run: { id: 'run', conversationId: 'conv', status: 'complete' } } });
+      return route.fulfill({ json: { conversation: { id: 'conv', ...created }, messages: [], runs: [] } });
+    });
+    await page.goto(`${base}/?reportLocation=second&reportFrom=2026-10-01&reportTo=2026-10-31&reportPart=part-1&reportSupplier=supplier-1&reportCurrency=USD`);
+    await page.getByRole('tab', { name: 'Ask', exact: true }).click();
+    await page.getByLabel('Your question').fill('Show purchases');
+    await page.getByRole('button', { name: 'Ask', exact: true }).click();
+    await page.waitForFunction(() => document.querySelector('.ask-composer button')?.disabled === true);
+    assert.deepEqual(created.locationIds, ['second']);
+    assert.deepEqual(created.period, { from: '2026-10-01', to: '2026-10-31' });
+    assert.deepEqual(created.initialFilters, { partId: 'part-1', supplierId: 'supplier-1' });
+    assert.equal(created.currency, 'USD');
+  } finally { await page.close(); }
 });

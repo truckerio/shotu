@@ -1,6 +1,6 @@
 const EVIDENCE_PAGE_SIZE = 25;
 
-const ACTUAL_USAGE_CTE = `actual_usage as (
+export const ACTUAL_USAGE_CTE = `actual_usage as (
   select 'aggregate:'||aggregate_usage.id::text usage_key,'aggregate'::text source,
     aggregate_usage.workorder_id,aggregate_usage.catalog_part_id,
     aggregate_usage.quantity+aggregate_usage.adjustment_total quantity,
@@ -52,7 +52,7 @@ const ACTUAL_USAGE_CTE = `actual_usage as (
     and installed_event.used_at<(($4::date+1)::timestamp at time zone $5)
 )`;
 
-const COST_CTES = `${ACTUAL_USAGE_CTE}, cost_rows as (
+export const COST_CTES = `${ACTUAL_USAGE_CTE}, cost_rows as (
   select actual_usage.usage_key,1::numeric allocated_quantity,
     case when line.uom_code=actual_usage.uom_code then line.unit_cost::numeric end cost_amount,
     case when line.uom_code=actual_usage.uom_code then line.currency::text end cost_currency,

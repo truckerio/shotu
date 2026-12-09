@@ -11,6 +11,7 @@ import { reportRouteState, replaceReportRoute } from "../../app/routes/route-sta
 import { InventoryReports } from "../inventory/InventoryReports.jsx";
 import { drilldownPeriod } from "./report-period.js";
 import { formatReportMoney, ReportChart, ReportSparkline } from "./ReportChart.jsx";
+import { AskWorkspace } from "../ask/AskWorkspace.jsx";
 import "./reports-workspace.css";
 
 const VIEWS = [
@@ -168,7 +169,7 @@ async function exportReport(definition, result, format) {
 export function ReportsWorkspace({ locations = [] }) {
   const readRoute = useCallback(() => reportRouteState(undefined, locations), [locations]);
   const [state, setState] = useState(readRoute);
-  const [result, setResult] = useState(null); const [error, setError] = useState(""); const [busy, setBusy] = useState(false); const [exportBusy, setExportBusy] = useState(false); const [question, setQuestion] = useState(""); const [clarification, setClarification] = useState(null); const requestRef = useRef(0); const controllerRef = useRef(null);
+  const [result, setResult] = useState(null); const [error, setError] = useState(""); const [busy, setBusy] = useState(false); const [exportBusy, setExportBusy] = useState(false); const requestRef = useRef(0); const controllerRef = useRef(null);
   const [daySelection, setDaySelection] = useState(null);
   const [dayResult, setDayResult] = useState(null);
   const cancel = useCallback(() => { requestRef.current += 1; controllerRef.current?.abort(); controllerRef.current = null; setBusy(false); }, []);
@@ -195,40 +196,14 @@ export function ReportsWorkspace({ locations = [] }) {
     controllerRef.current = controller;
     setBusy(true);
     setError("");
-    setClarification(null);
     try {
       const response = await fetch(path, { method: "POST", credentials: "same-origin", signal: controller.signal, headers: { "content-type": "application/json", accept: "application/json" }, body: JSON.stringify(body) });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(payload.error?.message || payload.error || payload.message || "Could not load this report.");
       if (sequence !== requestRef.current) return;
-      if (payload.state === "needs_clarification") {
-        setClarification(payload.clarification || payload);
-        setResult(null);
-        return;
-      }
       const normalized = payload.definition || body;
       const nextResult = payload.result ? { ...payload.result, definition: normalized, options: payload.options || payload.result.options } : { ...payload, definition: normalized };
       setResult(nextResult);
-      if (payload.definition && state.tab === "ask") {
-        const nextView = VIEWS.find(([, , kind]) => kind === normalized.kind)?.[0] || state.view;
-        setState((current) => {
-          const next = {
-            ...current,
-            view: nextView,
-            locationId: normalized.locationIds?.[0] || current.locationId,
-            from: normalized.period?.from || "",
-            to: normalized.period?.to || "",
-            partId: normalized.filters?.catalogPartId || "",
-            supplierId: normalized.filters?.supplierId || "",
-            minUnitPrice: normalized.filters?.minUnitPrice || "",
-            currency: normalized.filters?.currency || "",
-            page: normalized.page || 1,
-          };
-          const unchanged = Object.keys(next).every((key) => next[key] === current[key]);
-          if (!unchanged) replaceReportRoute(next);
-          return unchanged ? current : next;
-        });
-      }
     } catch (nextError) {
       if (sequence === requestRef.current && nextError.name !== "AbortError") setError(nextError.message);
     } finally {
@@ -259,9 +234,7 @@ export function ReportsWorkspace({ locations = [] }) {
   const changePage = (page) => {
     if (activeDay) { setDaySelection({ ...activeDay, page }); return; }
     if (!result) return;
-    const nextDefinition = { ...(result.definition || definition), page };
     update({ page });
-    if (state.tab === "ask") void run("/api/office/reports/run", nextDefinition);
   };
   const openPoint = (chart, point) => {
     if (point.grain === "day" && chart.id?.startsWith("received-purchase-trend:")) {
@@ -299,14 +272,14 @@ export function ReportsWorkspace({ locations = [] }) {
         <button type="button" role="tab" id="reports-tab-reports" aria-controls={state.tab === "reports" ? "reports-content-reports" : undefined} tabIndex={state.tab === "reports" ? 0 : -1} aria-selected={state.tab === "reports"} onClick={() => update({ tab: "reports" })}>Reports</button>
         <button type="button" role="tab" id="reports-tab-ask" aria-controls={state.tab === "ask" ? "reports-content-ask" : undefined} tabIndex={state.tab === "ask" ? 0 : -1} aria-selected={state.tab === "ask"} onClick={() => update({ tab: "ask" })}>Ask</button>
       </div>
-      <div className="reports-toolbar-actions">
+      {state.tab === "reports" ? <div className="reports-toolbar-actions">
         <div className="reports-view"><Dropdown aria-label="Report view" value={state.view} onChange={(event) => { const view = event.target.value; update({ view, ...(["stock", "stock-cost"].includes(view) ? { tab: "reports" } : {}) }); }}>{VIEWS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</Dropdown></div>
         {filters}
         {result ? <MenuTrigger><AriaButton className="reports-export-trigger" isDisabled={exportBusy || Boolean(detail && !detail.result)}>Export <span aria-hidden="true">⌄</span></AriaButton><Popover className="reports-export-popover" placement="bottom end"><Menu aria-label="Export report"><MenuItem onAction={() => download("csv")}>Export CSV</MenuItem><MenuItem onAction={() => download("pdf")}>Export PDF</MenuItem></Menu></Popover></MenuTrigger> : null}
-      </div>
+      </div> : null}
     </header>
     {state.unavailableLocation ? <p role="alert">This shop is unavailable. Choose a shop.</p> : null}
-    <div className="reports-active-filters" aria-label="Report scope">
+    {state.tab === "reports" ? <div className="reports-active-filters" aria-label="Report scope">
       <span>{selectedLocation?.name || "Choose a shop"}</span>
       {isStockView ? <><span>{scopedStockPeriod.from} – {scopedStockPeriod.to}</span>{state.view === "stock-cost" ? <span>Cost currency {state.currency || "USD"}</span> : null}</> : <><span>{state.from || ISO_MONTH_START} – {state.to || ISO_TODAY}</span>
         {state.currency || state.view === "expensive" ? <button type="button" onClick={() => state.view !== "expensive" && update({ currency: "" })} disabled={state.view === "expensive"} aria-label={`Currency ${state.currency || "USD"}${state.view !== "expensive" ? ", clear filter" : ""}`}>{state.currency || "USD"}{state.view !== "expensive" ? <span aria-hidden="true"> ×</span> : null}</button> : <span>All currencies</span>}
@@ -314,22 +287,15 @@ export function ReportsWorkspace({ locations = [] }) {
         {state.partId ? <button type="button" onClick={() => update({ partId: "", partQuery: "" })} aria-label={`Clear part filter: ${partName}`}>{partName} <span aria-hidden="true">×</span></button> : null}
         {state.view === "expensive" ? <span>Unit price ≥ {state.minUnitPrice || "500"}</span> : null}
       </>}
-    </div>
+    </div> : null}
     <div className="reports-tab-content" role="tabpanel" id={`reports-content-${state.tab}`} aria-labelledby={`reports-tab-${state.tab}`}>
-    {error ? <p className="reports-error" role="alert">{error}</p> : null}
-    {busy ? <p className="reports-loading" role="status">{state.tab === "ask" ? "Preparing report…" : "Loading report…"}</p> : null}
-    {state.tab === "ask" ? <section className="reports-ask">
-      <form onSubmit={(event) => { event.preventDefault(); if (question.trim()) void run("/api/office/reports/ask", { question: question.trim(), definition }); }}>
-        <label htmlFor="reports-question">What would you like to know?</label>
-        <div><textarea id="reports-question" aria-label="Question" value={question} onChange={(event) => setQuestion(event.target.value)} placeholder="Compare recorded purchase prices…" rows={2} /><Button type="submit" variant="primary" disabled={!question.trim() || busy}>Ask</Button></div>
-        <p>Ask about received purchases, part prices or expensive items.</p>
-      </form>
-      {clarification ? <section className="reports-clarification"><p>{clarification.message || "Choose one option to continue."}</p>{clarification.choices?.map((choice) => <Button key={choice.id || choice.label} onClick={() => { setQuestion(choice.label || ""); if (choice.definition) void run("/api/office/reports/run", choice.definition); }}>{choice.label}</Button>)}</section> : null}
-    </section> : <>
+    {state.tab === "reports" && error ? <p className="reports-error" role="alert">{error}</p> : null}
+    {state.tab === "reports" && busy ? <p className="reports-loading" role="status">Loading report…</p> : null}
+    {state.tab === "ask" ? <AskWorkspace locations={locations} companyId={definition.companyId} locationIds={definition.locationIds} period={isStockView ? scopedStockPeriod : { from: definition.period.from, to: definition.period.to }} currency={isStockView ? (state.view === "stock-cost" ? state.currency || "USD" : undefined) : definition.filters.currency} initialFilters={isStockView ? {} : { ...(definition.filters.catalogPartId ? { partId: definition.filters.catalogPartId } : {}), ...(definition.filters.supplierId ? { supplierId: definition.filters.supplierId } : {}) }} /> : <>
       {isPriceHistory && !state.partId ? <p className="reports-empty" role="status">Choose a part in Filters to see its recorded price history.</p> : null}
       {isStockView ? <InventoryReports embedded locations={locations} locationId={state.locationId} onLocationChange={(locationId) => update({ locationId })} period={scopedStockPeriod} timezone={Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"} usageView={state.view === "stock-cost" ? "cost" : "usage"} currency={state.currency || "USD"} /> : null}
     </>}
-    {result ? <ReportResultRenderer result={result} onPageChange={changePage} onPointAction={openPoint} detail={detail} onClearDay={() => setDaySelection(null)} /> : null}
+    {state.tab === "reports" && result ? <ReportResultRenderer result={result} onPageChange={changePage} onPointAction={openPoint} detail={detail} onClearDay={() => setDaySelection(null)} /> : null}
     </div>
   </section>;
 }

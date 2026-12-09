@@ -2,6 +2,7 @@ import { ChevronDown } from "@untitledui/icons";
 import { useEffect, useId, useRef, useState } from "react";
 import { Button, Tooltip, TooltipTrigger } from "react-aria-components";
 import { WorkspaceHeader } from "./WorkspaceHeader.jsx";
+import { AskAssistantButton } from "../../app/AskAssistant.jsx";
 import "./role-navigation-rail.css";
 
 function visible(items = []) { return items.filter((item) => item.visible !== false); }
@@ -174,6 +175,7 @@ export function RoleNavigationRail({ actor, locale = "en", ariaLabel = "Workspac
     </div>
     <div className="role-navigation-divider" />
     <nav ref={listRef} id={navigationId} className="role-navigation-list" aria-label={ariaLabel}>
+      <AskAssistantButton />
       {groups.map((group) => {
         const groupItems = visible(group.items);
         if (!groupItems.length) return null;

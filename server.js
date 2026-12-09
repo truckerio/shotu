@@ -34,6 +34,9 @@ import { handleConfigApi } from "./src/server/routes/config.routes.js";
 import { handleAdminApi } from "./src/server/routes/admin.routes.js";
 import { handleIntegrationsApi } from "./src/server/routes/integrations.routes.js";
 import { handleReportsApi } from "./src/server/routes/reports.routes.js";
+import { handleAskApi } from "./src/server/routes/ask.routes.js";
+import { startAskWorker } from "./src/server/modules/ask/ask-worker.js";
+import { askWorkerDependencies } from "./src/server/modules/ask/ask-service.js";
 import { handleMechanicApi } from "./src/server/routes/mechanic.routes.js";
 import { handleOfficeApi } from "./src/server/routes/office.routes.js";
 import { handlePartsHelperApi } from "./src/server/routes/parts-helper.routes.js";
@@ -789,6 +792,7 @@ async function handleApi(req, res) {
   if (await handleVehiclesApi(req, res, url, helpers)) return;
   if (await handleIntegrationsApi(req, res, url, helpers)) return;
   if (await handleReportsApi(req, res, url, helpers, { renderHtmlToPdf, tempDir })) return;
+  if (await handleAskApi(req, res, url, helpers, { renderHtmlToPdf, tempDir })) return;
   if (await handleMechanicApi(req, res, url, helpers)) return;
   if (await handleInventoryUnitWorkorderApi(req, res, url, helpers)) return;
   if (await handleInventoryReuseApi(req, res, url, helpers)) return;
@@ -998,6 +1002,7 @@ const server = createServer(async (req, res) => {
   }
 });
 
+let stopAskWorker = () => {};
 server.listen(port, process.env.HOST || "0.0.0.0", () => {
   console.log(`Workorder generator running at http://localhost:${port}`);
   startIntegrationWorker();
@@ -1007,11 +1012,13 @@ server.listen(port, process.env.HOST || "0.0.0.0", () => {
   startInventoryCountRetention();
   startInvoiceExtractionWorker();
   startGlobalLayoutLearningWorker();
+  stopAskWorker = startAskWorker(askWorkerDependencies());
 });
 
 installGracefulShutdown(server, {
   closeDatabase: closePool,
   stopBackgroundJobs: () => {
+    stopAskWorker();
     closeInventoryChangeFeed();
     stopSamsaraAutoSync();
     stopIntegrationWorker();

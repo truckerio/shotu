@@ -1191,3 +1191,151 @@ checksPASS, fullverify4282PASS185guardedDBskips +59units5backup13perf/buildPASS.
 Existing381544rows unchanged on followuphashcheck. No stagingbusinessdatawrites.
 CI remains separatelytracked in private deliveryexecutionrecord; docs-only followup
 changes no app/testsource and requires no syntheticrecords or inventorymutation.
+
+## December 7, 2026 — Monthly engine-oil reporting audit on staging
+Mode DIAGNOSE: user asked to test more reports, not implement or redeploy. Signed-in
+junior-staging release a9a46f9, existing DEMO Chino records; read-only reporting.
+Rolling Nov8–Dec7 and calendar Dec1–31: DEMO-OIL stock issues5gal/available15gal;
+part evidence2workorders×2.5gal December6 11:49PM LA. Highestparts cost57.50USD,
+2×28.75 reconciles. Daily jobs shows2December6 and zero others; December5drilldown
+empty. Selecting part opens evidence; selecting day drops part and opens8all-part
+rows. No part selector in Stock Filters. F-20261207-REPORTUSAGE01 records missing
+per-part dailyquantity chart and combined part/day selection. Jobs is current
+intended chart metric; it cannot answer gallons/day. Future days mean no recorded
+activity, not a completed-month forecast.
+Actual CSV downloaded and inspected:19rows, currentstock fields; missing5galusage,
+period metadata andusagecost/trend (F-20261207-REPORTUSAGEEXPORT01). Ask realoil
+question blocked by providerauthentication (existingF-20261130-005), no keyprobe or
+envchanges. Source schema supports only purchase/price intents; liveusageinterpreter
+untested. Askerror also remains visible after returning to manualReports.
+No app/source changes, seed/import/stockwrites, commit/push/deploy. Findings/journal
+only updated. Testmonth is existingdemoactivity, not newlyfabricated transactions.
+
+## December 7, 2026 — Broad Ask reporting plan and live capability audit
+User requested TEST THEN PLAN, not implementation. Three actual staging Ask
+questions (DEF received/used byyard, truckrepaircostranking, truckDEFfillcounts)
+all blocked by provider-authentication message. Providerkey fix is prerequisite,
+not fullfeaturedelivery: sourceonly fourpurchase/priceintents, oneentityfilterkind,
+truck rejection and15second synchronousinterpretation. Existing27focusedtestsPASS.
+Readonly repeatableread QA scope includes demoChino/Pomona only: Chino3posted
+deliveries9lines,6consumedaggregateusages all vehiclelinked,2completedvehicleWOs,
+2currentvehicleinvoices; Pomona no nativepurchases/workorders/aggregateuses. NoDEF
+catalogmatches here; do not generalize torealcompanies.1knowninternalcost laborrate
+and1sellingrate exist, notcompletejobcostproof. No explicitphysicalfill-eventstore.
+Recorded F-20261207-ASKCAP01/DEFFILLEVENT01 and retained priorusage/export/authissues.
+Full reusablebuildplan docs/specs/ASK_REPORTS_DATA_ASSISTANT_PLAN.md covers source
+ownership, clarifications, metricdimensions, jobs/conversation, fullreportpage,
+refillcapture/singlestockposting, costversuscharges, scope/coverage/exportstresstests.
+Planonly: noappcode, envchange, import/seed, stockwrites, commit/push/deploy.
+Corrected previous auditentryplacement in FINDINGS title/open-section, retaining
+all issue/historytext. Newcapabilities remainproposed until individuallyverified.
+
+## December 7, 2026 — Full staff Ask product specification
+User requested a complete PLAN for customreports and a simpleappchatbot. Expanded
+the same canonical docs/specs/ASK_REPORTS_DATA_ASSISTANT_PLAN.md rather than
+creating competingplans. Newsections10–20 cover automatichelp/record/report routing,
+sharedrightpanel/fullworkspace/phone UI, fullmetriccapabilitycatalog, curatedversioned
+producthelp, conversation/run/toolcontracts, read-onlystaffpermissions, operational
+reliability/budgets, buildpackages/releasegates and goldenjourneys/definitionofdone.
+Freshliveapphelpquestion estimate->optionalapproval->workorder->invoice stillblocked
+by providerauth. Existingmechanicchat inspected: humanworkorder audience and
+part-requestcreation mean it cannot serve as generalread-onlyAskexecution. Retain
+F-20261130-005; newF-20261207-ASKHELP01 recordsmissinghelplayer/conversationpath.
+Producthelp knowledge must be curated/versioned, not rawAGENTS/findings/internalnotes.
+ExistingUIanddomainservices are reusecandidates; automaticbusinessactions, customer
+portalchat, voice, arbitrarySQL and dataimports remain outside this staffreadscope.
+No appcode, envchanges, humanmessages, inventorychanges, commit/push/deploy.
+
+## December 8, 2026 — Ask appearance preview
+User requested how the buildplan would look. Created a conversation-only interactive
+design preview outside the product repository: Apphelp, clarification, report and
+phone states. Quantities/costs explicitly exampledata, not imported transactions.
+Checked4chartpayloads and localmockinteractions: yardfilter, Receivedclarification,
+apphelp andphone report/back (388px width/content). Fullconcept in Askplansection21.
+No new stagingcheck claimed, and no appcode, inventory, commit/push/deploy changes.
+
+## December 8, 2026 — Ask local implementation in progress
+Authorized staff Ask build, no commit/push/deploy. Existing localhost4173 uses
+loopback isolated demo database (not the repository .env default database).
+Live baseline: selected current QA Chino; ordinary December purchases empty;
+Ask app-help question returns provider-authentication configuration error. Fresh
+server-module provider probe confirms REPORT_ASK_NOT_CONFIGURED. User requested
+opening local .env to replace key; opened in TextEdit without displaying secrets.
+No provider recovery verified yet. Deterministic curated help must remain available.
+Assistant migration229 replayed twice on two new disposable local databases only.
+Global launcher browser fixture passes desktop1440 and phone390: opens/closes,
+restores focus, retains unsubmitted repair input, dialog within viewport. This is
+fixture evidence, not a live client/API/provider acceptance claim. Existing
+inventory and business rows snapshotted privately before changes; final comparison
+pending. Work continues on real routes, durable runs, scoped analytics and exports.
+Local provider recheck after user saved .env: interpretAsk called the real configured
+OpenAI endpoint and returned HTTP200 with a schema-valid daily purchase report
+plan for Dec1–8. Credentials were never printed. This verifies the saved local
+key only; current running app process has not yet been reloaded and staging key
+status is unchanged/unverified. Continue real localhost client/API acceptance.
+
+## December 8, 2026 — Ask local vertical verification
+Environment: localhost4173, current loopback QA/demo database preserved. User
+replaced the local OpenAI key; real provider HTTP200 and signed-in UI verified.
+No staging deployment, commit or push. Findings: F-20261208-ASKBUILD01.
+
+Implemented and checked: shared staff Ask panel and Reports workspace, personal
+conversation history, scoped context, durable leased runs, cancellation/retry,
+structured report planning, generic clarification replies and entity choices,
+fixed saved-report Refresh/chart actions, snapshot CSV/PDF and curated app help.
+The published registry contains15 metrics for receipts, actual usage/known part
+cost, current stock, workorders/turnaround, inspections/plans and invoice/payment
+summaries. Unsupported measures are not advertised as available. Current record
+lookup is saved-workorder status; general arbitrary-record chat, complete repair
+cost, physical fill-event counts and the entire future metric catalog are not
+implemented by this local slice. Missing data is not synthesized as zero.
+
+Fresh real UI checks, desktop DOM1600x1000 and phone390x844 (responsive browser,
+not physical-device proof): apphelp for approval-free estimates, month/day chart
+reports, exact-day mobile tap/back, same-day all-yard followup, generic quantity
+versus money clarification, saved history, global desktop/phone Ask panels and
+CSV/PDF downloads. No horizontal document overflow at390px. Desktop dialog760px;
+phone dialog390px. Browser regression suites also cover320px, keyboard focus,
+company switches/draft isolation, stale async responses and stored scope filters.
+
+Independently reconciled live November received-value report: Chino8323.97USD,
+Pomona9792.19USD, known subtotal18116.16USD,5 rows with unknown/incomplete cost.
+Nov1 exact-day action preserves company/yard/currency and returns1182.02USD.
+The previously failing same-day followup now keepsNov1 and expands only to both
+freshly authorized yards. Generic clarification plus 'Money in USD' retains the
+original November/all-yard request. Scope chips show the latest validated plan.
+Plain-language clarifications contain no internal metric identifiers.
+
+Monthly and day PDF downloads each contain1 page; extracted PDF/CSV values and
+scope match the saved report (monthly Chino8323.97USD), no orphan source page.
+Live unsupported physical-fill count and complete parts/labor/vendor repair-cost
+questions now return short explicit unavailable messages with supported alternatives.
+Supported quantity wording remains eligible; no fill count is replaced by job count.
+
+Regression evidence includes RED->GREEN for replay disclosure, lookup revocation
+and old-choice expiry, report/series scope, cross-yardA6+6>B10 ranking, history/retry
+causality, latest period versus original period, generic clarification context,
+company/draft isolation, old-report selection, mobile Ask entry and compact rail,
+receipt rounding, missing-cost subtotals, PDF orphan layout and readable wording.
+Normal npm test:ask:db creates a strictly named fresh loopback test database,
+replays immutable migrations twice, runs8 database tests and drops only that DB.
+Final frozen full verification result is recorded below when complete.
+
+Preservation:2175 pre-existing business rows compare byte-for-byte by primary-key
+and canonical JSON hash; zero changes/deletions/additions in original business
+tables. Only2 additive schema_migrations rows were added for229/230. New assistant
+conversations/runs/messages are separate tables. Private database backup retained.
+
+Final frozen verification complete, source42819a537406efd3e1f878e3f36f24db503d28d9d4eea0f6eada8f3cf0fd3540:
+`npm run verify` EXIT0: standard unit4338pass/190opt-in skipped,4528total;
+separate units59pass; structure, backup/performance, syntax and production build
+passed. `npm run test:ask:db` EXIT0,8pass with fresh migration replay. Independent
+review PASS and `git diff --check` PASS. Latest UI browser10pass; root global/rail
+suite9pass; current tests are discovered by normal unit runner. Final negative
+source guards retested live after restart. Final private preservation comparison
+again2175unchanged/0changed, original tables onlyschema_migrations+2. Cleaned only
+2agent-created disposable test databases. Existing inventory remains untouched.
+F-20261208-ASKBUILD01 moved to FIXED HISTORY for localhost only; older staging and
+broader coverage findings remain open with explicit local implementation updates.
+No commit/push/deploy. Localhost4173 remains running with reviewed source and the
+original demo database override, rather than switching to the .env default DB.

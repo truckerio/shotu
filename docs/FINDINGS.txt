@@ -1,5 +1,5 @@
 WORKORDER GENERATOR — FINDINGS AND FIXED HISTORY
-Updated: 2026-12-06 America/Los_Angeles
+Updated: 2026-12-08 America/Los_Angeles
 
 Purpose: one durable record of what is wrong, why it matters, the evidence,
 what changed, and what is actually verified. Read rules.md before updating.
@@ -168,8 +168,167 @@ checks before a separately authorized fix. Do not rewrite frozen issued records.
 Evidence:16fresh browser PDFs validated; six rendered representatives inspected;
 private exports required-desktop-estimate/invoice and optional-desktop-invoice.
 
+F-20261207-REPORTUSAGE01 — Monthly per-part quantity trends are not exposed
+Status: Open — confirmed staging capability gap; no implementation authorized in this audit.
+Environment: 2026-12-07, junior staging, release a9a46f9. Existing DEMO Chino records only.
+Tested rolling Nov8–Dec7 and calendar Dec1–Dec31. Stock shows DEMO-OIL 5 gal
+issued and 15 gal available. Part drilldown shows WO-000001/000002, 2.5 gal each,
+both December6 at11:49PM America/Los_Angeles. Cost view shows57.50USD total,
+28.75USD per workorder. These are recorded demo totals, not real-shop/month-end totals.
+Observed: Stock Filters exposes only shop/from/to. Most used parts and Usage over
+time count distinct jobs. Selecting DEMO-OIL only opens evidence; it does not filter
+or change the daily chart to gallons. Selecting December6 replaces the part selection
+and lists all8usage rows across oil, filters and tires. December5 has no evidence.
+Reason: user cannot directly answer 'how much engine oil each day this month' in
+one quantity chart. Canonical owners: StockUsageCharts.jsx charts/openEvidence;
+inventory-usage-analytics.service.js returns workorderCount for daily points, with
+catalogPartId applied to evidence. This is intentionally Jobs today, not a math error.
+Next, if authorized: reuse current shop/date/chart and add a part selection whose
+monthly quantity and daily quantity use the same canonical usage source and unit;
+retain part+day together in drilldown and export. Never add gallons to each or
+liters without explicit conversion. Keep gross stock issues distinct from actual
+usage/net returns. No fake history, seeds, inventory writes, commit or deploy.
+Ask currently has only purchase/price intents in its schema (source evidence);
+actual usage interpretation remains untested because provider authentication blocks it.
+
+F-20261207-REPORTUSAGEEXPORT01 — Stock export omits displayed monthly usage
+Status: Open — confirmed staging CSV gap; audit only.
+Actual Export loaded report window download inventory-report-loaded-window (3).csv
+has19rows. DEMO-OIL stock row has unit gal,15onhand,0reserved,15available;
+it omits displayed5gal period issues, daily points and57.50 recorded usage cost.
+It also omits the selected Dec1–Dec31 period/timezone metadata. csvRows in
+InventoryReports.jsx exports current-stock/reconciliation fields, not usage charts.
+Reason: downloaded report cannot reproduce the monthly usage question or chart.
+Next, if authorized: include clearly named period/units/quantity/cost fields or a
+scoped usage export through existing report/export owners; keep loaded-window scope honest.
+No change implemented; no tests weakened. CSV was read locally, not reimported.
+
+F-20261130-005 — December7 staged recheck
+Existing provider-authentication issue remains Open. A real Ask submission for
+'DEMO-OIL gallons used each day in December2026' returned 'Ask Reports provider
+authentication is not configured.' No secret or direct key probe was performed in
+this recheck; do not infer a new HTTPcode from UI alone. Switching back to Reports
+leaves that Ask-specific error displayed above otherwise-working stock reports.
+This error should remain scoped to Ask; record as an additional UI concern under
+this finding until separately authorized to fix. No environment changes made.
+
+
+F-20261207-ASKCAP01 — Ask cannot compose multi-domain, multi-yard or truck reports
+Status: Open — staging unchanged; supported local Ask slice verified December8.
+December7 staging a9a46f9: real DEF received/used-by-yard, truck repair-cost ranking,
+and DEF fill-count-by-truck questions all returned provider-authentication error
+(existing F-20261130-005). Current Ask schema supports four purchase/price intents,
+service explicitly rejects trucks and multiple differing entities of one kind,
+provider has15second timeout; no durable report job/conversation/result page exists.
+The manual shop picker exposes Chino or Pomona individually, no All-yards option.
+Purchase SQL supports authorized location arrays but no current yard-grouped report;
+usage analytics is one location with job counts. Extending only prompts or timeout
+cannot add unsupported metrics, full quantity reporting or structured follow-ups.
+Read-only QA-company audit: Chino3posted deliveries9lines,6consumed aggregate usages
+all vehicle-linked,2completed vehicle workorders/2current vehicle-linked invoices;
+Pomona zero native deliveries/workorders/aggregateusage. No DEFcatalogmatches in
+this company. No claim of missing DEF in othercompanies or real production data.
+Known internal-cost and selling labor rates exist (one version each), not proof of
+complete historical job-cost coverage. Existing27Ask/schema/scope/analytics tests
+PASS; fixture tests are not liveprovider or proposedfeatureproof.
+Plan: docs/specs/ASK_REPORTS_DATA_ASSISTANT_PLAN.md. Add validated composable metrics,
+canonical data readers, safe multi-yard/asset dimensions, targeted clarification,
+durable read-only runs, evidence-backed report manifest, follow-ups and exact exports.
+No implementation or provider/stock mutation performed in this planning task.
+December8 implementation update: F-20261208-ASKBUILD01 verifies local durable
+Ask, apphelp,15 typed metrics, multi-yard/vehicle grouping and follow-ups/exports.
+That local proof does not update staging. General record lookup and unregistered
+metric/operator families remain unavailable; complete repair-cost and fill-event
+source gaps are explicitly explained rather than approximated.
+
+F-20261207-DEFFILLEVENT01 — Individual DEF fill counts lack explicit event evidence
+Status: Open — data-model capability gap; do not label workorders as fills.
+Source audit: aggregate usage has nonnull workorder_id and consumed_at, quantity,
+adjustments and usageevents; no dedicated dispense/refuel/fill-event table found.
+A workorder can contain combined use; consumption approval time is not guaranteed
+physical filltime. Quantities can support recorded consumption rankings by stable
+asset and historical usageyard, but counts of individualfills cannot be inferred.
+Plan requires explicit fill-ID/occurredtime/yard/asset/quantity/unit and one canonical
+stockissue link, corrections/dedup; standalonefills need a supported stocksourcepath,
+not hiddenrepairworkorders or duplicatedstock deductions. No guessed backfill.
+
+
+F-20261207-ASKHELP01 — General app-help and durable assistant conversations are absent
+Status: Awaiting staging verification — local curated help/personal conversations verified.
+December7 fresh staging app-help question about estimate -> optional approval ->
+workorder -> invoice returned provider-authentication error. Source inspection:
+ReportsWorkspace stores a single question/result/limited choices in local state;
+current provider/schema only interprets purchase reports. No general app-help
+retrieval or persistent shared assistant conversation is established by this flow.
+Existing mechanic chat is a different owner: processMechanicChatMessage may create
+part requests, with workorder/customer audience and human message semantics. It
+must not be reused as the read-only general Ask execution path.
+Plan: expand docs/specs/ASK_REPORTS_DATA_ASSISTANT_PLAN.md as the single canonical
+staff assistant plan: help/records/custom reports, role-aware curated knowledge,
+scoped tools and metric registry, separate personal conversations/report runs,
+background jobs, full report renderer, follow-ups, exports and release gates.
+Proposed permissions/data models are not implemented facts. No app changes,
+new credentials, stock writes, human chat messages or deployments in this task.
+December8 local update: shared staff Ask and persistent conversations are now
+verified under F-20261208-ASKBUILD01. Help covers curated verified workflows;
+staging and unrestricted knowledge/record coverage are not claimed.
+
+
 FIXED HISTORY
 =============
+
+F-20261208-ASKBUILD01 — Ask integration review gaps
+Status: Fixed — localhost4173 verified; staging not changed
+Environment: localhost4173, Dec8 2026; isolated demo company, existing data preserved.
+Reason: requested full staff Ask requires actual scoped reports, durable followups
+and help; mock UI results alone cannot prove working backend behavior.
+Evidence: independent frozen review HEAD a9a46f9, code fingerprint
+9da6297620218885bf65ccfcfbdf4048a8c49642c20012c4ae02e04ecd9334df:
+- HIGH: message idempotency replay returned stored result without result-domain
+  permission recheck; GET/history/export checks did not close POST replay path.
+- HIGH: Reports entry narrowed to one yard; explicit all-yards reset to same yard;
+  initial part/supplier/currency omitted from Ask conversation.
+- HIGH: actual report adapters emitted no KPIs/charts/evidence links while fixture
+  UI supplied charts; live Nov purchase+usage report confirmed tables only.
+- HIGH: broad apphelp matcher intercepted "How many parts ... workorders";
+  context record lookup absent despite planned acceptance criteria.
+- MEDIUM: history selected oldest500 forever; retry context could use newer runs.
+- MEDIUM: per-statement timeout did not bound whole multi-yard run/result size.
+Root assigned bounded fixes to existing backend/analytics/UI owners, with fresh
+regression and integration tests; final independent re-review/live retest pending.
+Local real provider after user saved key: HTTP200 valid structured report plan.
+Local actual apphelp, custom Nov compound report and 2-page PDF download passed
+before review fixes. This does not verify staging or final changed code.
+Additional check: full npm run verify reached 4311 pass/1 fail/190 skipped: new
+native company select violated existing shared Dropdown contract. Root replacing
+with existing AnchoredSelect; normal behavioral/contract recheck pending.
+No inventory mutation, commit, push or deployment authorized/performed.
+
+
+Final December8 local verification, source42819a537406efd3e1f878e3f36f24db503d28d9d4eea0f6eada8f3cf0fd3540:
+- Replay returns metadata only; financial/module/location revocation, legacy
+  pending-choice expiry and history/retry causal isolation have DB regressions.
+- Actual source readers produce exact summaries, chart filters, cross-yard stable
+  asset rankings and immutable exports; initial filters/latest scope are retained.
+- Help-vs-quantity intent, generic clarification context, plain language, company
+  draft/history isolation, compact/mobile entry and source coverage are tested.
+- Actual day/month report, same-day all-yard followup, apphelp and generic
+  quantity-vs-money reply passed against real OpenAI on desktop1600x1000/phone390x844.
+- Chino8323.97+Pomona9792.19=18116.16USD known November receipt value,5unpriced rows.
+  Nov1 drilldown1182.02USD. Monthly/day PDF each1page; CSV/PDF values/scope match.
+- Unsupported physical fill-event counts and complete parts/labor/vendor repair
+  costs explicitly say unavailable. Quantity wording remains supported.
+- npm run verify EXIT0: standard unit4338passed/190opt-in skipped of4528;
+  unit-directory59passed; structure/syntax/build/backup/performance checks passed.
+- npm run test:ask:db EXIT0,8passed on fresh guarded DB with migration replay.
+  Final independent affected review PASS; git diff --check PASS.
+- All2175 original business rows unchanged by primary-key/canonical-JSON hashes;
+  only2schema_migrations additions,229/230. Agent disposable DBs cleaned up.
+Published registry has15 supported metrics. General arbitrary-record lookup,
+advanced unregistered metrics, fill capture and complete repair-cost assembly
+remain outside this implemented local slice; retain ASKCAP01/DEFFILLEVENT01 below.
+No commit, push, staging deployment or existing inventory write performed.
+
 
 F-20261206-029 — Role-filter status menu measurement loses its popover
 Status: Fixed — localhost4173 and hosted staging desktop/mobile verified
