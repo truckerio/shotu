@@ -1373,3 +1373,13 @@ full heading/scope, Refresh intact, no pageoverflow; original PDF still download
 Exportlink height35.625px prompted ASKMOBILE01 touchfollowup min44px, same mobile
 CSS/behavioraltest only; RED/GREEN11 confirms all3controls. Hosted followup pending.
 Both additive Ask migrations229/230 match staging migration ledger checksums.
+
+December8 final staging Ask check, a2ecec4 (Railwaya19c8191 SUCCESS): fresh mobile
+389x844 purchase report60899f9f matches2174USD/December, daytapnewrun7a34f448
+correctly filtersDecember6 with same2174. Report actions below fullscope and all
+three controls44px, pageWidth389. MobilePDF and finaldesktop1920x1200 PDF download
+successfully. F-ASKMOBILE01 now FIXED HISTORY, regressionRED/GREEN retained.
+F-PRESETCI01 now FIXED HISTORY for actual hosted presetstep pass onb616621;
+full latestCI stillpending and tracked in release evidence, not claimed green.
+Staging existing inventory untouched throughout; final contentdigest comparison
+required before completion. No changes to production, taxconfiguration or stock.

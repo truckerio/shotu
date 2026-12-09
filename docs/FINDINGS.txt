@@ -9,36 +9,6 @@ Fixed history retains the original ID and evidence. Reopen an ID if it returns.
 OPEN FINDINGS
 =============
 
-F-20261208-ASKMOBILE01 — Narrow report header squeezes action labels
-Status: Awaiting staging verification — local RED/GREEN passed
-Observed: live report Refresh width55.49/height80.2, label split across3lines.
-PDF/CSV and chartfollowup work; report has no document-level horizontal overflow.
-Expected: readable actions with intact labels and44px touch targets.
-Reason: adjacent title/scope and flex actions compete for narrow content width.
-Change: existing mobile CSS stacks report heading and actions; no new state.
-Regression: final test against original CSS RED actionsTop82/titleBottom186;
-restored CSS GREEN14/14 normal Ask workspace+PDF tests. Logs
-/tmp/ask-header-final-red.log, /tmp/ask-final-ui-export-green.log.
-Staging74ccd00 atactual389x844 now keeps Refresh intact below title; original
-purchase PDF stilldownloads. Exportlinks35.625px revealed small touch targets.
-Followup mobile-only minheight44 with rendered3-control height assertion:
-RED /tmp/ask-touch-red.log, GREEN11/11 /tmp/ask-touch-green.log.
-Next: deploy touch followup and verify actual mobile44px actions.
-
-
-F-20261208-PRESETCI01 — Hosted preset test edits before editor focus settles
-Status: Awaiting hosted CI verification — test synchronization added
-Environment: GitHub48202898299 on8394101, npm run test:service-presets:browser.
-Observed: line225 waits for draft parts[1].qty3, but CI shows blank Part2/invalidqty.
-Normal unmodified command passes locally; local RED was NOT reproduced. Root cause
-is a supported timing hypothesis: editor schedules part-field focus in rAF, which
-can redirect an immediate quantity fill. Product quantities/validation unchanged.
-Change: wait for actual part-field focus, assert correct selected part and qty2,
-then preserve original qty3 autosave/reload assertions. No sleeps or weakened checks.
-Normal command GREEN13DBtests+browser locally. Hosted run48204486025 onb616621
-passed the preset step; full CI still running. Preserve the local-RED limit.
-
-
 F-20261130-001 — Chino/older source data missing from staging reports
 Status: Open — historical source unavailable
 Priority: foundational data/report correctness; finish before dependent features.
@@ -306,6 +276,43 @@ staging and unrestricted knowledge/record coverage are not claimed.
 
 FIXED HISTORY
 =============
+
+F-20261208-PRESETCI01 — Hosted preset test edits before editor focus settles
+Status: Fixed — hosted preset step passed on b616621
+Environment: GitHub48202898299 on8394101, npm run test:service-presets:browser.
+Observed: line225 waits for draft parts[1].qty3, but CI shows blank Part2/invalidqty.
+Normal unmodified command passes locally; local RED was NOT reproduced. Root cause
+is a supported timing hypothesis: editor schedules part-field focus in rAF, which
+can redirect an immediate quantity fill. Product quantities/validation unchanged.
+Change: wait for actual part-field focus, assert correct selected part and qty2,
+then preserve original qty3 autosave/reload assertions. No sleeps or weakened checks.
+Normal command GREEN13DBtests+browser locally. Hosted run48204486025 onb616621
+passed the preset step. Full release CI is tracked separately; preserve the
+unreproduced local-RED limitation and timing hypothesis.
+
+
+
+F-20261208-ASKMOBILE01 — Narrow report header squeezes action labels
+Status: Fixed — staging a2ecec4 verified
+Observed: live report Refresh width55.49/height80.2, label split across3lines.
+PDF/CSV and chartfollowup work; report has no document-level horizontal overflow.
+Expected: readable actions with intact labels and44px touch targets.
+Reason: adjacent title/scope and flex actions compete for narrow content width.
+Change: existing mobile CSS stacks report heading and actions; no new state.
+Regression: final test against original CSS RED actionsTop82/titleBottom186;
+restored CSS GREEN14/14 normal Ask workspace+PDF tests. Logs
+/tmp/ask-header-final-red.log, /tmp/ask-final-ui-export-green.log.
+Staging74ccd00 atactual389x844 now keeps Refresh intact below title; original
+purchase PDF stilldownloads. Exportlinks35.625px revealed small touch targets.
+Followup mobile-only minheight44 with rendered3-control height assertion:
+RED /tmp/ask-touch-red.log, GREEN11/11 /tmp/ask-touch-green.log.
+Staging a2ecec4 Railwaya19c8191 SUCCESS. Final actual389x844: headingBottom234.86,
+actionsTop250.86; Refresh/CSV/PDF each44px high; documentWidth389 matchesviewport.
+Fresh mobile report60899f9f returns2174USD forDecember; PDF downloads1page.
+TapDec6 yields newrun7a34f448 with same2174, correctDecember6scope.
+Final1920x1200 desktop export also downloads, no documentoverflow.
+
+
 
 F-20261208-ASKPDF01 — Ask PDF export fails when ephemeral parent is absent
 Status: Fixed — staging b616621 verified
