@@ -1339,3 +1339,20 @@ F-20261208-ASKBUILD01 moved to FIXED HISTORY for localhost only; older staging a
 broader coverage findings remain open with explicit local implementation updates.
 No commit/push/deploy. Localhost4173 remains running with reviewed source and the
 original demo database override, rather than switching to the .env default DB.
+
+## December8,2026 — Ask staging delivery and first live checks
+User authorized all product/docs commits, origin/staging push and staging deploy;
+production unchanged. Committed c494c5b, fe6a846 whitespace-only test cleanup, then
+8394101 real Ask/Reports CI adaptation. Remote SHA parity and Railway SUCCESS for
+8394101 verified; live/ready200 and unauthenticated Ask401. Staging configured
+provider HTTP200 valid structured plan; no environment changes needed.
+Private predeploy PostgreSQL backup31.86MB and inventory snapshot84tables/18873rows
+captured before push. Postdeploy table counts/content digests all match exactly.
+Actual signed-in staging desktop1920x1200 apphelp for approval-free estimates PASS;
+real provider received-purchase daily report2174USD/9receiptlines onDecember6
+matches independent read-only SQL. First PDF attempt FAIL500: missing /app/.tmp.
+F-20261208-ASKPDF01 records local parent-recreation fix and RED/GREEN regression;
+remote PDF retest pending. F-20261208-PRESETCI01 records hosted test focus timing
+failure and test-only synchronization; quantity assertions retained, local full
+preset command passes, original local failure not reproduced. Neither local proof
+is labeled staging/hosted-CI success. Existing inventory remains untouched.

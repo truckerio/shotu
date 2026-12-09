@@ -9,6 +9,32 @@ Fixed history retains the original ID and evidence. Reopen an ID if it returns.
 OPEN FINDINGS
 =============
 
+F-20261208-ASKPDF01 — Ask PDF export fails when ephemeral parent is absent
+Status: Awaiting staging verification — local fix/regression passed
+Environment: staging8394101, December8 America/Los_Angeles.
+Observed: live authenticated Ask report2174USD loaded; PDF link navigated to500
+internal_error. Railway request log confirms ENOENT mkdtemp /app/.tmp/ask-report-….
+Expected: report downloads work without requiring an earlier print request to
+initialize runtime temporary folders, and survive ephemeral directory cleanup.
+Cause: Ask PDF helper created a child temp directory without recreating parent;
+existing canonical report/truck PDF helpers already ensure the parent at use.
+Change: same recursive mkdir at Ask export boundary; no inventory or report-data change.
+Regression: node --test src/server/modules/ask/ask-export.test.js RED2pass/1fail
+with missing parent, GREEN3pass after fix; includes removal/recreation between2exports.
+Actual staging PDF retest pending deployment. Preserve this issue until verified.
+
+F-20261208-PRESETCI01 — Hosted preset test edits before editor focus settles
+Status: Awaiting hosted CI verification — test synchronization added
+Environment: GitHub48202898299 on8394101, npm run test:service-presets:browser.
+Observed: line225 waits for draft parts[1].qty3, but CI shows blank Part2/invalidqty.
+Normal unmodified command passes locally; local RED was NOT reproduced. Root cause
+is a supported timing hypothesis: editor schedules part-field focus in rAF, which
+can redirect an immediate quantity fill. Product quantities/validation unchanged.
+Change: wait for actual part-field focus, assert correct selected part and qty2,
+then preserve original qty3 autosave/reload assertions. No sleeps or weakened checks.
+Normal command GREEN13DBtests+browser locally; hosted CI followup still pending.
+
+
 F-20261130-001 — Chino/older source data missing from staging reports
 Status: Open — historical source unavailable
 Priority: foundational data/report correctness; finish before dependent features.

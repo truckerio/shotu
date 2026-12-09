@@ -1,4 +1,4 @@
-import { mkdtemp,writeFile,readFile,rm } from 'node:fs/promises';
+import { mkdir,mkdtemp,writeFile,readFile,rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { AuthError } from '../../auth/errors.js';
@@ -17,6 +17,7 @@ function lines(report) {
 export function askReportCsv(report){return lines(report).map(row=>row.map(cell).join(',')).join('\r\n')+'\r\n';}
 export async function askReportPdf(report,{renderHtmlToPdf,tempDir=tmpdir()}={}) {
  if(typeof renderHtmlToPdf!=='function') throw new AuthError(503,'ASK_EXPORT_UNAVAILABLE','PDF export is unavailable.');
+ await mkdir(tempDir,{recursive:true});
  const dir=await mkdtemp(join(tempDir,'ask-report-')); const html=join(dir,'report.html'); const pdf=join(dir,'report.pdf');
  try {
   const scope=report.scope || {}; const period=scope.period || {};

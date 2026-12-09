@@ -9,3 +9,9 @@ test('PDF escapes report content, validates bytes and removes temporary files',a
  const {askReportPdf}=await import('./ask-export.js'); const root=await mkdtemp(join(tmpdir(),'ask-export-test-'));
  try { const bytes=await askReportPdf({title:'<script>',scope:{},metrics:[],charts:[],tables:[],notices:[],sources:[]},{tempDir:root,renderHtmlToPdf:async(html,pdf)=>{const markup=await readFile(html,'utf8'); assert.match(markup,/&lt;script&gt;/); assert.match(markup,/<header>/); assert.match(markup,/class="notes"/); assert.match(markup,/break-inside:avoid/); await writeFile(pdf,'%PDF-1.7\n');}}); assert.equal(bytes.subarray(0,5).toString(),'%PDF-'); assert.deepEqual(await readdir(root),[]); } finally {await rm(root,{recursive:true,force:true});}
 });
+test('PDF export recreates its ephemeral parent directory for every request',async()=>{
+ const {mkdtemp,readdir,writeFile,rm}=await import('node:fs/promises');const {tmpdir}=await import('node:os');const {join}=await import('node:path');
+ const {askReportPdf}=await import('./ask-export.js');const root=await mkdtemp(join(tmpdir(),'ask-export-missing-'));const ephemeral=join(root,'removed','temp');
+ const options={tempDir:ephemeral,renderHtmlToPdf:async(_html,pdf)=>writeFile(pdf,'%PDF-1.7\n')};
+ try {for(let attempt=0;attempt<2;attempt++){const bytes=await askReportPdf({title:'QA report'},options);assert.equal(bytes.subarray(0,5).toString(),'%PDF-');assert.deepEqual(await readdir(ephemeral),[]);await rm(join(root,'removed'),{recursive:true,force:true});}}finally{await rm(root,{recursive:true,force:true});}
+});

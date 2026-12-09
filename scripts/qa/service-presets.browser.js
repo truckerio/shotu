@@ -220,7 +220,16 @@ try {
   await page.reload();
   await page.locator(".service-preset-current").getByText(instructions, { exact: true }).waitFor();
   await page.getByRole("button", { name: `Edit ${partNumber}`, exact: true }).click();
-  const partQuantity = page.getByRole("spinbutton", { name: "Quantity", exact: true });
+  // Opening the compact editor schedules focus on the part field in the next
+  // animation frame. Wait for that focus before typing into quantity, otherwise
+  // the delayed focus can redirect Playwright's fill to the part field.
+  const partEditor = page.locator('.create-part-editor[data-part-editor-index="1"]');
+  const partInput = partEditor.getByRole("combobox", { name: "Part number 2", exact: true });
+  await partInput.waitFor();
+  await page.waitForFunction(() => document.activeElement === document.querySelector('.create-part-editor[data-part-editor-index="1"] .part-catalog-field input'));
+  assert.equal(await partInput.inputValue(), partNumber);
+  const partQuantity = partEditor.getByRole("spinbutton", { name: "Quantity", exact: true });
+  assert.equal(await partQuantity.inputValue(), "2");
   const [editedResponse] = await Promise.all([
     page.waitForResponse((response) => response.request().method() === "PATCH"
       && response.url().endsWith(`/api/workorder-drafts/${draftResult.draft.id}`)
