@@ -1460,3 +1460,29 @@ with true stylesheet RED/GREEN. Live saved/provider report18116.16USD, chart
 Chino drilldown8323.97, keyboard2rowdetails/Aboutnotes and CSV/PDF downloads work.
 Original289 excluded files and1946persistentrows/258tables unchanged. No backend,
 report/export data, inventory, env, commit/push/deploy changes; staging not claimed.
+
+December9 staging Ask release (in progress): df765e5 pushed origin/staging with
+exact SHA parity; Railway f25c346d-e7de-4c7a-b32c-f8d741291a35 SUCCESS, ready200,
+new asset index-DaVHrrMg.js. Migrations231-234 checksums match. Private PostgreSQL
+backup and 89table/18828row inventory baseline retained; disposable restore and
+two migration runs preserve all rows under confirmed UTC session defaults.
+Preflight npm run verify4422pass/200guardedskip plus29AskDB pass. Authenticated
+DEMOoffice QAcompany Chino December purchases2174USD matches read-only source.
+Desktop1440x900 and phone391x844 fit page, one primary chart, closed details/notes;
+keyboard Viewdetails and About expose intact facts. Day tap creates Dec6 scoped
+report with2174USD; mobile Viewreport opens generated follow-up. Desktop/mobile
+CSV and1pagePDF downloaded with correct2174.00, dates, currency and source notes.
+Saved conversation/history recovered after reload; refresh creates fresh report.
+CI repair-cost correction overflow28px on Linux blocks release completion,
+F-20261209-ASKRELEASECI01. No conclusion that staging inventory is unchanged until
+final after-test hash comparison. No production/environment settings changed.
+
+December9 release follow-up local regression fixes: Linux repair-cost fieldset
+intrinsic minimum width reproduced390px overflow, fixed by panel-scoped min-width0;
+Linux and macOS full390/1440 regression+13DB pass. Current-location clarification
+was reproduced route-to-worker;33AskDB/45focused cases now pass for deictic refs,
+demonstrative shop names, stale lookup recovery and mixed-name clarification.
+Unknown/ambiguous names remain unresolved rather than guessed. Current refers to
+visible latest validated cohort. Original deployment full role-filters CI passed;
+ask-entry failed only the Linux overflow. New combined build/CI/hosted recheck
+pending. Existinginventory18828rows/89tables and198excludedentries unchanged.

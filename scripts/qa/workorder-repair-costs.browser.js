@@ -173,6 +173,10 @@ async function checkWidth(page) {
   const width = await page.evaluate(()=>({
     viewport:document.documentElement.clientWidth,
     document:document.documentElement.scrollWidth,
+    overflow:[...document.querySelectorAll('body *')].map(element=>({
+      tag:element.tagName, className:typeof element.className==='string' ? element.className : '',
+      right:Math.round(element.getBoundingClientRect().right),
+    })).filter(element=>element.right>document.documentElement.clientWidth+1).slice(0,20),
   }));
   assert.ok(width.document<=width.viewport+1,JSON.stringify(width));
 }
@@ -216,6 +220,8 @@ try {
   await pick(mobile,"Bill line to correct",/QA-BILL-17/);
   await fillAmount(mobile,"Corrected net amount before tax","31.25","QA reviewed vendor statement");
   await checkWidth(mobile);
+  const fieldsetRight = await mobile.locator('.workorder-repair-costs fieldset').evaluate(element=>element.getBoundingClientRect().right);
+  assert.ok(fieldsetRight<=390+1,`Repair cost correction fieldset extends to ${fieldsetRight}px`);
   assert.equal((await submit(mobile,"Save evidence")).events[0].correctsId,bill.id);
   assert.equal((await report(fixture)).knownSubtotal,"84.25");
 

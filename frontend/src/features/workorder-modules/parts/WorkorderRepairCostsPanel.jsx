@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { Dropdown } from '../../../components/forms/Dropdown.jsx';
 import { Checkbox } from '../../../components/ui/Checkbox.jsx';
 import { api } from '../../../lib/api.js';
+import './workorder-repair-costs.css';
 
 export function WorkorderRepairCostsPanel({workorderId}) {
   const path = `/api/workorders/${encodeURIComponent(workorderId)}/repair-costs`;
@@ -78,7 +79,7 @@ export function WorkorderRepairCostsPanel({workorderId}) {
   const labels = {labor:'Internal labor',vendor_bill:'Outside repair bill',vendor_correction:'Outside bill correction',vendor_reversal:'Outside bill reversal',review:'Coverage review'};
 
   const reloadMessage = error || staleReviewError;
-  return <details onToggle={event=>{if (event.currentTarget.open && !view && !busy && !error) void load();}}>
+  return <details className="workorder-repair-costs" onToggle={event=>{if (event.currentTarget.open && !view && !busy && !error) void load();}}>
     <summary>Actual repair costs</summary>
     {busy && !view ? <p role="status">Loading repair cost evidence…</p> : null}
     {reloadMessage ? <p role="alert">{reloadMessage} <button type="button" onClick={reloadEvidence} disabled={busy}>Reload evidence</button></p> : null}

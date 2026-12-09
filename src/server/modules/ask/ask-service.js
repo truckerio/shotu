@@ -19,6 +19,11 @@ function budgetClient(client,milliseconds) {
 const scalarFilters={
   part:'partId',supplier:'supplierId',truck:'vehicleId',vehicle:'vehicleId',customer:'customerId',partFamily:'partFamilyId',
 };
+const currentLocationWords=/(?:(?:the )?(?:current(?:ly)?(?: selected)?|selected|same)|this|that) (?:location|shop|yard)s?/;
+const currentLocationReference=new RegExp(`^${currentLocationWords.source}$`,'i');
+const currentLocationMention=new RegExp(`\\b${currentLocationWords.source}(?=[.!?,;]|$|\\s+(?:and|plus|along with)\\b)`,'i');
+const useCurrentLocationDirective=new RegExp(`^use ${currentLocationMention.source}`,'i');
+const mixedLocationQuestion='Which locations should this report include? List the shops you want by name.';
 
 const reportFilterResets=[
   ['partId',/\b(?:all|any)\s+parts?\b|\bclear\s+(?:the\s+)?part\s+filter\b/i],
@@ -44,6 +49,14 @@ function reportRequestState(text,clarificationContext,choice) {
 
 function entityLabel(kind) {
   return kind==='partFamily' ? 'part family' : kind;
+}
+
+function missingEntityQuestion(kind) {
+  return `No matching ${entityLabel(kind)} was found in the selected scope. Please specify it another way.`;
+}
+
+function locationMention(text) {
+  return ` ${text.toLocaleLowerCase('en-US').replace(/[^\p{L}\p{N}]+/gu,' ').trim()} `;
 }
 
 function chooseReportEntities(resolutions,selections,scalarSelections) {
@@ -248,24 +261,51 @@ export async function executeAskQuestion(run,context,dependencies={}) {
     else selections[index]=id;
   }
   if(interpretation.clarification) return {type:'clarification',text:interpretation.clarification,sources:[],clarificationContext:{originalQuestion:clarificationContext?.originalQuestion || run.text.slice(0,2000),exchanges:[...(clarificationContext?.exchanges || []),{question:interpretation.clarification,answer:null}].slice(-3)}};
+  // A direct answer to the location clarification supersedes the failed lookup.
+  const question=run.text.trim();
+  const useCurrentScope=pendingClarification && [missingEntityQuestion('location'),mixedLocationQuestion].includes(latest.text)
+    && useCurrentLocationDirective.test(question);
+  let entitySearch=choice ? interpretation.entitySearch : interpretation.entitySearch.filter(search=>
+    search.kind!=='location' || !currentLocationReference.test(search.text.trim()));
   const reportRequest=reportRequestState(run.text,clarificationContext,choice);
+  const namedLocations=entitySearch.filter(search=>search.kind==='location');
+  let hasMixedScope=!choice && currentLocationMention.test(question) && namedLocations.length>0;
+  if (useCurrentScope) {
+    const current=locationMention(question);
+    const original=locationMention(reportRequest.originalQuestion);
+    hasMixedScope=namedLocations.some(search=>{
+      const name=locationMention(search.text.trim().replace(/^(?:this|that)\s+/i,''));
+      return current.includes(name) || !original.includes(name);
+    });
+    entitySearch=entitySearch.filter(search=>search.kind!=='location');
+  }
+  if (hasMixedScope) return {type:'clarification',text:mixedLocationQuestion,sources:[],clarificationContext:{
+    originalQuestion:reportRequest.originalQuestion,
+    exchanges:[...(clarificationContext?.exchanges || []),{question:mixedLocationQuestion,answer:null}].slice(-3),
+  }};
   return withReportReadTransaction(dependencies,async rawClient=>{
     const client=budgetClient(rawClient,45000);
     const narrowed=authorizedPrior?.locationIds;
     const authorizedLocations=(await listAskContext(context,dependencies.pool)).locations.filter(location=>location.companyId===run.companyId).map(location=>location.id);
-    const changingLocation=interpretation.entitySearch.some(search=>search.kind==='location');
+    const changingLocation=entitySearch.some(search=>search.kind==='location');
     // The choice has already reauthorized every shop used by the original
     // lookup. A later grant must not silently expand a pending lookup.
     const replayedLocations=choice?.authorizationMetadata?.lookupLocationIds;
-    const locationIds=replayedLocations || (reportRequest.expandLocations || changingLocation ? authorizedLocations
+    const locationIds=replayedLocations || ((reportRequest.expandLocations && !useCurrentScope) || changingLocation ? authorizedLocations
       : Array.isArray(narrowed) && narrowed.length && narrowed.every(id=>authorizedLocations.includes(id)) ? narrowed : run.locationIds);
     if (locationIds.length>100) throw Object.assign(new Error('Too many locations.'),{code:'ASK_RESULT_TOO_LARGE'});
     let scope=await authorizeAskScope({companyId:run.companyId,locationIds},context,{client});
-    if (interpretation.entitySearch.some(search=>search.kind==='truck' || search.kind==='vehicle')) {
+    if (entitySearch.some(search=>search.kind==='truck' || search.kind==='vehicle')) {
       for (const location of scope.locations) await authorizeProductModule(context,{companyId:scope.companyId,locationId:location.id,moduleKey:'workorders'},'read',{listRules:params=>listProductModuleAccessRules(params,{query:client.query.bind(client)})});
     }
     const lookupLocationIds=[...scope.locationIds];
-    const resolutions=await resolveAskEntities(interpretation.entitySearch,scope,{client,context});
+    const resolutions=await resolveAskEntities(entitySearch,scope,{client,context});
+    for (const [index,resolution] of resolutions.entries()) {
+      if (resolution.kind!=='location' || resolution.choices.length) continue;
+      const name=resolution.text.trim().replace(/^(?:this|that)\s+/i,'');
+      if (name===resolution.text.trim() || !name) continue;
+      [resolutions[index]]=await resolveAskEntities([{kind:'location',text:name}],scope,{client,context});
+    }
     const filters={...(authorizedPrior?.filters || run.initial_filters || {})};
     const clearFilters=new Set(reportRequest.clearFilters);
     for (const key of clearFilters) delete filters[key];
@@ -274,7 +314,7 @@ export async function executeAskQuestion(run,context,dependencies={}) {
 
     const resolved=chooseReportEntities(resolutions,selections,scalarSelections);
     if (resolved.missing) {
-      const question=`No matching ${entityLabel(resolved.missing)} was found in the selected scope. Please specify it another way.`;
+      const question=missingEntityQuestion(resolved.missing);
       return {type:'clarification',text:question,sources:[],clarificationContext:{
         originalQuestion:reportRequest.originalQuestion,
         exchanges:[...(clarificationContext?.exchanges || []),{question,answer:null}].slice(-3),
@@ -288,10 +328,10 @@ export async function executeAskQuestion(run,context,dependencies={}) {
         type:'clarification',text:resolved.scalarFilter ? `Choose one ${label} for this report.` : `Choose a ${label}.`,
         sources:[],requiresFinancial:true,authorizationMetadata:{
           lookupLocationIds,
-          lookupModules:interpretation.entitySearch.some(search=>['truck','vehicle','customer'].includes(search.kind)) ? ['workorders'] : [],
+          lookupModules:entitySearch.some(search=>['truck','vehicle','customer'].includes(search.kind)) ? ['workorders'] : [],
         },
         choices:resolved.choices.map(candidate=>({id:`${resolved.index}:${candidate.id}`,label:candidate.label})),
-        pending:{interpretation,selections,scalarSelections,scalarFilter:resolved.scalarFilter,accessPlan,reportRequest},
+        pending:{interpretation:{...interpretation,entitySearch},selections,scalarSelections,scalarFilter:resolved.scalarFilter,accessPlan,reportRequest},
       };
     }
     if (resolved.locationIds.size) {

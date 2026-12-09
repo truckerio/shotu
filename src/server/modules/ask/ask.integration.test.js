@@ -13,7 +13,7 @@ import { closePool } from '../../db/pool.js';
 import { saveNormalizedModulePolicy } from '../../db/repositories/module-access-rules.repo.js';
 const url=process.env.ASK_TEST_DATABASE_URL;
 function safe() { try { const u=new URL(url); return ['127.0.0.1','localhost','[::1]'].includes(u.hostname) && /^\/ask_build_test_[a-f0-9]{32}$/.test(u.pathname) && process.env.DATABASE_URL===url; } catch { return false; } }
-test('routes persist help and reports, isolate owners, reauthorize and export snapshots', {skip:!safe()},async()=>{
+test('routes persist help and reports, isolate owners, reauthorize and export snapshots', {skip:!safe()},async t=>{
  const pool=new pg.Pool({connectionString:url}); const suffix=randomUUID(); let profile,shop,shop2,authId,conv;
  async function request(method,path,body,context) { const result={}; const res={setHeader(){},writeHead(status,headers){result.status=status;result.headers=headers;},end(bytes){result.bytes=bytes;}}; const helpers={requestContext:context,readBody:async()=>body,sendJson(_r,status,payload){result.status=status;result.body=payload;}}; assert.equal(await handleAskApi({method},res,new URL('http://localhost'+path),helpers,{pool}),true); return result; }
  try {
@@ -143,6 +143,65 @@ test('routes persist help and reports, isolate owners, reauthorize and export sn
   let followContext; await processAskRun(await claimAskRun(pool),askWorkerDependencies({pool,interpret:async input=>{followContext=input; return await interpret();}}));
   assert.equal(followContext.question,'Used'); assert.equal(followContext.clarificationContext.originalQuestion,'DEF last week for every yard'); assert.deepEqual(followContext.clarificationContext.exchanges,[{question:'Purchased or used?',answer:'Used'}]);
   const clarified=await request('GET',`/api/ask/runs/${clarifyingAnswer.body.run.id}`,null,context); assert.deepEqual(new Set(clarified.body.run.result.plan.locationIds),new Set([shop,shop2]));
+  const decemberPurchases={intent:'report',metrics:['received_value'],groupBy:['supplier','day'],
+   period:{from:'2026-12-01',to:'2026-12-31'},currency:'USD',clarification:null};
+  async function scopeFollowup(text,entitySearch) {
+   const post=await request('POST',`/api/ask/conversations/${conv}/messages`,{text,clientMessageId:randomUUID()},context);
+   await processAskRun(await claimAskRun(pool),askWorkerDependencies({pool,interpret:async()=>({...decemberPurchases,entitySearch})}));
+   return (await request('GET',`/api/ask/runs/${post.body.run.id}`,null,context)).body.run.result;
+  }
+  function assertDecemberScope(result,locationId) {
+   assert.equal(result.type,'report');
+   assert.deepEqual(result.plan.locationIds,[locationId]);
+   assert.deepEqual(result.plan.period,decemberPurchases.period);
+   assert.deepEqual(result.plan.groupBy,decemberPurchases.groupBy);
+   assert.equal(result.plan.currency,'USD');
+  }
+  await t.test('demonstrative wrapping still resolves an explicitly named shop',async()=>{
+   const ambiguous=await scopeFollowup('Show these December purchases for this Ask QA shop.',[{kind:'location',text:'this Ask QA'}]);
+   assert.equal(ambiguous.type,'clarification');
+   assert.deepEqual(new Set(ambiguous.choices.map(choice=>choice.id.split(':')[1])),new Set([shop,shop2]));
+   const ownShop=`Ask QA ${suffix}`;
+   const result=await scopeFollowup(`Show these December purchases for this ${ownShop}.`,[{kind:'location',text:`this ${ownShop}`}]);
+   assertDecemberScope(result,shop);
+  });
+  await t.test('current selected location resolves a saved location clarification without widening the latest shop',async()=>{
+   const secondShop=`Ask QA second ${suffix}`;
+   const second=await scopeFollowup(`Switch to ${secondShop}.`,[{kind:'location',text:secondShop}]);
+   assertDecemberScope(second,shop2);
+   const unknown=await scopeFollowup('Show December purchases for every yard and Missing QA Shop.',[{kind:'location',text:'Missing QA Shop'}]);
+   assert.equal(unknown.type,'clarification');
+   assert.match(unknown.text,/No matching location/);
+   const result=await scopeFollowup('Use the current selected location. Show received purchase value in USD by supplier and day, December 1 to December 31, 2026.',
+    [{kind:'location',text:'current selected location'},{kind:'location',text:'Missing QA Shop'}]);
+   assertDecemberScope(result,shop2);
+   const same=await scopeFollowup('Show the December purchases for this shop.',[{kind:'location',text:'this shop'}]);
+   assertDecemberScope(same,shop2);
+
+   assert.equal((await scopeFollowup('Show December purchases for Missing QA Shop.',[{kind:'location',text:'Missing QA Shop'}])).type,'clarification');
+   const ownShop=`Ask QA ${suffix}`;
+   const mixed=await scopeFollowup(`Use the current selected location. Also include ${ownShop}.`,
+    [{kind:'location',text:'current selected location'},{kind:'location',text:ownShop}]);
+   assert.equal(mixed.type,'clarification');
+   assert.match(mixed.text,/which locations/i);
+  });
+  await t.test('joined current and named shops clarify after a failed location lookup',async()=>{
+   const unknown=await scopeFollowup('Show December purchases for Missing QA Shop.',[{kind:'location',text:'Missing QA Shop'}]);
+   assert.match(unknown.text,/No matching location/);
+   const ownShop=`Ask QA ${suffix}`;
+   const result=await scopeFollowup(`Use the current selected location and ${ownShop}.`,[{kind:'location',text:ownShop}]);
+   assert.equal(result.type,'clarification');
+   assert.match(result.text,/which locations/i);
+  });
+  await t.test('mixed current and named shops clarify during a regular report follow-up',async()=>{
+   const secondShop=`Ask QA second ${suffix}`;
+   assertDecemberScope(await scopeFollowup(`Switch to ${secondShop}.`,[{kind:'location',text:secondShop}]),shop2);
+   const ownShop=`Ask QA ${suffix}`;
+   const result=await scopeFollowup(`Show the December purchases for this shop and ${ownShop}.`,
+    [{kind:'location',text:'this shop'},{kind:'location',text:ownShop}]);
+   assert.equal(result.type,'clarification');
+   assert.match(result.text,/which locations/i);
+  });
   const other={...context,actor:{...context.actor,id:randomUUID()}};
   assert.equal((await request('GET',`/api/ask/conversations/${conv}`,null,other)).status,404);
   await pool.query('update user_company_memberships set active=false where user_id=$1 and company_id=$2',[profile,company]); context=await currentAskContext(profile,pool);
