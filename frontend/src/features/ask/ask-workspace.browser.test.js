@@ -14,12 +14,42 @@ test('conversation persists, renders report and preserves follow-up context on p
 test('opening an older report shows the selected report rather than the newest one',async()=>{messages=[{id:'old',role:'assistant',text:'First report',runId:'old-run',result:{type:'report',report:{...report,title:'First report'}}},{id:'new',role:'assistant',text:'Second report',runId:'new-run',result:{type:'report',report:{...report,title:'Second report'}}}];run={id:'new-run',conversationId:'conv',status:'complete'};const page=await browser.newPage({viewport:{width:390,height:844}});try{await page.goto(base);await page.getByRole('button',{name:'History'}).click();await page.getByRole('button',{name:'Usage'}).click();await page.getByRole('button',{name:'View report'}).first().click();await page.getByRole('heading',{name:'First report',exact:true}).waitFor({timeout:2000});assert.match(await page.getByRole('link',{name:'CSV'}).getAttribute('href'),/old-run/);}finally{await page.close();}});
 test('a late cancellation cannot overwrite a new conversation',async()=>{messages=[{id:'m',role:'user',text:'Earlier question'}];run={id:'run',conversationId:'conv',status:'working'};const page=await browser.newPage();try{await page.route('**/api/ask/runs/run/cancel',async route=>{await new Promise(resolve=>setTimeout(resolve,500));await route.fulfill({json:{run:{id:'run',conversationId:'conv',status:'cancelled'}}});});await page.goto(base);await page.getByRole('button',{name:'History'}).click();await page.getByRole('button',{name:'Usage'}).click();await page.getByRole('button',{name:'Cancel'}).click();await page.getByRole('button',{name:'New conversation'}).click();await page.waitForTimeout(750);assert.equal(await page.getByText('Cancelled.',{exact:false}).count(),0);assert.equal(await page.getByText('Earlier question').count(),0);}finally{await page.close();}});
 
-test('history scope and row currencies reflect the saved conversation and report',async()=>{conversationData={id:'conv',title:'Usage',companyId:'co',locationIds:['yard'],period:{from:'2025-01-01',to:'2025-01-31'}};messages=[{id:'m',role:'assistant',text:'Financial report',runId:'run',result:{type:'report',plan:{locationIds:['yard'],period:{from:'2025-01-01',to:'2025-01-31'},filters:{}},report:{...report,title:'Financial report',tables:[{id:'money',title:'Amounts',columns:[{id:'name',label:'Name'},{id:'value',label:'Amount',format:'money'}],rows:[{id:'u',name:'US',value:'1234.50',currency:'USD'},{id:'e',name:'Europe',value:'20.00',currency:'EUR'}]}]}}}];run={id:'run',conversationId:'conv',status:'complete'};const page=await browser.newPage();try{await page.goto(base);await page.getByRole('button',{name:'History'}).click();await page.getByRole('button',{name:'Usage'}).click();await page.getByText('2025-01-01 – 2025-01-31').waitFor();await page.getByText('USD 1,234.50',{exact:true}).waitFor();await page.getByText('EUR 20.00',{exact:true}).waitFor();}finally{conversationData={id:'conv',title:'Usage',companyId:'co'};await page.close();}});
+test('history scope and row currencies reflect the saved conversation and report',async()=>{conversationData={id:'conv',title:'Usage',companyId:'co',locationIds:['yard'],period:{from:'2025-01-01',to:'2025-01-31'}};messages=[{id:'m',role:'assistant',text:'Financial report',runId:'run',result:{type:'report',plan:{locationIds:['yard'],period:{from:'2025-01-01',to:'2025-01-31'},filters:{}},report:{...report,title:'Financial report',tables:[{id:'money',title:'Amounts',columns:[{id:'name',label:'Name'},{id:'value',label:'Amount',format:'money'}],rows:[{id:'u',name:'US',value:'1234.50',currency:'USD'},{id:'e',name:'Europe',value:'20.00',currency:'EUR'}]}]}}}];run={id:'run',conversationId:'conv',status:'complete'};const page=await browser.newPage();try{await page.goto(base);await page.getByRole('button',{name:'History'}).click();await page.getByRole('button',{name:'Usage'}).click();await page.getByText('2025-01-01 – 2025-01-31').waitFor();await page.locator('summary').filter({hasText:'View details'}).click();await page.getByText('USD 1,234.50',{exact:true}).waitFor();await page.getByText('EUR 20.00',{exact:true}).waitFor();}finally{conversationData={id:'conv',title:'Usage',companyId:'co'};await page.close();}});
 test('a failed status poll can be retried without losing the conversation',async()=>{messages=[];run=null;let first=true;const page=await browser.newPage();try{await page.route('**/api/ask/runs/run',async route=>{if(first){first=false;await route.fulfill({status:503,json:{error:{message:'Status unavailable'}}});}else await route.continue();});await page.goto(base);await page.getByLabel('Your question').fill('Show usage');await page.getByRole('button',{name:'Ask',exact:true}).click();await page.getByRole('alert').getByText('Status unavailable').waitFor();await page.getByRole('button',{name:'Try again'}).click();await page.getByRole('button',{name:'View report'}).waitFor();assert.equal(await page.getByText('Show usage').count(),1);}finally{await page.close();}});
 
 test('company switch clears old history while new list is delayed',async()=>{messages=[{id:'m',role:'user',text:'Private question'}];run=null;const page=await browser.newPage();try{await page.route('**/api/ask/conversations?companyId=other',async route=>{await new Promise(resolve=>setTimeout(resolve,1200));await route.fulfill({json:{conversations:[]}})});await page.goto(base);await page.getByRole('button',{name:'History'}).click();await page.getByRole('button',{name:'Usage'}).waitFor();await page.getByLabel('Your question').fill('Private company A draft');await page.getByRole('button',{name:'Switch company'}).click();await page.waitForFunction(()=>document.querySelector('.ask-conversation-header button')?.getAttribute('aria-expanded')==='false');assert.equal(await page.getByLabel('Your question').inputValue(),'');assert.equal(await page.getByRole('button',{name:'Ask',exact:true}).isDisabled(),true);await page.getByRole('button',{name:'History'}).click();assert.equal(await page.getByRole('button',{name:'Usage'}).count(),0);}finally{await page.close();}});
 
 test('refresh submits a saved-report action token',async()=>{messages=[{id:'m',role:'assistant',text:'Report',runId:'run',result:{type:'report',report}}];run={id:'run',conversationId:'conv',status:'complete'};calls=[];const page=await browser.newPage();try{await page.goto(base);await page.getByRole('button',{name:'History'}).click();await page.getByRole('button',{name:'Usage'}).click();await page.getByRole('button',{name:'Refresh',exact:true}).click();await page.waitForFunction(()=>document.body.textContent.includes('Working'));assert.equal(calls.filter(c=>c.path.endsWith('/messages')).at(-1).body.choiceId,'refresh:run');}finally{await page.close();}});
+
+test('record refresh uses its saved query action and shows company-wide results without report date assumptions',async()=>{
+ messages=[{id:'records',role:'assistant',text:'Matching customers',runId:'run',result:{type:'record_lookup',recordQuery:{kind:'customer',query:'QA',mode:'list',customer:null},report:{...report,title:'Matching customers',scope:{companyId:'co',companyName:'QA',locations:[]},metrics:[],charts:[]}}}];run={id:'run',conversationId:'conv',status:'complete'};calls=[];
+ const page=await browser.newPage();try{
+  await page.goto(base);await page.getByRole('button',{name:'History'}).click();await page.getByRole('button',{name:'Usage'}).click();
+  await page.getByRole('button',{name:'View results',exact:true}).waitFor();
+  assert.match(await page.getByLabel('Conversation scope').innerText(),/Company-wide/);
+  assert.doesNotMatch(await page.getByLabel('Conversation scope').innerText(),/2026-12|USD|Part selected/);
+  await page.getByRole('button',{name:'Refresh',exact:true}).click();await page.waitForFunction(()=>document.body.textContent.includes('Working'));
+  assert.equal(calls.filter(c=>c.path.endsWith('/messages')).at(-1).body.choiceId,'record-refresh:run');
+ }finally{await page.close();}
+});
+
+test('record sources open app identities and download protected invoice PDFs with recoverable failures',async()=>{
+ const id='11111111-1111-4111-8111-111111111111',co='22222222-2222-4222-8222-222222222222';
+ const customer={kind:'customer',id,companyId:co}, invoice={kind:'invoice',id,companyId:co};
+ messages=[{id:'records',role:'assistant',text:'Records',runId:'run',result:{type:'record_lookup',report:{...report,title:'Records',metrics:[],charts:[],sources:[],tables:[{id:'customers',title:'Customers',columns:[{id:'name',label:'Customer'}],rows:[{id:'customer',name:'QA customer',target:customer}]},{id:'invoices',title:'Invoices',columns:[{id:'name',label:'Invoice'}],rows:[{id:'invoice',name:'INV-QA',target:invoice}]}]}}}];run={id:'run',conversationId:'conv',status:'complete'};
+ const page=await browser.newPage();let requests=0;
+ try{
+  await page.route('**/api/customer-documents/export',async route=>{
+   assert.equal(route.request().method(),'POST');assert.deepEqual(route.request().postDataJSON(),{revisionId:id});requests++;
+   await route.fulfill(requests===1?{status:503,json:{error:{message:'PDF temporarily unavailable'}}}:{status:200,contentType:'application/pdf',headers:{'content-disposition':'attachment; filename="QA-invoice.pdf"'},body:'%PDF-1.7\nQA invoice\n'});
+  });
+  await page.goto(base);await page.getByRole('button',{name:'History'}).click();await page.getByRole('button',{name:'Usage'}).click();
+  const href=await page.getByRole('link',{name:'QA customer',exact:true}).getAttribute('href');assert.ok(href.includes(`customerId=${id}`));assert.ok(!href.includes('/api/'));
+  await page.getByRole('button',{name:'INV-QA · PDF',exact:true}).click();await page.getByRole('alert').getByText('PDF temporarily unavailable',{exact:true}).waitFor();
+  const downloaded=page.waitForEvent('download');await page.getByRole('button',{name:'INV-QA · PDF',exact:true}).click();assert.equal((await downloaded).suggestedFilename(),'QA-invoice.pdf');
+  assert.equal(requests,2);assert.equal(await page.getByRole('alert').count(),0);
+ }finally{await page.close();}
+});
 test('rejects a loaded conversation from another company',async()=>{conversationData={id:'conv',title:'Usage',companyId:'other'};messages=[{id:'private',role:'user',text:'Other company private data'}];run=null;const page=await browser.newPage();try{await page.goto(base);await page.getByRole('button',{name:'History'}).click();await page.getByRole('button',{name:'Usage'}).click();await page.getByRole('alert').getByText('This conversation is unavailable for the selected company.').waitFor();assert.equal(await page.getByText('Other company private data').count(),0);}finally{conversationData={id:'conv',title:'Usage',companyId:'co'};await page.close();}});
 test('charts without a complete point filter are not actionable',async()=>{const partial={...report,charts:[{...report.charts[0],points:[{key:'x',label:'Unscoped',value:'1'}]}]};messages=[{id:'m',role:'assistant',text:'Report',runId:'run',result:{type:'report',report:partial}}];run={id:'run',conversationId:'conv',status:'complete'};const page=await browser.newPage();try{await page.goto(base);await page.getByRole('button',{name:'History'}).click();await page.getByRole('button',{name:'Usage'}).click();await page.getByText('Unscoped').waitFor();assert.equal(await page.getByRole('button',{name:'Unscoped'}).count(),0);}finally{await page.close();}});
 
@@ -44,4 +74,137 @@ test('phone report actions stay readable below a long heading and scope',async()
     assert.ok(geometry.controls.every(rect=>rect.left>=0&&rect.right<=geometry.viewport),JSON.stringify(geometry));
     assert.ok(geometry.scroll<=geometry.viewport+1,JSON.stringify(geometry));
   }finally{await page.close();}
+});
+
+test('Odoo sources reauthorize the selected run and show read-only service-order evidence on a phone', async () => {
+  const cachedTarget = {
+    kind: 'odoo_service_order',
+    id: '11111111-1111-4111-8111-111111111111',
+    companyId: '22222222-2222-4222-8222-222222222222',
+    assetId: '33333333-3333-4333-8333-333333333333',
+    record: 'SRO-QA',
+    status: 'Cached status',
+    date: '2025-12-01',
+    dateEvidence: 'Recorded date',
+    serviceLines: ['Cached private line'],
+  };
+  const authorizedTarget = {
+    ...cachedTarget, status: 'Done', date: '2026-12-03', serviceLines: ['Authorized service line'],
+  };
+  const source = { label: 'SRO-QA evidence', target: cachedTarget };
+  const cachedResult = {
+    type: 'record_lookup',
+    sources: [{ ...source, label: 'Conversation evidence' }],
+    report: {
+      ...report, title: 'Odoo service orders', metrics: [], charts: [], sources: [source],
+      tables: [{
+        id: 'odoo', title: 'Imported history', columns: [{ id: 'record', label: 'Order' }],
+        rows: [{ id: cachedTarget.id, record: cachedTarget.record, target: cachedTarget }],
+      }],
+    },
+  };
+  messages = [{ id: 'odoo', role: 'assistant', text: 'Service history', runId: 'a01', result: cachedResult }];
+  run = { id: 'b02', conversationId: 'conv', status: 'complete' };
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
+  page.setDefaultTimeout(3000);
+  let reads = 0;
+  try {
+    await page.route('**/api/ask/runs/a01', async route => {
+      assert.equal(route.request().method(), 'GET');
+      reads++;
+      if (reads === 2) return route.fulfill({ status: 403, json: { error: 'Access denied' } });
+      const target = reads === 4 ? { ...authorizedTarget, assetId: cachedTarget.companyId } : authorizedTarget;
+      const result = reads <= 2
+        ? { report: { tables: [{ rows: [{ target }] }] } }
+        : reads === 3 ? { report: { sources: [{ target }] } } : { sources: [{ target }] };
+      await route.fulfill({ json: { run: { id: 'a01', status: 'complete', result: { type: 'record_lookup', ...result } } } });
+    });
+    await page.goto(base);
+    await page.getByRole('button', { name: 'History' }).click();
+    await page.getByRole('button', { name: 'Usage' }).click();
+    await page.getByRole('button', { name: 'View results' }).click();
+    await page.waitForFunction(() => document.activeElement?.textContent === 'Odoo service orders');
+    const result = page.getByRole('region', { name: 'Results' });
+    const order = result.getByRole('button', { name: 'SRO-QA', exact: true });
+    await result.getByRole('row').last().focus();
+    await page.keyboard.press('ArrowRight');
+    await page.waitForFunction(() => document.activeElement?.textContent === 'SRO-QA');
+    await page.keyboard.press('Enter');
+    const dialog = page.getByRole('dialog', { name: 'Odoo service order' });
+    try { await dialog.getByText('Authorized service line', { exact: true }).waitFor(); }
+    catch (error) { console.error('Odoo evidence diagnostic', { reads, focus: await page.evaluate(() => document.activeElement?.outerHTML), body: await page.locator('body').innerText() }); throw error; }
+    await dialog.getByText('SRO-QA', { exact: true }).waitFor();
+    await dialog.getByText('Recorded date', { exact: true }).waitFor();
+    await dialog.getByText('2026-12-03', { exact: true }).waitFor();
+    await dialog.getByText('Done', { exact: true }).waitFor();
+    await dialog.getByText(/installation and consumption are unverified/i).waitFor();
+    assert.equal(await dialog.getByText('Cached private line').count(), 0);
+    assert.equal(await dialog.getByRole('link').count(), 0);
+    const bounds = await dialog.boundingBox();
+    assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= 390 && bounds.height <= 844);
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'hidden' });
+    await page.waitForFunction(() => document.activeElement?.textContent === 'SRO-QA', undefined, { timeout: 2000 });
+
+    await order.click();
+    await dialog.getByRole('alert').getByText('This service order is unavailable.').waitFor();
+    assert.equal(await dialog.getByText('Authorized service line').count(), 0);
+    assert.equal(await dialog.getByText('Cached private line').count(), 0);
+    await dialog.getByRole('button', { name: 'Close details' }).click();
+    await dialog.waitFor({ state: 'hidden' });
+    await result.getByText('Sources (1)', { exact: true }).click();
+    await result.getByRole('button', { name: 'SRO-QA evidence' }).click();
+    await dialog.getByText('Authorized service line', { exact: true }).waitFor();
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'hidden' });
+    await page.getByRole('button', { name: 'Back to conversation' }).click();
+    const conversation = page.getByRole('region', { name: 'Ask conversation' });
+    await conversation.getByText('Sources (1)', { exact: true }).click();
+    await conversation.getByRole('button', { name: 'Conversation evidence' }).click();
+    await dialog.getByRole('alert').getByText('This service order is unavailable.').waitFor();
+    assert.equal(await dialog.getByText('Authorized service line').count(), 0);
+
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'hidden' });
+    await conversation.getByRole('button', { name: 'Conversation evidence' }).click();
+    await dialog.getByText('Authorized service line', { exact: true }).waitFor();
+    assert.equal(reads, 5);
+  } finally {
+    await page.close();
+  }
+});
+
+test('report scope shows the applied comparison dates, vehicle type and part family label', async () => {
+  const scoped = {
+    ...report, scope: {
+      ...report.scope, comparisonPeriod: { from: '2026-11-01', to: '2026-11-07' },
+      assetType: 'Truck', family: 'Diesel exhaust fluid',
+    },
+  };
+  messages = [{ id: 'scope', role: 'assistant', runId: 'a01', result: { type: 'report', report: scoped } }];
+  run = { id: 'a01', conversationId: 'conv', status: 'complete' };
+  const page = await browser.newPage();
+  try {
+    await page.goto(base);
+    await page.getByRole('button', { name: 'History' }).click();
+    await page.getByRole('button', { name: 'Usage' }).click();
+    const reportScope = page.getByLabel('Report filters');
+    await reportScope.getByText('Comparison 2026-11-01 – 2026-11-07').waitFor({ timeout: 2000 });
+    assert.match(await reportScope.innerText(), /Vehicle type · Truck/);
+    assert.match(await reportScope.innerText(), /Part family · Diesel exhaust fluid/);
+  } finally {
+    await page.close();
+  }
+});
+
+test('record source links navigate from the results table on the first click',async()=>{
+ const id='11111111-1111-4111-8111-111111111111',co='22222222-2222-4222-8222-222222222222',yard='33333333-3333-4333-8333-333333333333';
+ messages=[{id:'linked',role:'assistant',text:'Part result',runId:'run',result:{type:'record_lookup',report:{...report,title:'Parts',metrics:[],charts:[],sources:[],tables:[{id:'parts',title:'Parts',columns:[{id:'name',label:'Part'}],rows:[{id, name:'QA SOURCE PART',target:{kind:'part',id,companyId:co,locationId:yard}}]}]}}}];run={id:'run',conversationId:'conv',status:'complete'};
+ const page=await browser.newPage({viewport:{width:390,height:844}});
+ try{
+  await page.goto(base);await page.getByRole('button',{name:'History'}).click();await page.getByRole('button',{name:'Usage'}).click();await page.getByRole('button',{name:'View results'}).click();
+  await page.getByRole('link',{name:'QA SOURCE PART',exact:true}).click();
+  await page.waitForURL(url=>url.searchParams.get('partId')===id,{timeout:2000});
+  assert.equal(new URL(page.url()).searchParams.get('inventorySection'),'stock');
+ }finally{await page.close();}
 });

@@ -3,11 +3,14 @@ import assert from 'node:assert/strict';
 import pg from 'pg';
 import { randomUUID } from 'node:crypto';
 import { handleAskApi } from '../../routes/ask.routes.js';
+import { handleCustomerDirectoryApi } from '../../routes/customer-directory.routes.js';
+import { handleVehiclesApi } from '../../routes/vehicles.routes.js';
 import { currentAskContext } from './ask-access.js';
 import { askWorkerDependencies } from './ask-service.js';
 import { processAskRun } from './ask-worker.js';
 import { claimAskRun } from '../../db/repositories/ask.repo.js';
 import { closePool } from '../../db/pool.js';
+import { saveNormalizedModulePolicy } from '../../db/repositories/module-access-rules.repo.js';
 const url=process.env.ASK_TEST_DATABASE_URL;
 function safe() { try { const u=new URL(url); return ['127.0.0.1','localhost','[::1]'].includes(u.hostname) && /^\/ask_build_test_[a-f0-9]{32}$/.test(u.pathname) && process.env.DATABASE_URL===url; } catch { return false; } }
 test('routes persist help and reports, isolate owners, reauthorize and export snapshots', {skip:!safe()},async()=>{
@@ -75,6 +78,54 @@ test('routes persist help and reports, isolate owners, reauthorize and export sn
   const expanded=await request('POST',`/api/ask/conversations/${conv}/messages`,{text:'Show each yard',clientMessageId:randomUUID()},context);
   await processAskRun(await claimAskRun(pool),askWorkerDependencies({pool,interpret}));
   const expandedRun=await request('GET',`/api/ask/runs/${expanded.body.run.id}`,null,context); assert.deepEqual(new Set(expandedRun.body.run.result.plan.locationIds),new Set([shop,shop2]));
+  const multi=await request('POST',`/api/ask/conversations/${conv}/messages`,{text:'Show reports for both named yards',clientMessageId:randomUUID()},context);
+  const named=[{kind:'location',text:`Ask QA ${suffix}`},{kind:'location',text:`Ask QA second ${suffix}`}];
+  const advanced={intent:'report',metrics:['workorder_count'],groupBy:['yard'],entitySearch:named,
+   period:{from:'2026-11-01',to:'2026-11-30'},comparisonPeriod:{from:'2026-10-01',to:'2026-10-31'},assetType:'Truck',currency:null,clarification:null};
+  await processAskRun(await claimAskRun(pool),askWorkerDependencies({pool,interpret:async()=>advanced}));
+  const both=await request('GET',`/api/ask/runs/${multi.body.run.id}`,null,context);
+  assert.deepEqual(new Set(both.body.run.result.plan.locationIds),new Set([shop,shop2]));
+  assert.deepEqual(new Set(both.body.run.result.report.scope.locations.map(location=>location.id)),new Set([shop,shop2]));
+  async function advancedFollowup(text,entitySearch) {
+   const next=await request('POST',`/api/ask/conversations/${conv}/messages`,{text,clientMessageId:randomUUID()},context);
+   await processAskRun(await claimAskRun(pool),askWorkerDependencies({pool,interpret:async()=>({...advanced,entitySearch,comparisonPeriod:null,assetType:null})}));
+   return (await request('GET',`/api/ask/runs/${next.body.run.id}`,null,context)).body.run.result.plan;
+  }
+  const narrow=await advancedFollowup('Only the second yard',[named[1]]);
+  assert.deepEqual(narrow.locationIds,[shop2]);
+  assert.deepEqual(narrow.comparisonPeriod,advanced.comparisonPeriod);
+  assert.equal(narrow.filters.assetType,'Truck');
+  const clearWithChoice=await request('POST',`/api/ask/conversations/${conv}/messages`,
+   {text:'Remove the comparison and include all vehicle types for Ask QA',clientMessageId:randomUUID()},context);
+  await processAskRun(await claimAskRun(pool),askWorkerDependencies({pool,interpret:async()=>({...advanced,entitySearch:[{kind:'location',text:'Ask QA'}],comparisonPeriod:null,assetType:null})}));
+  const clearPrompt=(await request('GET',`/api/ask/runs/${clearWithChoice.body.run.id}`,null,context)).body.run.result;
+  assert.equal(clearPrompt.type,'clarification');
+  const clearSelect=clearPrompt.choices.find(item=>item.id.endsWith(shop));
+  const clearChoice=await request('POST',`/api/ask/conversations/${conv}/messages`,{text:clearSelect.label,choiceId:clearSelect.id,clientMessageId:randomUUID()},context);
+  await processAskRun(await claimAskRun(pool),askWorkerDependencies({pool,interpret:()=>assert.fail('choice should not call provider')}));
+  const clearPlan=(await request('GET',`/api/ask/runs/${clearChoice.body.run.id}`,null,context)).body.run.result.plan;
+  assert.deepEqual(clearPlan.locationIds,[shop]);
+  assert.equal(clearPlan.comparisonPeriod,undefined);
+  assert.equal(clearPlan.filters.assetType,undefined);
+  const cleared=await advancedFollowup('Remove the comparison and include all vehicle types',[]);
+  assert.equal(cleared.comparisonPeriod,undefined);
+  assert.equal(cleared.filters.assetType,undefined);
+  const supplierPrefix=`Ambiguous supplier ${suffix}`;
+  for (const name of [`Show part ${supplierPrefix} East`,`Show part ${supplierPrefix} West`]) {
+   await pool.query('insert into inventory_suppliers(company_id,name) values($1,$2)',[company,name]);
+  }
+  const allWithChoice=await request('POST',`/api/ask/conversations/${conv}/messages`,
+   {text:'For all yards, show receipts from '+supplierPrefix,clientMessageId:randomUUID()},context);
+  const supplierWorker=askWorkerDependencies({pool,interpret:async()=>({...await interpret(),entitySearch:[{kind:'supplier',text:supplierPrefix}]})});
+  await processAskRun(await claimAskRun(pool),supplierWorker);
+  const supplierPrompt=(await request('GET',`/api/ask/runs/${allWithChoice.body.run.id}`,null,context)).body.run.result;
+  assert.equal(supplierPrompt.type,'clarification');
+  const supplierSelect=supplierPrompt.choices[0];
+  const supplierChoice=await request('POST',`/api/ask/conversations/${conv}/messages`,{text:supplierSelect.label,choiceId:supplierSelect.id,clientMessageId:randomUUID()},context);
+  await processAskRun(await claimAskRun(pool),askWorkerDependencies({pool,interpret:()=>assert.fail('supplier choice should not call provider')}));
+  const supplierPlan=(await request('GET',`/api/ask/runs/${supplierChoice.body.run.id}`,null,context)).body.run.result.plan;
+  assert.deepEqual(new Set(supplierPlan.locationIds),new Set([shop,shop2]));
+  assert.equal(supplierPlan.filters.supplierId,supplierSelect.id.split(':')[1]);
   await pool.query(`insert into ask_messages(conversation_id,role,body,created_at) select $1,'user','oldtest-'||n,now()+n*interval '1 second' from generate_series(1,505) n`,[conv]);
   await pool.query(`insert into ask_runs(conversation_id,message_id,status,created_at) select conversation_id,id,'complete',created_at from ask_messages where conversation_id=$1 and body like 'oldtest-%'`,[conv]);
   await pool.query(`insert into ask_messages(conversation_id,role,body,run_id,result,created_at) values($1,'assistant','older retry',$2,$3,now()+interval '1000 seconds')`,[conv,reportRequest.body.run.id,JSON.stringify(report.body.run.result)]);
@@ -100,5 +151,264 @@ test('routes persist help and reports, isolate owners, reauthorize and export sn
  } finally {
   if(conv) {await pool.query('delete from ask_runs where conversation_id=$1',[conv]);await pool.query('delete from ask_messages where conversation_id=$1',[conv]);await pool.query('delete from ask_conversations where id=$1',[conv]);}
   if(profile){await pool.query('delete from user_location_memberships where user_id=$1',[profile]);await pool.query('delete from user_company_memberships where user_id=$1',[profile]);await pool.query('delete from user_profiles where id=$1',[profile]);} if(shop || shop2) await pool.query('delete from locations where id=any($1::uuid[])',[[shop,shop2].filter(Boolean)]); if(authId) await pool.query('delete from auth_user where id=$1',[authId]); await pool.end(); await closePool();
+ }
+});
+
+test('record lookup uses canonical identities and reauthorizes saved sources, choices, refresh and exports', {skip:!safe()},async()=>{
+ const pool=new pg.Pool({connectionString:url}); const suffix=randomUUID().slice(0,8);
+ const seed=async(sql,values)=>(await pool.query(sql,values)).rows[0]?.id;
+ let context;
+ async function request(method,path,body,handler=handleAskApi) {
+  const result={}; const res={setHeader(){},writeHead(status){result.status=status;},end(bytes){result.bytes=bytes;}};
+  const helpers={requestContext:context,readBody:async()=>body,sendJson(_res,status,payload){result.status=status;result.body=payload;}};
+  assert.equal(await handler({method},res,new URL('http://localhost'+path),helpers,{pool}),true);
+  return result;
+ }
+ try {
+  const company=await seed("insert into companies(slug,name) values($1,'Ask record QA') returning id",['record-'+suffix]);
+  const foreign=await seed("insert into companies(slug,name) values($1,'Other record QA') returning id",['other-'+suffix]);
+  const authId='ask-record-'+suffix;
+  await pool.query("insert into auth_user(id,name,email) values($1,'Ask record QA',$2)",[authId,authId+'@example.test']);
+  const profile=await seed("insert into user_profiles(auth_user_id,display_name) values($1,'Ask record QA') returning id",[authId]);
+  const shop=await seed("insert into locations(company_id,name) values($1,'Visible shop') returning id",[company]);
+  const excludedShop=await seed("insert into locations(company_id,name) values($1,'Excluded shop') returning id",[company]);
+  await pool.query("insert into user_company_memberships(user_id,company_id,role) values($1,$2,'office')",[profile,company]);
+  await pool.query("insert into user_location_memberships(user_id,company_id,location_id) values($1,$2,$3)",[profile,company,shop]);
+  context=await currentAskContext(profile,pool);
+  await pool.query("insert into customer_directory_customers(company_id,name,created_by_user_id,updated_by_user_id) select $1,'A test entry '||i,$2,$2 from generate_series(1,510) i",[company,profile]);
+  const customer=async(companyId,name,address)=>seed("insert into customer_directory_customers(company_id,name,address,created_by_user_id,updated_by_user_id) values($1,$2,$3,$4,$4) returning id",[companyId,name,address,profile]);
+  const first=await customer(company,'Z fixture customer','Visible One');
+  const second=await customer(company,'Z fixture customer','Visible Two');
+  const contact=await seed("insert into customer_directory_contacts(company_id,customer_id,name,email,created_by_user_id,updated_by_user_id) values($1,$2,'Dispatch','lookup@example.test',$3,$3) returning id",[company,second,profile]);
+  await customer(foreign,'Z fixture customer','Other tenant secret');
+  const unit=async(location,account,name,tag)=>seed("insert into assets(company_id,location_id,customer_account_id,unit_type,unit_no,tag_names) values($1,$2,$3,'Truck',$4,$5) returning id",[company,location,account,name,JSON.stringify(tag)]);
+  const linked=await unit(shop,second,'LOOKUP-TRUCK-LINKED',[]);
+  await unit(shop,null,'LOOKUP-TRUCK-TAGGED',['Z fixture customer']);
+  const outOfScopeUnit=await unit(excludedShop,second,'LOOKUP-TRUCK-OUTSIDE',[]);
+  const exactCustomer=await request('GET',`/api/customers/${second}?companyId=${company}`,null,handleCustomerDirectoryApi);
+  assert.equal(exactCustomer.body.customer.id,second);
+  assert.deepEqual(exactCustomer.body.customer.contacts.map(row=>row.id),[contact]);
+  await assert.rejects(request('GET',`/api/customers/${second}?companyId=${foreign}`,null,handleCustomerDirectoryApi),{statusCode:404});
+  const exactUnit=await request('GET',`/api/units/${linked}?companyId=${company}`,null,handleVehiclesApi);
+  assert.equal(exactUnit.body.unit.unitNo,'LOOKUP-TRUCK-LINKED');
+  await assert.rejects(request('GET',`/api/units/${outOfScopeUnit}?companyId=${company}`,null,handleVehiclesApi),{statusCode:404});
+  const workorder=await seed("insert into operational_workorders(company_id,location_id,serial,asset_id,created_by_user_id) values($1,$2,$3,$4,$5) returning id",[company,shop,'WO-'+suffix,linked,profile]);
+  await seed("insert into operational_workorders(company_id,location_id,serial,created_by_user_id) values($1,$2,$3,$4) returning id",[company,excludedShop,'WO-'+suffix+'-OUTSIDE',profile]);
+  await pool.query("update operational_workorders set created_at='2026-11-30T08:00:00Z' where id=$1",[workorder]);
+  for (const [tag,when] of [['BEFORE','2026-11-30T07:59:59Z'],['AFTER','2026-12-07T08:00:00Z']]) {
+   await seed("insert into operational_workorders(company_id,location_id,serial,asset_id,created_by_user_id,created_at) values($1,$2,$3,null,$4,$5) returning id",[company,shop,`WO-${tag}-${suffix}`,profile,when]);
+  }
+  const closed=await seed("insert into operational_workorders(company_id,location_id,serial,asset_id,created_by_user_id,created_at,status,closed_at) values($1,$2,$3,$4,$5,'2026-12-01T18:00:00Z','closed','2026-12-02T17:00:00Z') returning id",[company,shop,'WO-CLOSED-'+suffix,linked,profile]);
+  const archived=await seed("insert into service_history_orders(company_id,source_provider,external_id,reference,status,asset_id,recorded_at) values($1,'odoo',$2,'Archive QA','done',$3,'2026-12-03T10:00:00Z') returning id",[company,'archive-'+suffix,linked]);
+  const template=await seed("insert into template_definitions(company_id,family_key,applicability_key,name,created_by_user_id) values($1,'inspection','weekly_truck','Ask fixture template',$2) returning id",[company,profile]);
+  const templateVersion=await seed("insert into template_versions(company_id,template_id,version_number,family_schema_version,renderer_version,definition,definition_sha256,created_by_user_id) values($1,$2,1,1,'qa','{}',repeat('a',64),$3) returning id",[company,template,profile]);
+  const inspection=await seed("insert into inspections(company_id,location_id,asset_id,inspection_number,inspection_kind,unit_type,template_version_id,template_snapshot,template_snapshot_sha256,asset_snapshot,requested_by_user_id) values($1,$2,$3,$4,'weekly_truck','Truck',$5,'{}',repeat('a',64),'{\"unitNo\":\"LOOKUP-TRUCK-LINKED\"}',$6) returning id",[company,shop,linked,'INS-'+suffix,templateVersion,profile]);
+  const completedInspection=await seed("insert into inspections(company_id,location_id,asset_id,inspection_number,inspection_kind,unit_type,template_version_id,template_snapshot,template_snapshot_sha256,asset_snapshot,requested_by_user_id,status,result,completed_at) values($1,$2,$3,$4,'weekly_truck','Truck',$5,'{}',repeat('a',64),'{\"unitNo\":\"LOOKUP-TRUCK-LINKED\"}',$6,'completed','passed','2026-12-02T18:00:00Z') returning id",[company,shop,linked,'INS-CLOSED-'+suffix,templateVersion,profile]);
+  const supplier=await seed("insert into inventory_suppliers(company_id,name) values($1,'Record lookup supplier') returning id",[company]);
+  const purchase=await seed("insert into inventory_purchase_orders(company_id,location_id,supplier_id,created_by,number,currency) values($1,$2,$3,$4,$5,'USD') returning id",[company,shop,supplier,profile,'PO-'+suffix]);
+  const pendingPurchase=await seed("insert into inventory_purchase_orders(company_id,location_id,supplier_id,created_by,number,currency,status) values($1,$2,$3,$4,$5,'USD','awaiting_approval') returning id",[company,shop,supplier,profile,'PO-WAITING-'+suffix]);
+  const discrepantPurchase=await seed("insert into inventory_purchase_orders(company_id,location_id,supplier_id,created_by,number,currency,status) values($1,$2,$3,$4,$5,'USD','closed_with_discrepancy') returning id",[company,shop,supplier,profile,'PO-DISCREPANCY-'+suffix]);
+  const part=await seed("insert into parts_catalog(company_id,normalized_part_number,part_number,description,tracking_mode,uom_code) values($1,'lookupfilter','LOOKUP-FILTER','Lookup filter','quantity','ea') returning id",[company]);
+  const supplierInvoice=await seed("insert into invoice_extraction_runs(company_id,location_id,created_by,document_hash,file_name,mime_type,byte_size,idempotency_key,status,provider,model,prompt_version,extracted_draft) values($1,$2,$3,repeat('a',64),'supplier.pdf','application/pdf',42,$4,'needs_review','qa','qa','qa',$5) returning id",[company,shop,profile,'supplier-'+suffix,JSON.stringify({invoiceNumber:{value:'BILL-'+suffix},vendorName:{value:'Record lookup supplier'}})]);
+  const series=await seed("insert into customer_document_number_series(company_id,document_type,prefix) values($1,'invoice','INV-') returning id",[company]);
+  const tax=await seed("insert into inventory_tax_profiles(company_id) values($1) returning id",[company]);
+  const taxVersion=await seed("insert into inventory_tax_profile_versions(company_id,profile_id,version,name,currency,jurisdiction,components,state,reason,created_by,idempotency_key,request_hash) values($1,$2,1,'QA tax','USD','QA','[{\"name\":\"QA tax\",\"rate\":\"0\",\"compound\":false}]','active','QA fixture',$3,'tax-record',repeat('a',64)) returning id",[company,tax,profile]);
+  const documentProfile=await seed("insert into customer_document_profiles(company_id,created_by_user_id) values($1,$2) returning id",[company,profile]);
+  const profileVersion=await seed("insert into customer_document_profile_versions(company_id,profile_id,version,shop_identity,document_terms,authorization_text,discount_policy,default_currency,tax_profile_version_id,published_by_user_id,idempotency_key,request_hash,line_tax_policy) values($1,$2,1,'{}','{}','QA','{}','USD',$3,$4,'profile-record',repeat('a',64),$5) returning id",[company,documentProfile,taxVersion,profile,JSON.stringify({labor:'zero_rated',part:'zero_rated',shop_supply:'zero_rated',fee:'zero_rated',core_charge:'zero_rated',credit:'zero_rated'})]);
+  const document=await seed("insert into customer_documents(company_id,location_id,workorder_id,document_type,number_series_id,number_value,document_number,created_by_user_id) values($1,$2,$3,'invoice',$4,1,$5,$6) returning id",[company,shop,workorder,series,'INV-'+suffix,profile]);
+  const invoice=await seed("insert into customer_document_revisions(company_id,location_id,document_id,revision_number,profile_version_id,snapshot,content_hash,financial_fingerprint,recipient_snapshot,currency,subtotal,discount_total,tax_total,total_amount,issued_by_user_id,idempotency_key,request_hash,invoice_readiness,issued_at) values($1,$2,$3,1,$4,'{}',repeat('a',64),repeat('b',64),$7,'USD',0,0,0,0,$5,'invoice-record',repeat('a',64),$6,'2026-11-30T23:59:59-08') returning id",[company,shop,document,profileVersion,profile,JSON.stringify({workorderVersion:1,reconciliationHash:'0'.repeat(64),authorizationBasis:'fixture'}),JSON.stringify({company:'Z fixture customer',customerId:second})]);
+  const created=await request('POST','/api/ask/conversations',{companyId:company,locationIds:[shop],timezone:'America/Los_Angeles'});
+  assert.equal(created.status,201);
+  const conversation=created.body.conversation.id;
+  const get=id=>request('GET',`/api/ask/runs/${id}`);
+  const exportCsv=id=>request('GET',`/api/ask/runs/${id}/export?format=csv`);
+  const worker=askWorkerDependencies({pool,now:()=>new Date('2026-12-08T18:00:00Z'),interpret:()=>assert.fail('explicit record queries must not call provider')});
+  async function ask(text,choiceId,dependencies=worker,conversationId=conversation) {
+   const queued=await request('POST',`/api/ask/conversations/${conversationId}/messages`,{text,choiceId,clientMessageId:randomUUID()});
+   assert.equal(queued.status,202);
+   await processAskRun(await claimAskRun(pool),dependencies);
+   const found=await get(queued.body.run.id);
+   assert.equal(found.status,200);
+   return found.body.run;
+  }
+  const ambiguous=await ask('Find customer Z fixture customer');
+  assert.equal(ambiguous.result.type,'clarification');
+  assert.deepEqual(new Set(ambiguous.result.recordAccess.ids),new Set([first,second]));
+  assert.match(ambiguous.result.choices.find(choice=>choice.id.endsWith(second)).label,/Visible Two/);
+  const selected=await ask('Choose Visible Two',`record-choice:${second}`);
+  assert.equal(selected.result.report.tables[0].rows[0].address,'Visible Two');
+  const customerExport=await exportCsv(selected.id);
+  assert.equal(customerExport.status,200);
+  assert.match(customerExport.bytes.toString(),/Visible Two/);
+  assert.doesNotMatch(customerExport.bytes.toString(),/Visible One|Other tenant secret/);
+  await pool.query("update customer_directory_customers set address='Changed address' where id=$1",[second]);
+  const refreshed=await ask('Refresh lookup',`record-refresh:${selected.id}`);
+  assert.equal(refreshed.result.report.tables[0].rows[0].address,'Changed address');
+
+  const ownedChoice=await ask('Which trucks belong to Z fixture customer?');
+  assert.equal(ownedChoice.result.type,'clarification');
+  const owned=await ask('Choose Visible Two',`record-choice:${second}`);
+  assert.deepEqual(owned.result.recordAccess.ids,[linked]);
+  assert.equal(owned.result.sources[0].target.id,linked);
+  assert.doesNotMatch(JSON.stringify(owned.result),/TAGGED|OUTSIDE/);
+  const unrelated=await ask('Which trucks belong to Z fixture customer?');
+  assert.equal(unrelated.result.type,'clarification');
+  const noLinks=await ask('Choose Visible One',`record-choice:${first}`);
+  assert.match(noLinks.result.text,/No linked units/);
+  assert.deepEqual(noLinks.result.recordAccess.ids,[]);
+  const exactIdByPrompt=new Map([
+   ['Find truck LOOKUP-TRUCK-LINKED',linked],['Find workorder WO-'+suffix,workorder],
+   ['Find inspection INS-'+suffix,inspection],['Find purchase order PO-'+suffix,purchase],
+   ['Find part LOOKUP-FILTER',part],['Find invoice INV-'+suffix,invoice],
+   ['Find supplier invoice BILL-'+suffix,supplierInvoice],
+  ]);
+  const runs=new Map();
+  for (const [prompt,id] of exactIdByPrompt) {
+   const found=await ask(prompt);
+   assert.equal(found.result?.type,'record_lookup',prompt+' '+JSON.stringify(found.error));
+   assert.deepEqual(found.result.recordAccess.ids,[id],prompt);
+   if (found.result.sources[0].target) assert.equal(found.result.sources[0].target.id,id);
+   else assert.match(found.result.sources[0].href,new RegExp(id));
+   runs.set(id,found.id);
+  }
+  const statusLookup=await ask('What is the status of inspection INS-'+suffix+'?');
+  assert.equal(statusLookup.result?.type,'record_lookup');
+  assert.deepEqual(statusLookup.result.recordAccess.ids,[inspection]);
+  assert.equal(statusLookup.result.report.tables[0].rows[0].status,'Requested');
+  const alternate=await seed("insert into parts_catalog(company_id,normalized_part_number,part_number,description,tracking_mode,uom_code) values($1,'lookupseal','LOOKUP-SEAL','Lookup seal','quantity','ea') returning id",[company]);
+  const partConversation=(await request('POST','/api/ask/conversations',{companyId:company,locationIds:[shop]})).body.conversation.id;
+  const stockPartWorker=names=>askWorkerDependencies({pool,interpret:async()=>({
+   intent:'report',metrics:['stock_available'],groupBy:['part'],
+   entitySearch:names.map(text=>({kind:'part',text})),
+   period:{from:'2026-11-01',to:'2026-11-30'},currency:null,clarification:null,
+  })});
+  const scalarConflict=await ask('How much of LOOKUP-FILTER and LOOKUP-SEAL is in stock?',undefined,stockPartWorker(['LOOKUP-FILTER','LOOKUP-SEAL']),partConversation);
+  assert.equal(scalarConflict.result?.type,'clarification');
+  assert.deepEqual(new Set(scalarConflict.result.choices.map(choice=>choice.id.split(':')[1])),new Set([part,alternate]));
+  const firstChoice=scalarConflict.result.choices.find(choice=>choice.id.endsWith(part));
+  const chosenPart=await ask(firstChoice.label,firstChoice.id,worker,partConversation);
+  assert.equal(chosenPart.result?.plan.filters.partId,part);
+  assert.equal(chosenPart.result?.type,'report');
+  const aliasLookup=await ask('How much LOOKUP-FILTER or lookup filter is in stock?',undefined,
+   stockPartWorker(['LOOKUP-FILTER','lookup filter']),partConversation);
+  assert.equal(aliasLookup.result?.type,'report');
+  assert.equal(aliasLookup.result?.plan.filters.partId,part);
+  const pendingOrders=await ask('List pending approval purchase orders');
+  assert.deepEqual(pendingOrders.result.recordAccess.ids,[pendingPurchase]);
+  assert.equal(pendingOrders.result.report.tables[0].rows[0].status,'Awaiting approval');
+  const discrepantOrders=await ask('List purchase orders closed with discrepancy');
+  assert.deepEqual(discrepantOrders.result.recordAccess.ids,[discrepantPurchase]);
+  assert.equal(discrepantOrders.result.report.tables[0].rows[0].status,'Closed with discrepancy');
+  const costConversation=(await request('POST','/api/ask/conversations',{companyId:company,locationIds:[shop]})).body.conversation.id;
+  let interpretedCosts=false;
+  const costWorker=askWorkerDependencies({pool,interpret:async({question})=>{
+   interpretedCosts=true;
+   return {intent:'report',metrics:[question.includes('labor minutes')?'actual_labor_minutes':'repair_cost_coverage'],
+    groupBy:['vehicle'],entitySearch:[],period:{from:'2026-01-01',to:'2026-12-08'},currency:'USD',clarification:null};
+  }});
+  const costs=await ask('What are actual repair costs by truck this year?',undefined,costWorker,costConversation);
+  const time=await ask('Show actual labor minutes by truck this year',undefined,costWorker,costConversation);
+  assert.equal(interpretedCosts,true);
+  assert.equal(costs.result?.type,'report',JSON.stringify(costs.error));
+  assert.equal(costs.result.plan.metric,'repair_cost_coverage');
+  assert.equal(time.result?.type,'report',JSON.stringify(time.error));
+  assert.equal(time.result.plan.metric,'actual_labor_minutes');
+  const protectedRuns=[costs.id,time.id];
+  for (const id of protectedRuns) assert.equal((await exportCsv(id)).status,200);
+  for (const section of ['parts','diagnosisRepair']) {
+   await saveNormalizedModulePolicy({companyId:company,locationId:shop,actorId:profile,
+    moduleAccess:{office:{detail:{[section]:'hidden'}}}},{pool});
+   assert.equal((await request('GET',`/api/ask/conversations/${costConversation}`)).status,403,section);
+   for (const id of protectedRuns) {
+    assert.equal((await get(id)).status,403,section);
+    assert.equal((await exportCsv(id)).status,403,section);
+    const rejectedRefresh=await ask('Refresh the repair report',`refresh:${id}`,worker,costConversation);
+    assert.equal(rejectedRefresh.error?.code,'ASK_ACCESS_REVOKED',section);
+   }
+   await saveNormalizedModulePolicy({companyId:company,locationId:shop,actorId:profile,moduleAccess:{}},{pool});
+   for (const id of protectedRuns) assert.equal((await get(id)).status,200,section);
+  }
+  const selectedTruck=await ask('Find truck LOOKUP-TRUCK-LINKED');
+  const history=await ask('Show its history');
+  assert.equal(history.result?.type,'record_lookup');
+  assert.equal(history.result.recordSelection.id,selectedTruck.result.recordAccess.ids[0]);
+  assert.deepEqual(history.result.report.tables.map(table=>table.rows.map(row=>row.id)),[[closed],[completedInspection]]);
+  assert.match(history.result.report.notices.join(' '),/Odoo archive records require company admin/);
+  assert.doesNotMatch(JSON.stringify(history.result),/Archive QA/);
+  const noHistory=await ask('Show vehicle LOOKUP-TRUCK-TAGGED service history');
+  assert.equal(noHistory.result.type,'record_lookup');
+  assert.ok(noHistory.result.report.tables.every(table=>table.rows.length===0));
+  assert.match(noHistory.result.report.notices.join(' '),/No matching history is recorded/);
+  const dated=await ask('List open workorders last week');
+  assert.deepEqual(dated.result.recordAccess.ids,[workorder]);
+  assert.deepEqual(dated.result.report.scope.period,{from:'2026-11-30',to:'2026-12-06'});
+  assert.match(dated.result.report.notices.join(' '),/creation date/);
+  const relatedInspections=await ask('Show inspections for truck LOOKUP-TRUCK-LINKED');
+  assert.deepEqual(new Set(relatedInspections.result.recordAccess.ids),new Set([inspection,completedInspection]));
+  assert.equal(relatedInspections.result.recordAccess.vehicleId,linked);
+  const datedInvoices=await ask('Invoices for customer Z fixture customer last month');
+  assert.equal(datedInvoices.result.type,'clarification');
+  const selectedInvoices=await ask('Choose Visible Two',`record-choice:${second}`);
+  assert.deepEqual(selectedInvoices.result.recordAccess.ids,[invoice]);
+  assert.equal(selectedInvoices.result.recordAccess.customerId,second);
+  assert.match(selectedInvoices.result.report.notices.join(' '),/Older invoices may lack/);
+  const contextualConversation=await request('POST','/api/ask/conversations',{
+   companyId:company,locationIds:[shop],context:{kind:'workorder',id:workorder},
+  });
+  const contextualQueued=await request('POST',`/api/ask/conversations/${contextualConversation.body.conversation.id}/messages`,{
+   text:'Open this workorder',clientMessageId:randomUUID(),
+  });
+  await processAskRun(await claimAskRun(pool),worker);
+  const contextualRun=await get(contextualQueued.body.run.id);
+  assert.deepEqual(contextualRun.body.run.result?.recordAccess.ids,[workorder],JSON.stringify(contextualRun.body.run.error));
+  const invoiceRun=await get(runs.get(invoice));
+  assert.equal(Number(invoiceRun.body.run.result.report.tables[0].rows[0].total),0);
+  const bounded=await ask('List customers A test entry');
+  assert.equal(bounded.result.recordAccess.ids.length,10);
+  assert.match(bounded.result.report.notices.join(' '),/first 10 matching/);
+  const wildcard=await ask('List workorders "%"');
+  assert.deepEqual(wildcard.result.recordAccess.ids,[]);
+  const foreignScope=await request('POST','/api/ask/conversations',{companyId:foreign,locationIds:[shop]});
+  assert.equal(foreignScope.status,404);
+
+  await pool.query("insert into user_location_memberships(user_id,company_id,location_id) values($1,$2,$3)",[profile,company,excludedShop]);
+  await pool.query("update user_company_memberships set role='admin' where user_id=$1 and company_id=$2",[profile,company]);
+  context=await currentAskContext(profile,pool);
+  const adminConversation=await request('POST','/api/ask/conversations',{companyId:company,locationIds:[shop,excludedShop]});
+  const adminQueued=await request('POST',`/api/ask/conversations/${adminConversation.body.conversation.id}/messages`,{
+   text:'Show vehicle LOOKUP-TRUCK-LINKED service history',clientMessageId:randomUUID(),
+  });
+  await processAskRun(await claimAskRun(pool),worker);
+  const adminHistory=(await get(adminQueued.body.run.id)).body.run;
+  assert.equal(adminHistory.result?.type,'record_lookup',JSON.stringify(adminHistory.error));
+  const archivedTable=adminHistory.result.report.tables.find(table=>table.id==='odoo_vehicle_history');
+  assert.deepEqual(archivedTable.rows.map(row=>[row.id,row.dateEvidence]),[[archived,'Recorded date']]);
+  const archiveTarget=adminHistory.result.sources.find(source=>source.id===archived)?.target;
+  assert.deepEqual(archiveTarget,{kind:'odoo_service_order',id:archived,companyId:company,assetId:linked,record:'Archive QA',
+   status:'Done',date:'2026-12-03',dateEvidence:'Recorded date',serviceLines:[]});
+  assert.match(adminHistory.result.report.notices.join(' '),/no historical shop attribution/);
+  await pool.query("update user_company_memberships set role='office' where user_id=$1 and company_id=$2",[profile,company]);
+  context=await currentAskContext(profile,pool);
+  assert.equal((await get(adminQueued.body.run.id)).status,404);
+  assert.equal((await exportCsv(adminQueued.body.run.id)).status,404);
+  await pool.query("insert into product_module_access_rules(company_id,location_id,subject_type,role_key,module_key,access_mode,updated_by_user_id) values($1,$2,'role','office','workorders','off',$3)",[company,shop,profile]);
+  const unitWithHiddenRepair=await request('GET',`/api/units/${linked}?companyId=${company}`,null,handleVehiclesApi);
+  assert.equal(unitWithHiddenRepair.body.unit.activeWorkorder,null);
+  assert.equal(unitWithHiddenRepair.body.unit.repairStateAvailable,false);
+  assert.equal((await get(runs.get(workorder))).status,404);
+  assert.equal((await exportCsv(runs.get(workorder))).status,404);
+  assert.equal((await request('GET',`/api/ask/conversations/${conversation}`)).status,404);
+  const lockedRefresh=await ask('Refresh lookup',`record-refresh:${runs.get(workorder)}`);
+  assert.equal(lockedRefresh.error.code,'ASK_ACCESS_REVOKED');
+  await pool.query("update user_company_memberships set role='mechanic' where user_id=$1 and company_id=$2",[profile,company]);
+  context=await currentAskContext(profile,pool);
+  assert.equal((await get(runs.get(invoice))).status,404);
+  assert.equal((await exportCsv(runs.get(part))).status,404);
+  const restrictedHelp=await ask('How do I record a DEF fill?');
+  assert.match(restrictedHelp.result.text,/Office or Admin/);
+  assert.deepEqual(restrictedHelp.result.sources,[]);
+ } finally {
+  // The runner drops the safety-checked disposable database containing immutable fixtures.
+  await pool.end(); await closePool();
  }
 });

@@ -1,4 +1,5 @@
 import { InventoryError } from '../../modules/inventory/inventory.errors.js';
+import { debitAggregatePositionCost } from './inventory-position-cost-debit.repo.js';
 
 const quantity=(value)=>Number(Number(value||0).toFixed(3));
 const reconciliationRequired=(message='This stock task has no exact batch-cost lineage. Reconcile its batch placement before continuing.')=>
@@ -7,35 +8,13 @@ const reconciliationRequired=(message='This stock task has no exact batch-cost l
 export async function allocateAggregateStockTaskCost(client,{task,removals}){
  let ordinal=0;const snapshots=[];
  for(const removal of removals){
-  let remaining=quantity(removal.quantity);
-  const rows=(await client.query(`select placement.cost_layer_id,placement.quantity_on_hand placement_quantity,
-      placement.quantity_reserved placement_reserved,layer.quantity_on_hand layer_quantity,
-      layer.quantity_reserved layer_reserved,layer.received_at,
-      revision.id revision_id,coalesce(revision.unit_cost,line.unit_cost,layer.unit_cost) unit_cost,
-      coalesce(revision.currency,line.currency,layer.currency) currency,
-      case when revision.id is not null then 'manual_correction' else coalesce(line.cost_source,layer.cost_source) end cost_source
-    from inventory_aggregate_cost_layer_positions placement
-    join inventory_aggregate_cost_layers layer on layer.company_id=placement.company_id and layer.id=placement.cost_layer_id
-    left join inventory_receipt_lines line on line.company_id=layer.company_id and line.id=layer.receipt_line_id
-    left join lateral (select correction.* from inventory_aggregate_cost_layer_revisions correction
-      where correction.company_id=layer.company_id and correction.cost_layer_id=layer.id
-      order by correction.version desc limit 1) revision on true
-    where placement.company_id=$1 and placement.location_id=$2 and placement.position_id=$3
-      and layer.location_id=$2 and layer.catalog_part_id=$4 and layer.uom_code=$5
-      and placement.quantity_on_hand>placement.quantity_reserved
-    order by layer.received_at,layer.id for update of placement,layer`,
-   [task.company_id,task.location_id,removal.positionId,task.catalog_part_id,task.uom_code])).rows;
-  for(const row of rows){
-   const available=Math.min(quantity(row.placement_quantity)-quantity(row.placement_reserved),quantity(row.layer_quantity)-quantity(row.layer_reserved));
-   const take=quantity(Math.min(available,remaining));if(take<=0)continue;
-   const layer=await client.query(`update inventory_aggregate_cost_layers set quantity_on_hand=quantity_on_hand-$3,
-      version=version+1,updated_at=now() where company_id=$1 and id=$2 and quantity_on_hand-quantity_reserved >= $3 returning id`,
-    [task.company_id,row.cost_layer_id,take]);
-   const placement=await client.query(`update inventory_aggregate_cost_layer_positions set quantity_on_hand=quantity_on_hand-$4,
-      version=version+1,updated_at=now() where company_id=$1 and cost_layer_id=$2 and position_id=$3
-      and quantity_on_hand-quantity_reserved >= $4 returning cost_layer_id`,
-    [task.company_id,row.cost_layer_id,removal.positionId,take]);
-   if(!layer.rows[0]||!placement.rows[0])throw reconciliationRequired('Batch cost changed while this stock task was starting. Refresh and reconcile before retrying.');
+  const debits=await debitAggregatePositionCost(client,{
+   companyId:task.company_id,locationId:task.location_id,catalogPartId:task.catalog_part_id,
+   uomCode:task.uom_code,positionId:removal.positionId,quantity:removal.quantity,
+  });
+  if(!debits)throw reconciliationRequired('Exact batch placement is lower than the selected stock quantity. Reconcile batch placement before starting this task.');
+  for(const row of debits){
+   const take=row.quantity;
    ordinal+=1;
    const held=task.kind==='damage';
    const allocation=(await client.query(`insert into inventory_stock_task_cost_allocations(
@@ -49,9 +28,7 @@ export async function allocateAggregateStockTaskCost(client,{task,removals}){
    snapshots.push({allocationId:allocation.id,costLayerId:row.cost_layer_id,costRevisionId:row.revision_id||null,
     sourcePositionId:removal.positionId,quantity:String(take),unitCost:row.unit_cost===null?null:String(row.unit_cost),
     currency:row.currency||null,costSource:row.cost_source||'unknown',receivedAt:row.received_at});
-   remaining=quantity(remaining-take);if(remaining<=0)break;
   }
-  if(remaining>0)throw reconciliationRequired('Exact batch placement is lower than the selected stock quantity. Reconcile batch placement before starting this task.');
  }
  return snapshots;
 }

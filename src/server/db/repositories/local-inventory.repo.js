@@ -984,6 +984,7 @@ export async function listLocalInventoryStock({ companyIds, catalogPartId = null
               coalesce(local.location_id, odoo.location_id) as location_id,
               coalesce(local.location_name, odoo.location_name) as location_name,
               coalesce(local.bin_location, '') as bin_location,
+              local.company_id is not null as has_local_stock_record,
               coalesce(local.quantity_on_hand, 0) as quantity_on_hand,
               coalesce(local.quantity_reserved, 0) as quantity_reserved,
               coalesce(local.quantity_available, 0) as quantity_available,
@@ -1133,6 +1134,7 @@ export async function listLocalInventoryStock({ companyIds, catalogPartId = null
                   case when selling_policy.id is null or (catalog.tracking_mode = 'no_stock' and selling_policy.method <> 'fixed') then 'missing_selling_price' end
                 ], null),
                 'binLocation', coalesce(balance.bin_location, ''),
+                'hasLocalStockRecord', coalesce(balance.has_local_stock_record, false),
                 'quantityOnHand', coalesce(balance.quantity_on_hand, 0),
                 'quantityReserved', coalesce(balance.quantity_reserved, 0),
                 'quantityAvailable', coalesce(balance.quantity_available, 0),

@@ -11,6 +11,7 @@ import {
   OperationalCollectionTable, OperationalCollectionRow, OperationalCollectionCell,
 } from "../../components/operations/OperationalCollectionPage.jsx";
 import { api } from "../../lib/api.js";
+import { linkedDirectoryRecord } from "../ask/record-source-navigation.js";
 import { unitsDirectoryFiltersPath, unitsDirectoryPath, unitsDirectorySection, unitsFilters, unitsFilterUrl, unitTitle } from "./units-directory-model.js";
 import { InspectionMaintenancePanel } from "../inspections/InspectionMaintenancePanel.jsx";
 import { UnitPartsLifecycle } from "./UnitPartsLifecycle.jsx";
@@ -57,6 +58,8 @@ export function UnitsWorkspace({ presentation = "page", actorId = "", section = 
   const categoryLocked = directorySection.key !== "all";
   const [filters, setFilters] = useState(() => ({ ...unitsFilters(window.location.search), ...(categoryLocked ? { type: directorySection.type } : {}) }));
   const [selected, setSelected] = useState(null);
+  const [linkedUnit, setLinkedUnit] = useState(() => linkedDirectoryRecord(window.location.search, "unitId"));
+  const [linkedError, setLinkedError] = useState("");
   const [detailBusy, setDetailBusy] = useState(false);
   const [detailMode, setDetailMode] = useState("");
   const [facets, setFacets] = useState(EMPTY_FACETS);
@@ -76,6 +79,21 @@ export function UnitsWorkspace({ presentation = "page", actorId = "", section = 
   const hasItems = queue.pages.some((batch) => batch.items.length);
 
   useEffect(() => {
+    setSelected(null); setLinkedError("");
+    if (!linkedUnit) return undefined;
+    const controller = new AbortController();
+    let active = true;
+    api(`/api/units/${encodeURIComponent(linkedUnit.id)}?${new URLSearchParams({ companyId: linkedUnit.companyId })}`, { signal: controller.signal })
+      .then(({ unit }) => {
+        if (!active) return;
+        if (unit?.id !== linkedUnit.id || unit.companyId !== linkedUnit.companyId) throw new Error("Unit not found.");
+        setDetailMode(""); setDetailBusy(false); setSelected(unit);
+      })
+      .catch(error => { if (active && error.name !== "AbortError") setLinkedError(error.message); });
+    return () => { active = false; controller.abort(); };
+  }, [actorId, linkedUnit?.id, linkedUnit?.companyId]);
+
+  useEffect(() => {
     const controller = new AbortController();
     setFacets(EMPTY_FACETS);
     api(unitsDirectoryFiltersPath(filters.type), { signal: controller.signal })
@@ -89,6 +107,7 @@ export function UnitsWorkspace({ presentation = "page", actorId = "", section = 
 
   useEffect(() => {
     function restoreFilters() {
+      setLinkedUnit(linkedDirectoryRecord(window.location.search, "unitId"));
       const restored = { ...unitsFilters(window.location.search), ...(categoryLocked ? { type: directorySection.type } : {}) };
       saveCheckpointPosition(unitsStorageKey(directorySection.key, restored, actorId), { page: 1 });
       setFilters(restored);
@@ -134,6 +153,7 @@ export function UnitsWorkspace({ presentation = "page", actorId = "", section = 
         <label><span>Sort</span><Dropdown value={filters.sort} onChange={(event) => changeFilters({ ...filters, sort: event.target.value })} aria-label="Sort units"><option value="unit_asc">Unit A–Z</option><option value="unit_desc">Unit Z–A</option><option value="tags_asc">Tags A–Z</option><option value="repair_first">Under repair first</option></Dropdown></label>
         {hasFilters ? <Button type="button" onClick={clearFilters}>Clear filters</Button> : null}
       </OperationalCollectionToolbar>
+      {linkedError ? <p role="alert">{linkedError}</p> : null}
       <CheckpointCollection
         ariaLabel={directorySection.label}
         getItemKey={(unit) => unit.id}
@@ -158,7 +178,7 @@ export function UnitsWorkspace({ presentation = "page", actorId = "", section = 
       </CheckpointCollection>
       <SecondaryDetailPanel open={Boolean(selected)} dismissable={!detailBusy} closeDisabled={detailBusy} onOpenChange={(open) => { if (!open && !detailBusy) { setSelected(null); setDetailMode(""); } }} onClose={() => { if (!detailBusy) { setSelected(null); setDetailMode(""); } }} title={selected ? unitTitle(selected) : "Unit details"} eyebrow="Unit">
         {selected && !detailMode ? <SecondaryDetailSection title="Overview"><dl className="units-overview">
-          {[["Unit number", selected.unitNo], ["Type", selected.unitType], ["Name", selected.name], ["VIN", selected.vin], ["License plate", selected.licensePlate], ["Make", selected.make], ["Model", selected.model], ["Year", selected.year], ["Samsara tags", unitTagNames(selected).join(", ")], ["Repair state", selected.activeWorkorder ? `Under repair${selected.activeWorkorder.serial ? ` · ${selected.activeWorkorder.serial}` : ""}` : "No open workorder"]].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value || "Not recorded"}</dd></div>)}
+          {[["Unit number", selected.unitNo], ["Type", selected.unitType], ["Name", selected.name], ["VIN", selected.vin], ["License plate", selected.licensePlate], ["Make", selected.make], ["Model", selected.model], ["Year", selected.year], ["Samsara tags", unitTagNames(selected).join(", ")], ["Repair state", selected.repairStateAvailable === false ? "Repair state unavailable" : selected.activeWorkorder ? `Under repair${selected.activeWorkorder.serial ? ` · ${selected.activeWorkorder.serial}` : ""}` : "No open workorder"]].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value || "Not recorded"}</dd></div>)}
         </dl></SecondaryDetailSection> : null}
         {selected && !detailMode ? <InspectionMaintenancePanel key={selected.id} recordKind="unit" recordId={selected.id} unitType={selected.unitType} /> : null}
         {selected ? <SecondaryDetailSection className={detailMode ? "unit-parts-focused-section" : ""} title="Installed parts" action={!detailMode ? <SectionHelpDisclosure label="Installed parts help"><p>Remove a tracked part here. Return it through Inventory when it reaches the shop.</p></SectionHelpDisclosure> : null}><UnitPartsLifecycle unit={selected} actorId={actorId} onBusyChange={setDetailBusy} onModeChange={setDetailMode} /></SecondaryDetailSection> : null}

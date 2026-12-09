@@ -173,9 +173,10 @@ export async function suggestCompanyPartRepairs(companyId, {
   return rankPartRepairHistoryRows(result.rows, { assetId, limit });
 }
 
-export async function readServiceHistorySyncState(companyId, provider) {
+export async function readServiceHistorySyncState(companyId, provider, dependencies = {}) {
   const tenantId = requireCompanyId(companyId);
-  const result = await query(
+  const run = dependencies.query || query;
+  const result = await run(
     `select provider_watermark, last_reconciled_at,
             last_attempted_at, last_succeeded_at, last_error_at,
             last_error_code, last_error_message
@@ -352,11 +353,15 @@ function publicHistoryItem(row) {
 export async function listUnitServiceHistory(companyId, assetId, currentWorkorderId, {
   limit = 10,
   cursor = null,
-} = {}) {
+  sourceProvider = null,
+  recordIds = null,
+  period = null,
+} = {}, dependencies = {}) {
   const tenantId = requireCompanyId(companyId);
   const pageSize = Math.max(1, Math.min(MAX_HISTORY_PAGE_SIZE, Number(limit) || 10));
   const after = decodeUnitHistoryCursor(cursor);
-  const result = await query(
+  const run = dependencies.query || query;
+  const result = await run(
     `with eligible as (
        select
          history.id,
@@ -395,6 +400,10 @@ export async function listUnitServiceHistory(companyId, assetId, currentWorkorde
         and workorder.id::text = history.external_id
        where history.company_id = $1
          and history.asset_id = $2::uuid
+         and ($7::text is null or history.source_provider=$7)
+         and ($8::uuid[] is null or history.id=any($8))
+         and ($9::date is null or coalesce(case when history.completion_date_kind='verified_completed' then history.completed_at end,history.recorded_at) >= ($9::date::timestamp at time zone $11)
+                              and coalesce(case when history.completion_date_kind='verified_completed' then history.completed_at end,history.recorded_at) < (($10::date+1)::timestamp at time zone $11))
          and (
            (history.source_provider = 'local'
              and workorder.id is not null
@@ -524,7 +533,7 @@ export async function listUnitServiceHistory(companyId, assetId, currentWorkorde
        ) candidate
      ) provider_parts on page.id is not null and page.source_provider = 'odoo'
      order by page.service_at desc, page.id desc`,
-    [tenantId, assetId, currentWorkorderId, after?.serviceAt || null, after?.id || null, pageSize + 1],
+    [tenantId, assetId, currentWorkorderId, after?.serviceAt || null, after?.id || null, pageSize + 1,sourceProvider,recordIds,period?.from || null,period?.to || null,period?.timezone || "UTC"],
   );
   const itemRows = result.rows.filter((row) => row.id);
   const hasMore = itemRows.length > pageSize;

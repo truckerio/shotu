@@ -1,7 +1,15 @@
 import { unitMaintenanceContext } from "../modules/inspections/inspection.service.js";
 import { createManualVehicle, findVehicleById, findVehicles, refreshVehicleLocation } from "../services/vehicles.service.js";
 import { createManualVehicleSchema } from "../modules/vehicles/manual-vehicle.service.js";
-import { readUnitsDirectory, readUnitsDirectoryFacets } from "../modules/vehicles/units-directory.service.js";
+import { readUnitDirectoryIdentity, readUnitsDirectory, readUnitsDirectoryFacets } from "../modules/vehicles/units-directory.service.js";
+
+import { z } from "zod";
+import { DATABASE_UUID_PATTERN } from "../db/company.js";
+
+const exactUnit = z.object({
+  companyId:z.string().regex(DATABASE_UUID_PATTERN),
+  unitId:z.string().regex(DATABASE_UUID_PATTERN),
+}).strict();
 
 function parse(schema, value) {
   const result = schema.safeParse(value);
@@ -42,6 +50,15 @@ export async function handleVehiclesApi(req, res, url, helpers, dependencies = {
     const type = url.searchParams.get("type");
     if (type !== null) raw.type = type;
     sendJson(res, 200, await (dependencies.directoryFacets || readUnitsDirectoryFacets)(requestContext, raw, dependencies.directoryDependencies));
+    return true;
+  }
+
+  const unitMatch = /^\/api\/units\/([^/]+)$/.exec(url.pathname);
+  if (req.method === "GET" && unitMatch) {
+    const input = parse(exactUnit,{companyId:url.searchParams.get("companyId"),unitId:unitMatch[1]});
+    res.setHeader?.("cache-control","private, no-store");
+    const unit = await readUnitDirectoryIdentity(requestContext,input,dependencies.unitDependencies);
+    sendJson(res,200,{unit});
     return true;
   }
 

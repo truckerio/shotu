@@ -1,3 +1,5 @@
+import { listInventoryBulkFills, readInventoryBulkFillOptions, recordInventoryBulkFill, voidInventoryBulkFill } from "./inventory-bulk-fills.service.js";
+import { readInventoryReportingFamily, saveInventoryReportingFamily } from "./inventory-reporting-families.service.js";
 import { listOdooPartCompatibilityHistory } from "../../db/repositories/odoo-part-compatibility.repo.js";
 import { listPartVehicleConfigurations } from "../../db/repositories/part-compatibility.repo.js";
 import { listPartWorkorderHistory } from "../../db/repositories/workorder-part-fitment.repo.js";
@@ -135,6 +137,15 @@ export async function handleInventoryApi(req, res, url, helpers, dependencies = 
     || /\/(receive|confirm-receipt|purchase-order-suggestions)$/.test(url.pathname) && url.pathname.startsWith("/api/office/invoice-extractions/");
   if (!relevant) return false;
   try {
+  const familyPath = /^\/api\/office\/inventory\/parts\/([^/]+)\/reporting-family$/.exec(url.pathname);
+  if (familyPath && ['GET', 'PATCH'].includes(req.method)) {
+    const partId = familyPath[1];
+    const family = req.method === 'GET'
+      ? await (dependencies.readReportingFamily || readInventoryReportingFamily)(partId, helpers.requestContext, dependencies)
+      : await (dependencies.saveReportingFamily || saveInventoryReportingFamily)(partId, await helpers.readBody(req), helpers.requestContext, dependencies);
+    res.setHeader?.('cache-control', 'private, no-store');
+    helpers.sendJson(res, 200, family); return true;
+  }
     if (await handleInventoryPositionsApi(req, res, url, helpers, dependencies)) return true;
     if (await handleInventoryPricingApi(req, res, url, helpers, dependencies)) return true;
     if (req.method === "GET" && url.pathname === "/api/office/inventory/browse-locations") {
@@ -492,6 +503,30 @@ export async function handleInventoryApi(req, res, url, helpers, dependencies = 
         dependencies,
       ));
       return true;
+    }
+    if (req.method === "GET" && url.pathname === "/api/office/inventory/fill-events") {
+      helpers.sendJson(res, 200, await listInventoryBulkFills(null, null, url.searchParams, helpers.requestContext, dependencies));
+      return true;
+    }
+    const fillMatch = /^\/api\/office\/inventory\/parts\/([^/]+)\/locations\/([^/]+)\/fill-events(?:\/(options|([^/]+)\/void))?$/.exec(url.pathname);
+    if (fillMatch) {
+      const [, partId, locationId, action, fillId] = fillMatch;
+      const context = helpers.requestContext;
+      if (req.method === "GET" && action === "options") {
+        helpers.sendJson(res, 200, await readInventoryBulkFillOptions(partId, locationId, url.searchParams, context, dependencies));
+        return true;
+      }
+      if (req.method === "GET" && !action) {
+        helpers.sendJson(res, 200, await listInventoryBulkFills(partId, locationId, url.searchParams, context, dependencies));
+        return true;
+      }
+      if (req.method === "POST" && (!action || fillId)) {
+        const body = await helpers.readBody(req);
+        const result = fillId ? await voidInventoryBulkFill(partId, locationId, fillId, body, context, dependencies)
+          : await recordInventoryBulkFill(partId, locationId, body, context, dependencies);
+        helpers.sendJson(res, fillId || result.replayed ? 200 : 201, result);
+        return true;
+      }
     }
     const stockIntakeMatch = /^\/api\/office\/inventory\/parts\/([^/]+)\/locations\/([^/]+)\/stock-intake$/.exec(url.pathname);
     if (stockIntakeMatch && req.method === "POST") {

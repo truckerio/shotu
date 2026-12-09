@@ -3,19 +3,27 @@ import { Button } from "../../components/ui/Button.jsx";
 import { SecondaryDetailPanel, SecondaryDetailSection } from "../../components/ui/SecondaryDetailPanel.jsx";
 import { OperationalCollectionCell, OperationalCollectionPage, OperationalCollectionResultHeader, OperationalCollectionRow, OperationalCollectionTable, OperationalCollectionToolbar } from "../../components/operations/OperationalCollectionPage.jsx";
 import { api } from "../../lib/api.js";
+import { linkedDirectoryRecord } from "../ask/record-source-navigation.js";
 import { customerContactSummary, customerDirectoryCompanyId, customerMatchesSearch } from "./customers-directory-model.js";
 import "./customers-workspace.css";
 
 const columns = [{ id: "customer", label: "Customer" }, { id: "address", label: "Address" }, { id: "contacts", label: "Contacts" }];
 
 export function CustomersWorkspace({ actor, presentation = "embedded" }) {
-  const companyId = customerDirectoryCompanyId(actor);
+  const [linkedCustomer, setLinkedCustomer] = useState(() => linkedDirectoryRecord(window.location.search, "customerId"));
+  const companyId = linkedCustomer?.companyId || customerDirectoryCompanyId(actor);
   const [customers, setCustomers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState(null);
+
+  useEffect(() => {
+    const restore = () => setLinkedCustomer(linkedDirectoryRecord(window.location.search, "customerId"));
+    window.addEventListener("popstate", restore);
+    return () => window.removeEventListener("popstate", restore);
+  }, []);
 
   useEffect(() => {
     if (!companyId) {
@@ -25,18 +33,24 @@ export function CustomersWorkspace({ actor, presentation = "embedded" }) {
     const controller = new AbortController();
     let active = true;
     setLoading(true); setError(""); setSelected(null);
-    api(`/api/customers?${new URLSearchParams({ companyId })}`, { signal: controller.signal })
-      .then((result) => {
+    Promise.all([
+      api(`/api/customers?${new URLSearchParams({ companyId })}`, { signal: controller.signal }),
+      linkedCustomer ? api(`/api/customers/${encodeURIComponent(linkedCustomer.id)}?${new URLSearchParams({ companyId })}`, { signal: controller.signal }) : null,
+    ]).then(([result, detail]) => {
         const directory = Array.isArray(result.customers) ? result.customers : [];
         if (!active) return;
         setCustomers(directory);
+        if (linkedCustomer) {
+          if (detail?.customer?.id !== linkedCustomer.id || detail.customer.companyId !== companyId) throw new Error("Customer not found.");
+          setSelected(detail.customer);
+        }
       })
       .catch((failure) => {
         if (active && failure.name !== "AbortError") { setCustomers([]); setError(failure.message); }
       })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; controller.abort(); };
-  }, [companyId, retry]);
+  }, [companyId, linkedCustomer?.id, retry]);
 
   const visibleCustomers = useMemo(() => customers.filter((customer) => customerMatchesSearch(customer, query)), [customers, query]);
   const selectedContacts = selected?.contacts || [];
@@ -55,7 +69,7 @@ export function CustomersWorkspace({ actor, presentation = "embedded" }) {
       </OperationalCollectionRow>;
     })}</OperationalCollectionTable> : null}
     <SecondaryDetailPanel open={Boolean(selected)} onOpenChange={(open) => { if (!open) setSelected(null); }} onClose={() => setSelected(null)} title={selected?.name || "Customer"} eyebrow="Customer">
-      {selected ? <><SecondaryDetailSection title="Address"><p className="customers-detail-value">{selected.address || "No address recorded"}</p></SecondaryDetailSection><SecondaryDetailSection title={`Contacts (${selectedContacts.length})`}>{selectedContacts.length ? <ul className="customers-contact-list">{selectedContacts.map((contact) => <li key={contact.id}><strong>{contact.name || "Unnamed contact"}</strong><span>{[contact.email, contact.phone].filter(Boolean).join(" · ") || "No email or phone recorded"}</span></li>)}</ul> : <p className="customers-detail-value">No contacts on file.</p>}</SecondaryDetailSection></> : null}
+      {selected ? <><SecondaryDetailSection title="Address"><p className="customers-detail-value">{selected.address || "No address recorded"}</p></SecondaryDetailSection><SecondaryDetailSection title={`Contacts (${selected.contactCount ?? selectedContacts.length})`}>{selected.contactCount > selectedContacts.length ? <p className="customers-detail-value">Showing {selectedContacts.length} of {selected.contactCount} contacts.</p> : null}{selectedContacts.length ? <ul className="customers-contact-list">{selectedContacts.map((contact) => <li key={contact.id}><strong>{contact.name || "Unnamed contact"}</strong><span>{[contact.email, contact.phone].filter(Boolean).join(" · ") || "No email or phone recorded"}</span></li>)}</ul> : <p className="customers-detail-value">No contacts on file.</p>}</SecondaryDetailSection></> : null}
     </SecondaryDetailPanel>
   </OperationalCollectionPage>;
 }

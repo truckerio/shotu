@@ -365,3 +365,25 @@ async function placePurchase(client, companyId, orderId, actorId) {
     placed_by=case when $3='ordered' then $4::uuid else null end where company_id=$1 and id=$2`, [companyId,orderId,status,actorId]);
   return status;
 }
+
+export async function searchPurchaseOrderIdentities(input, dependencies = {}) {
+  const run = dependencies.query || getPool().query.bind(getPool());
+  const result = await run(
+    `select purchase.id,purchase.company_id as "companyId",purchase.location_id as "locationId",
+            purchase.number,purchase.status,supplier.name as supplier
+       from inventory_purchase_orders purchase
+       left join inventory_suppliers supplier on supplier.id=purchase.supplier_id and supplier.company_id=purchase.company_id
+      where purchase.company_id=$1 and purchase.location_id=any($2::uuid[])
+        and ($6::text is null or purchase.status=$6)
+        and ($7::date is null or purchase.created_at >= ($7::date::timestamp at time zone $9)
+                             and purchase.created_at < (($8::date+1)::timestamp at time zone $9))
+        and ($3::uuid[] is null or purchase.id=any($3))
+        and ($4::text='' or purchase.id::text=$4 or strpos(lower(purchase.number),lower($4))>0
+                        or strpos(lower(supplier.name),lower($4))>0)
+      order by case when lower(purchase.number)=lower($4) then 0 else 1 end,
+               purchase.created_at desc,purchase.id desc limit $5`,
+    [input.companyId,input.locationIds,input.ids || null,input.text || "",input.limit,
+      input.status || null,input.period?.from || null,input.period?.to || null,input.period?.timezone || 'UTC'],
+  );
+  return result.rows;
+}

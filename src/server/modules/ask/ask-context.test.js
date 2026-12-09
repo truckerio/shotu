@@ -8,3 +8,10 @@ test('context status uses authorized record in the selected scope',async()=>{
 test('context record cannot cross selected company or location',async()=>{
  await assert.rejects(answerWorkorderContext({text:'status of this workorder',context:{kind:'workorder',id:'w'},companyId:'c',locationIds:['l']},{actor:{id:'u'}},{readWorkorder:async()=>({workorder:{id:'w',companyId:'other',locationId:'l',status:'open'}})}),e=>e.statusCode===404);
 });
+test('an open workorder never replaces a named record or aggregate status question',async()=>{
+ for(const text of ['Compare work order status across shops','What is the workorder status for WO-123?','Show the status of this workorder and WO-123','What is its status?']) {
+  let reads=0;
+  const result=await answerWorkorderContext({text,context:{kind:'workorder',id:'current'},companyId:'c',locationIds:['l']},{actor:{id:'u'}},{readWorkorder:async()=>{reads++;return {workorder:{id:'current',companyId:'c',locationId:'l',serial:'WO-CURRENT',status:'open'}};}});
+  assert.equal(result,null,text);assert.equal(reads,0,text);
+ }
+});

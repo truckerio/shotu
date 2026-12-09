@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {presentAskReport,useAskRowBudget} from './ask-presentation.service.js';
+import {presentAskReport,useAskRowBudget,aggregateAskRows} from './ask-presentation.service.js';
 
 test('summary and day chart retain exact decimal totals by unit and unknown coverage',()=>{
  const rows=[{yard:'Chino',yardId:'y',day:'2026-12-01',unit:'gal',value:'9007199254740993.125',unknownCount:'0'},{yard:'Chino',yardId:'y',day:'2026-12-02',unit:'gal',value:'0.875',unknownCount:'0'},{yard:'Chino',yardId:'y',day:'2026-12-01',unit:'ea',value:null,unknownCount:'1'}];
@@ -48,4 +48,31 @@ test('known subtotal remains visible with missing cost and marks partial coverag
  const result=presentAskReport({metric:'received_value',label:'Known purchase value',rows,groupBy:['day'],money:true});
  assert.equal(result.metrics[0].value,'7.82'); assert.equal(result.metrics[0].unknownCount,'1');
  assert.equal(result.charts[0].points[0].valueStatus,'partial');
+});
+
+test('repair component subtotals preserve known costs while complete repair totals remain unknown',()=>{
+ const rows=[{yard:'A',yardId:'a',day:'2026-12-01',unit:'USD',value:'7.82',unknownCount:'1'},{yard:'B',yardId:'b',day:'2026-12-01',unit:'USD',value:null,unknownCount:'1'}];
+ const known=presentAskReport({metric:'repair_known_labor_cost',label:'Known labor cost',rows,groupBy:['day'],money:true});
+ assert.equal(known.metrics[0].value,'7.82');assert.equal(known.metrics[0].unknownCount,'2');
+ assert.equal(known.charts[0].points[0].valueStatus,'partial');
+ const complete=presentAskReport({metric:'repair_total_cost',label:'Complete repair cost',rows,groupBy:['day'],money:true});
+ assert.equal(complete.metrics[0].value,null);
+ const grouped=aggregateAskRows(rows,['day'],'repair_known_labor_cost');
+ assert.equal(grouped[0].value,'7.82');assert.equal(grouped[0].unknownCount,'2');
+});
+
+test('same-yard consumption sources merge by stable yard, unit and selected dimensions',()=>{
+ const rows=[{yard:'Shop',yardId:'a',vehicle:'Truck',vehicleId:'v',unit:'gal',value:'6',unknownCount:'0'},{yard:'Shop',yardId:'a',vehicle:'Truck',vehicleId:'v',unit:'gal',value:'1.125',unknownCount:'0'},{yard:'Same label',yardId:'b',vehicle:'Truck',vehicleId:'v',unit:'gal',value:'4',unknownCount:'0'},{yard:'Shop',yardId:'a',vehicle:'Truck',vehicleId:'v',unit:'l',value:'2',unknownCount:'0'}];
+ const grouped=aggregateAskRows(rows,['yard','vehicle'],'consumed_quantity');
+ assert.equal(grouped.length,3);assert.equal(grouped.find(row=>row.yardId==='a'&&row.unit==='gal').value,'7.125');
+ assert.equal(grouped.find(row=>row.yardId==='b').value,'4');
+ assert.equal(grouped.find(row=>row.unit==='l').value,'2');
+});
+
+test('calendar group actions are clamped to their represented period', () => {
+ const report=presentAskReport({metric:'consumed_quantity',label:'Used',groupBy:['month'],period:{from:'2026-02-15',to:'2026-03-12'},rows:[{month:'2026-02-01',monthId:'2026-02-01',unit:'gal',value:'4',unknownCount:'0'},{month:'2026-03-01',monthId:'2026-03-01',unit:'gal',value:'2',unknownCount:'0'}]});
+ assert.deepEqual(report.charts[0].points.map(point=>[point.grain,point.filter.period]),[
+  ['month',{from:'2026-02-15',to:'2026-02-28'}],
+  ['month',{from:'2026-03-01',to:'2026-03-12'}],
+ ]);
 });

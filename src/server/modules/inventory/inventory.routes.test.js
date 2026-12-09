@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import test from "node:test";
 import { handleInventoryApi as handleInventoryRoute, inventoryRouteInternals } from "./inventory.routes.js";
 import { resolveInventoryLocationScope, resolveInventoryReadLocationScope, resolveInventoryResourceScope } from "./inventory-effective-scope.js";
+import { PRODUCT_FAMILIES } from "../../../../shared/product-families.js";
+import { permissionForRequest } from "../../auth/policy.js";
+import { PERMISSION } from "../../auth/permissions.js";
 
 const COMPANY_ID = "00000000-0000-4000-8000-000000000001";
 const LOCATION_ID = "00000000-0000-4000-8000-000000000002";
@@ -61,6 +64,59 @@ function helpers(body, requestContext = context()) {
     sendJson: (res, status, payload) => Object.assign(res, { status, payload }),
   };
 }
+
+test("reporting family route applies the current company role and strict input schema", async () => {
+  const headers = new Map();
+  const partPath = `/api/office/inventory/parts/${CATALOG_PART_ID}/reporting-family`;
+  const command = { familyId: PRODUCT_FAMILIES[0].id, expectedVersion: 0, requestId: randomUUID() };
+  const resolvePart = async (sql, params) => {
+    if (sql.includes("company_id=any")) {
+      const [id, companies] = params;
+      assert.ok(Array.isArray(companies));
+      return { rows: id === CATALOG_PART_ID && companies.includes(COMPANY_ID)
+        ? [{ company_id: COMPANY_ID, location_id: null }] : [] };
+    }
+    assert.match(sql, /left join parts_catalog_reporting_families/);
+    assert.deepEqual(params, [COMPANY_ID, CATALOG_PART_ID]);
+    return { rows: [{ tracking_mode: "measured_bulk", family_code: "def", version: 1 }] };
+  };
+  const pool = {
+    query: resolvePart,
+    connect: async () => ({
+      query: async (sql, params) => {
+        if (["begin", "rollback", "set local lock_timeout='5s'"].includes(sql)) return {};
+        assert.match(sql, /company_id=any/, "denied writes never reach the catalog lock or audit writes");
+        return resolvePart(sql, params);
+      },
+      release() {},
+    }),
+  };
+  async function request(method, input, actorContext, path = partPath) {
+    const response = { setHeader: (name, value) => headers.set(name, value) };
+    assert.equal(await handleInventoryApi({ method }, response, new URL(path, "http://localhost"),
+      helpers(input, actorContext), { pool }), true);
+    return response;
+  }
+  assert.equal(permissionForRequest("GET", partPath), PERMISSION.WORKORDER_OFFICE);
+  assert.equal(permissionForRequest("PATCH", partPath), PERMISSION.WORKORDER_OFFICE);
+  const officeRead = await request("GET", undefined, context());
+  assert.equal(officeRead.status, 200);
+  assert.equal(officeRead.payload.canEdit, false);
+  assert.equal(officeRead.payload.familyId, command.familyId);
+  assert.equal(headers.get("cache-control"), "private, no-store");
+  const adminWithRevokedRole = { ...adminContext(), sessionMode: "standard", companyRoles: new Map() };
+  assert.equal((await request("GET", undefined, adminWithRevokedRole)).status, 403);
+  assert.equal((await request("PATCH", command, context())).status, 403);
+  const otherCompanyOnly = { ...adminContext(), companyIds: new Set([randomUUID()]) };
+  assert.equal((await request("GET", undefined, otherCompanyOnly)).status, 404);
+  assert.equal((await request("PATCH", command, otherCompanyOnly)).status, 404);
+  const malformed = await request("PATCH", { ...command, companyId: COMPANY_ID }, adminContext());
+  assert.equal(malformed.status, 400);
+  assert.equal(malformed.payload.code, "validation_error");
+  const unknown = await request("PATCH", { ...command, familyId: randomUUID() }, adminContext());
+  assert.equal(unknown.status, 422);
+  assert.equal(unknown.payload.code, "INVENTORY_FAMILY_INVALID");
+});
 
 test("part movement route validates and forwards a shop-scoped Workorder projection", async () => {
   const response = {};
@@ -955,4 +1011,112 @@ test("stock route returns scoped price attention, validates inputs and denies ot
     await handleInventoryApi({ method: "GET" }, forbidden, url, helpers(null, ctx), { listStock: () => assert.fail("Unauthorized stock read") });
     assert.equal(forbidden.status, 403);
   }
+});
+
+test("standalone fill route records canonical measured evidence for assigned Office staff", async () => {
+  const url = new URL(`http://localhost/api/office/inventory/parts/${CATALOG_PART_ID}/locations/${LOCATION_ID}/fill-events`);
+  const body = { assetId: RUN_ID, sourcePositionId: BATCH_ID, occurredAt: "2026-10-02T12:00:00Z", quantity: "1.250", uomCode: "gal", idempotencyKey: "test-fill-01" };
+  const response = {};
+  const handled = await handleInventoryApi({ method: "POST" }, response, url, helpers(body, { ...context(), sessionMode: "standard" }), {
+    authorizeFillVehicleRead: async () => {},
+    createBulkFill: async (input) => {
+      assert.equal(input.quantity, "1.25");
+      assert.equal(input.actorId, ACTOR_ID);
+      assert.equal(input.companyId, COMPANY_ID);
+      assert.equal(input.locationId, LOCATION_ID);
+      assert.equal(input.assetId, RUN_ID);
+      return { event: { id: RUN_ID }, replayed: false };
+    },
+  });
+  assert.equal(handled, true);
+  assert.equal(response.status, 201);
+  assert.equal(response.payload.event.id, RUN_ID);
+});
+
+test("fill evidence route enforces staff, shop and vehicle access and preserves cross-part filters", async () => {
+  const url = new URL(`http://localhost/api/office/inventory/fill-events?locationId=${LOCATION_ID}&assetId=${RUN_ID}&activeOnly=true&uomCode=gal&from=2026-10-01&to=2026-10-31`);
+  const office = { ...context(), sessionMode: "standard" };
+  let queries = 0;
+  const dependencies = {
+    authorizeFillVehicleRead: async (_ctx, scope) => {
+      assert.deepEqual(scope, { companyId: COMPANY_ID, locationId: LOCATION_ID, moduleKey: "workorders" });
+    },
+    workorderFillReadableLocations: async () => new Set([LOCATION_ID]),
+    listBulkFills: async (input) => {
+      queries += 1;
+      assert.equal(input.catalogPartId, undefined);
+      assert.equal(input.assetId, RUN_ID);
+      assert.equal(input.activeOnly, true);
+      assert.equal(input.includeWorkorder, true);
+      assert.equal(input.uomCode, "gal");
+      assert.equal(input.from, "2026-10-01");
+      return { items: [], page: 1, hasMore: false };
+    },
+  };
+  const approved = {};
+  assert.equal(await handleInventoryApi({ method: "GET" }, approved, url, helpers({}, office), dependencies), true);
+  assert.equal(approved.status, 200);
+  for (const [roleContext, expected] of [
+    [{ ...office, sessionMode: "kiosk" }, 403],
+    [{ ...office, companyRoles: new Map([[COMPANY_ID, "mechanic"]]) }, 403],
+    [{ ...office, locationIds: new Set() }, 404],
+  ]) {
+    const response = {};
+    await handleInventoryApi({ method: "GET" }, response, url, helpers({}, roleContext), dependencies);
+    assert.equal(response.status, expected);
+  }
+  const deniedVehicle = {};
+  await handleInventoryApi({ method: "GET" }, deniedVehicle, url, helpers({}, office), {
+    ...dependencies,
+    authorizeFillVehicleRead: async () => { throw Object.assign(new Error("Denied"), { statusCode: 403 }); },
+  });
+  assert.equal(deniedVehicle.status, 403);
+  assert.equal(queries, 1);
+});
+
+test("fill correction requires an explicit stock restoration and a scoped event id", async () => {
+  const url = new URL(`http://localhost/api/office/inventory/parts/${CATALOG_PART_ID}/locations/${LOCATION_ID}/fill-events/${RUN_ID}/void`);
+  const office = { ...context(), sessionMode: "standard" };
+  const command = { reason: "Duplicate entry", idempotencyKey: "test-void-01" };
+  let corrections = 0;
+  const dependencies = {
+    authorizeFillVehicleRead: async () => {},
+    voidBulkFill: async (input) => {
+      corrections += 1;
+      assert.equal(input.fillEventId, RUN_ID);
+      assert.equal(input.catalogPartId, CATALOG_PART_ID);
+      assert.equal(input.companyId, COMPANY_ID);
+      assert.equal(input.restoreStock, true);
+      return { event: { id: RUN_ID, stockReturnId: BATCH_ID } };
+    },
+  };
+  const invalid = {};
+  await handleInventoryApi({ method: "POST" }, invalid, url, helpers(command, office), dependencies);
+  assert.equal(invalid.status, 400);
+  const accepted = {};
+  await handleInventoryApi({ method: "POST" }, accepted, url, helpers({ ...command, restoreStock: true }, office), dependencies);
+  assert.equal(accepted.status, 200);
+  assert.equal(accepted.payload.event.stockReturnId, BATCH_ID);
+  assert.equal(corrections, 1);
+});
+
+test("workorder fill references approved usage without reaching standalone stock posting", async () => {
+  const url = new URL(`http://localhost/api/office/inventory/parts/${CATALOG_PART_ID}/locations/${LOCATION_ID}/fill-events`);
+  const office = { ...context(), sessionMode: "standard" };
+  const body = { source: "workorder", aggregateUsageId: RUN_ID, occurredAt: "2026-10-02T12:00:00Z",
+    quantity: "1.250", uomCode: "gal", idempotencyKey: "test-workorder-fill-01" };
+  const response = {};
+  await handleInventoryApi({ method: "POST" }, response, url, helpers(body, office), {
+    authorizeFillVehicleRead: async () => {},
+    workorderFillReadableLocations: async () => new Set([LOCATION_ID]),
+    createBulkFill: async () => { throw new Error("An annotation must not issue new stock."); },
+    createWorkorderBulkFill: async (input) => {
+      assert.equal(input.aggregateUsageId, RUN_ID);
+      assert.equal(input.companyId, COMPANY_ID);
+      assert.equal(input.quantity, "1.25");
+      return { event: { id: BATCH_ID, source: "workorder" }, replayed: false };
+    },
+  });
+  assert.equal(response.status, 201);
+  assert.equal(response.payload.event.source, "workorder");
 });

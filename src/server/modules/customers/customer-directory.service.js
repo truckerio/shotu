@@ -55,3 +55,19 @@ export async function updateCustomerContact(context, customerId, contactId, rawI
   const actorId = scope(context, input.companyId);
   return mutationResult(await (dependencies.updateContact || repository.updateCustomerContact)({ ...input, customerId, contactId, actorId }));
 }
+
+export async function searchCustomerDirectory(context, input, dependencies = {}) {
+  scope(context, input.companyId, { read:true });
+  return (dependencies.search || repository.searchCustomerDirectory)(input, dependencies.db);
+}
+
+export async function readCustomerDirectoryRecord(context, input, dependencies = {}) {
+  try { scope(context,input.companyId,{read:true}); }
+  catch (error) {
+    if ([403,404].includes(error?.statusCode)) throw resourceNotFound("Customer");
+    throw error;
+  }
+  const row = await (dependencies.read || repository.readCustomerDirectoryRecord)(input,dependencies.db);
+  if (!row || row.id!==input.customerId || row.companyId!==input.companyId) throw resourceNotFound("Customer");
+  return row;
+}

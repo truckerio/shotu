@@ -4,7 +4,7 @@ import { InventoryError } from '../modules/inventory/inventory.errors.js';
 import { requireCurrentChoiceAuthorization } from '../modules/ask/ask-choice-access.js';
 import { askReportCsv, askReportPdf } from '../modules/ask/ask-export.js';
 import { listAskContext } from '../modules/ask/ask-access.js';
-import { authorizeConversation } from '../modules/ask/ask-service.js';
+import { authorizeConversation, recordAuthorization } from '../modules/ask/ask-service.js';
 import * as repo from '../db/repositories/ask.repo.js';
 
 const uuid=z.string().regex(/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i);
@@ -21,7 +21,7 @@ export async function handleAskApi(req,res,url,helpers,dependencies={}) {
  res.setHeader('cache-control','private, no-store');
  try {
   const context=helpers.requestContext; if(!context?.actor?.id) throw new AuthError(401,'AUTHENTICATION_REQUIRED','Authentication required.');
-  const pool=dependencies.pool; const auth=(row,financial=false,plans=[],records=[],lookups=[])=>authorizeConversation(row,context,{...dependencies,financial,plans,records,lookups});
+  const pool=dependencies.pool; const auth=(row,financial=false,plans=[],records=[],lookups=[],recordLookups=[])=>authorizeConversation(row,context,{...dependencies,financial,plans,records,lookups,recordLookups});
   if(contextPath) { helpers.sendJson(res,200,await listAskContext(context,pool));
   } else if(base && req.method==='POST') {
    const input=create.parse(await helpers.readBody(req)); await auth(input);
@@ -36,13 +36,13 @@ export async function handleAskApi(req,res,url,helpers,dependencies={}) {
    const id=uuid.parse(cm[1]); const row=await repo.getAskConversation(id,context.actor.id,pool);
    if(!row) throw new AuthError(404,'ASK_NOT_FOUND','Conversation not found.'); await auth(row);
    if(cm[2]) { const input=message.parse(await helpers.readBody(req)); const result=await repo.enqueueAskMessage(id,context.actor.id,input.text,input.clientMessageId,input.choiceId,pool); helpers.sendJson(res,202,{run:{id:result.id,status:result.status,conversationId:result.conversation_id},conversationId:id}); }
-   else { const messages=await repo.getAskMessages(id,pool); const runs=await repo.getAskRuns(id,pool); const visibleResults=[...runs,...messages].map(r=>r.result).filter(Boolean); visibleResults.forEach(requireCurrentChoiceAuthorization); const protectedResults=visibleResults.filter(result=>result?.type==='report' || result?.requiresFinancial); const plans=protectedResults.map(result=>result.plan || result.pending?.accessPlan).filter(Boolean); const records=visibleResults.map(result=>result.accessRecord).filter(Boolean); const lookups=visibleResults.map(result=>result.authorizationMetadata).filter(Boolean); if(protectedResults.length || records.length || lookups.length) await auth(row,Boolean(protectedResults.length),plans,records,lookups); helpers.sendJson(res,200,{conversation:cv(row),messages:messages.map(msg),runs:runs.map(run)}); }
+   else { const messages=await repo.getAskMessages(id,pool); const runs=await repo.getAskRuns(id,pool); const visibleResults=[...runs,...messages].map(r=>r.result).filter(Boolean); visibleResults.forEach(requireCurrentChoiceAuthorization); const protectedResults=visibleResults.filter(result=>result?.type==='report' || result?.requiresFinancial); const plans=protectedResults.map(result=>result.plan || result.pending?.accessPlan).filter(Boolean); const records=visibleResults.map(result=>result.accessRecord).filter(Boolean); const lookups=visibleResults.map(result=>result.authorizationMetadata).filter(Boolean); const recordLookups=visibleResults.flatMap(recordAuthorization); if(protectedResults.length || records.length || lookups.length || recordLookups.length) await auth(row,Boolean(protectedResults.length),plans,records,lookups,recordLookups); helpers.sendJson(res,200,{conversation:cv(row),messages:messages.map(msg),runs:runs.map(run)}); }
   } else {
    const id=uuid.parse(rm[1]); const row=await repo.getAskRun(id,context.actor.id,pool);
-   if(!row) throw new AuthError(404,'ASK_NOT_FOUND','Run not found.'); requireCurrentChoiceAuthorization(row.result); await auth(row,row.result?.type==='report' || row.result?.requiresFinancial,row.result?.type==='report' ? [row.result.plan] : row.result?.pending?.accessPlan ? [row.result.pending.accessPlan] : [],row.result?.accessRecord ? [row.result.accessRecord] : [],row.result?.authorizationMetadata ? [row.result.authorizationMetadata] : []);
+   if(!row) throw new AuthError(404,'ASK_NOT_FOUND','Run not found.'); requireCurrentChoiceAuthorization(row.result); await auth(row,row.result?.type==='report' || row.result?.requiresFinancial,row.result?.type==='report' ? [row.result.plan] : row.result?.pending?.accessPlan ? [row.result.pending.accessPlan] : [],row.result?.accessRecord ? [row.result.accessRecord] : [],row.result?.authorizationMetadata ? [row.result.authorizationMetadata] : [],recordAuthorization(row.result));
    if(rm[2]==='export') {
     const format=z.enum(['csv','pdf']).parse(url.searchParams.get('format'));
-    if(row.result?.type!=='report' || !row.result.report) throw new AuthError(409,'ASK_RUN_STATE','This report is not ready for export.');
+    if(!['report','record_lookup'].includes(row.result?.type) || !row.result.report) throw new AuthError(409,'ASK_RUN_STATE','This report is not ready for export.');
     const bytes=format==='csv' ? Buffer.from(askReportCsv(row.result.report),'utf8') : await askReportPdf(row.result.report,dependencies);
     res.writeHead(200,{'content-type':format==='csv'?'text/csv; charset=utf-8':'application/pdf','content-disposition':`attachment; filename="ask-report.${format}"`,'content-length':bytes.length,'cache-control':'private, no-store','x-content-type-options':'nosniff'}); res.end(bytes); return true;
    }

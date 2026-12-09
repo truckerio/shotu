@@ -47,7 +47,8 @@ export async function requestInspection(context,input,dependencies={}){
 export async function queryInspectionSummaries(context,input,dependencies={}){
   const actor=requireActor(context); const companyIds=[...(context.companyIds||[])]; const requestedLocation=input.locationId||null;
   const access = await (dependencies.bootstrap || productModuleBootstrap)(context);
-  const locationIds = access.companies.flatMap((company) => company.locations.filter((location) => modeAllows(location.modules.inspections,"read")).map((location) => location.locationId));
+  let locationIds = access.companies.flatMap((company) => company.locations.filter((location) => modeAllows(location.modules.inspections,"read")).map((location) => location.locationId));
+  if (input.selectedLocationIds) locationIds = locationIds.filter(id=>input.selectedLocationIds.includes(id));
   if(requestedLocation&&!locationIds.includes(requestedLocation))throw resourceNotFound("Location");
   const restrictedMechanicCompanyIds = companyIds.filter((companyId) => context.companyRoles?.get(companyId) === "mechanic");
   const list=dependencies.list||listInspections; const needsAction=input.status==="needs_action"; const statuses=needsAction?null:input.status==="not_completed"?["requested","assigned","in_progress"]:input.status?[input.status]:null; return list({...input,statuses,needsAction,companyIds,locationIds:requestedLocation?[requestedLocation]:locationIds,mechanicId:input.mechanicId,restrictedMechanicCompanyIds,actorId:actor.id});

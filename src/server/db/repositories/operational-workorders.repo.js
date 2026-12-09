@@ -1484,6 +1484,7 @@ export async function listOperationalWorkorders({
 const OPERATIONS_SORT = Object.freeze({
   lastActivityAt: "last_activity_at",
   createdAt: "created_at",
+  closedAt: "closed_at",
   age: "age_seconds",
   timeInStatus: "time_in_status_seconds",
 });
@@ -1511,6 +1512,7 @@ function operationsProjectionSql() {
         wo.id,
         wo.company_id,
         wo.serial,
+        wo.asset_id,
         wo.location_id,
         team.primary_mechanic_id,
         coalesce(team.mechanic_ids, '{}'::uuid[]) as mechanic_ids,
@@ -1663,6 +1665,17 @@ function buildOperationsWhere(input, { includeCategory = true } = {}) {
 
   if (input.companyIds?.length) add("company_id = any(?::uuid[])", input.companyIds);
   if (input.locationIds?.length) add("location_id = any(?::uuid[])", input.locationIds);
+  if (input.recordIds?.length) add("id = any(?::uuid[])", input.recordIds);
+  if (input.relatedAssetId) add("asset_id = ?::uuid", input.relatedAssetId);
+  if (input.recordDateBasis==="closed") clauses.push("closed_at is not null");
+  if (input.recordPeriod) {
+    const dateField=input.recordDateBasis==="closed" ? "closed_at" : "created_at";
+    const {from,to,timezone}=input.recordPeriod;
+    values.push(from,to,timezone);
+    const [fromParam,toParam,timezoneParam]=[values.length-2,values.length-1,values.length].map(index=>"$"+index);
+    clauses.push(`${dateField} >= (${fromParam}::date::timestamp at time zone ${timezoneParam}) and
+      ${dateField} < ((${toParam}::date+1)::timestamp at time zone ${timezoneParam})`);
+  }
   if (input.lifecycle?.length) add("lifecycle = any(?::text[])", input.lifecycle);
   if (input.attentionReason) add("?::text = any(attention_reasons)", input.attentionReason);
   if (input.mechanicId) add("?::uuid = any(mechanic_ids)", input.mechanicId);

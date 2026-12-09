@@ -49,7 +49,7 @@ jobs:
       - run: npm run test:service-presets:browser
       - run: npm run test:reports:browser
       - run: npm run test:ask:db
-      - run: node --test frontend/src/app/ask-assistant.browser.test.js frontend/src/features/ask/ask-workspace.browser.test.js src/server/modules/ask/*.test.js src/server/routes/ask.routes.test.js
+      - run: node --test frontend/src/app/ask-assistant.browser.test.js frontend/src/features/ask/*.test.js src/server/modules/ask/*.test.js src/server/routes/ask.routes.test.js
       - run: npm run test:workflow-recovery:browser
       - run: node scripts/qa/inventory-price-presentation.browser.js
       - run: npm run test:opentaxrate:db
@@ -63,3 +63,35 @@ jobs:
       - run: node scripts/qa/run-inspection-maintenance-integration.js --browser-script scripts/qa/stock-page-efficiency.integration.test.js
       - run: node scripts/qa/run-inspection-maintenance-integration.js --browser-script scripts/qa/inventory-pricing-hierarchy.browser.js
       - run: node scripts/qa/shared-rates-live.browser.js
+
+  ask-entry-workflows:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: workorder_ui_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/workorder_ui_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run build
+      - run: node --test src/server/routes/workorder-repair-costs.routes.test.js frontend/src/features/workorder-modules/parts/workorder-repair-costs.browser.test.js src/server/modules/inventory/inventory.routes.test.js
+      - run: npm run test:inventory:fills:browser
+      - run: npm run test:repair-costs:browser

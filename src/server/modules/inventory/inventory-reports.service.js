@@ -29,6 +29,10 @@ const schema = z.union([
 
 const CUSTODY_LIMIT = 100;
 const REPORT_LIMIT = 100;
+const activeIssue = `m.movement_type='issue' and (m.fill_event_id is null or not exists (
+  select 1 from inventory_bulk_fill_voids correction
+  where correction.company_id=m.company_id and correction.fill_event_id=m.fill_event_id
+))`;
 
 function dateInTimezone(timezone, date = new Date()) {
   const parts = new Intl.DateTimeFormat("en-CA", { timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(date);
@@ -110,7 +114,7 @@ export async function getInventoryReports(params, context, dependencies = {}) {
         coalesce(used.quantity,0) as used_last_30_days,totals.total
       from totals left join page_rows on true
       left join lateral(select sum(quantity) as quantity from inventory_stock_tasks t where t.company_id=page_rows.company_id and t.location_id=page_rows.location_id and t.catalog_part_id=page_rows.catalog_part_id and t.kind='damage' and t.status in ('inspection','repair')) held on page_rows.inventory_item_id is not null
-      left join lateral(select -sum(quantity_delta) as quantity from inventory_stock_movements m where m.company_id=page_rows.company_id and m.location_id=page_rows.location_id and m.catalog_part_id=page_rows.catalog_part_id and m.movement_type='issue' and ${periodPredicate}) used on page_rows.inventory_item_id is not null
+      left join lateral(select -sum(quantity_delta) as quantity from inventory_stock_movements m where m.company_id=page_rows.company_id and m.location_id=page_rows.location_id and m.catalog_part_id=page_rows.catalog_part_id and ${activeIssue} and ${periodPredicate}) used on page_rows.inventory_item_id is not null
       order by page_rows.part_number nulls last,page_rows.id,page_rows.inventory_item_id`, queryValues);
       const total = Number(result.rows[0]?.total || 0);
       await client.query("commit");
@@ -154,7 +158,7 @@ export async function getInventoryReports(params, context, dependencies = {}) {
     const stock = await client.query(`select p.id,p.part_number,p.description,i.uom_code,i.quantity_on_hand as usable_on_hand,i.quantity_reserved,greatest(i.quantity_on_hand-i.quantity_reserved,0) as available,coalesce(held.quantity,0) as held_quantity,i.quantity_on_hand+coalesce(held.quantity,0) as physical_on_hand,coalesce(used.quantity,0) as used_last_30_days
       from inventory_items i join parts_catalog p on p.company_id=i.company_id and p.id=i.catalog_part_id
       left join lateral(select sum(quantity) as quantity from inventory_stock_tasks t where t.company_id=i.company_id and t.location_id=i.location_id and t.catalog_part_id=i.catalog_part_id and t.kind='damage' and t.status in ('inspection','repair')) held on true
-      left join lateral(select -sum(quantity_delta) as quantity from inventory_stock_movements m where m.company_id=i.company_id and m.location_id=i.location_id and m.catalog_part_id=i.catalog_part_id and m.movement_type='issue' and m.created_at>=now()-interval '30 days') used on true
+      left join lateral(select -sum(quantity_delta) as quantity from inventory_stock_movements m where m.company_id=i.company_id and m.location_id=i.location_id and m.catalog_part_id=i.catalog_part_id and ${activeIssue} and m.created_at>=now()-interval '30 days') used on true
       where i.company_id=$1 and i.location_id=$2 and i.source_provider='local' order by p.part_number,p.id limit 101 offset $3`, [location.company_id, locationId, (page - 1) * 100]);
     const commitments = await client.query(`select o.currency,count(distinct o.id)::integer as orders,sum((l.quantity-l.received_quantity-l.cancelled_quantity)*l.unit_price) filter(where l.unit_price is not null) as priced_commitment,count(*) filter(where l.unit_price is null)::integer as unpriced_lines from inventory_purchase_orders o join inventory_purchase_lines l on l.company_id=o.company_id and l.order_id=o.id where o.company_id=$1 and o.location_id=$2 and o.status in ('ordered','partially_received') and l.quantity>l.received_quantity+l.cancelled_quantity group by o.currency order by o.currency`, [location.company_id, locationId]);
     const transfers = await client.query(`select t.id,p.part_number,t.quantity as dispatched_quantity,

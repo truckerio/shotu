@@ -148,3 +148,20 @@ test("live-location keeps a scoped missing vehicle as a 404", async () => {
   );
   assert.equal(h.sent.length, 0);
 });
+
+test("exact unit detail validates identifiers and hides out-of-location rows",async()=>{
+  const h=harness();
+  const unitId="44444444-4444-4444-8444-444444444444";
+  const path=companyId=>new URL(`http://x/api/units/${unitId}?companyId=${companyId}`);
+  await assert.rejects(handleVehiclesApi({method:"GET"},{},path("bad"),h.helpers),{statusCode:400});
+  await assert.rejects(handleVehiclesApi({method:"GET"},{},path(input.companyId),h.helpers,{
+    unitDependencies:{read:async scope=>{
+      assert.deepEqual(scope,{companyId:input.companyId,unitId,admin:false,locationIds:[input.locationId]});
+      return {id:unitId,companyId:input.companyId,locationId:"33333333-3333-4333-8333-333333333333"};
+    }},
+  }),{statusCode:404});
+  assert.equal(await handleVehiclesApi({method:"GET"},{},path(input.companyId),h.helpers,{
+    unitDependencies:{read:async()=>({id:unitId,companyId:input.companyId,locationId:input.locationId,unitNo:"TRUCK-1"})},
+  }),true);
+  assert.equal(h.sent[0].value.unit.unitNo,"TRUCK-1");
+});

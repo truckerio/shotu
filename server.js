@@ -44,6 +44,7 @@ import { handleSurveillanceApi } from "./src/server/routes/surveillance.routes.j
 import { handleVehiclesApi } from "./src/server/routes/vehicles.routes.js";
 import { handleWorkorderDraftsApi } from "./src/server/routes/workorder-drafts.routes.js";
 import { handleWorkorderPreferencesApi } from "./src/server/routes/workorder-preferences.routes.js";
+import { handleWorkorderRepairCostsApi } from "./src/server/routes/workorder-repair-costs.routes.js";
 import { handleWorkorderModulesApi } from "./src/server/routes/workorder-modules.routes.js";
 import { handleHealthRoute } from "./src/server/routes/health.routes.js";
 import { handleKioskApi } from "./src/server/routes/kiosk.routes.js";
@@ -808,6 +809,7 @@ async function handleApi(req, res) {
   if (await handleProofreadingApi(req, res, url, helpers)) return;
   if (await handleWorkorderDraftsApi(req, res, url, helpers)) return;
   if (await handleWorkorderPreferencesApi(req, res, url, helpers)) return;
+  if (await handleWorkorderRepairCostsApi(req, res, url, helpers)) return;
   if (await handleActivityApi(req, res, url, helpers)) return;
   if (await handleInspectionsApi(req, res, url, helpers)) return;
 

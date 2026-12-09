@@ -1,5 +1,5 @@
 WORKORDER GENERATOR — FINDINGS AND FIXED HISTORY
-Updated: 2026-12-08 America/Los_Angeles
+Updated: 2026-12-09 America/Los_Angeles
 
 Purpose: one durable record of what is wrong, why it matters, the evidence,
 what changed, and what is actually verified. Read rules.md before updating.
@@ -216,7 +216,7 @@ this finding until separately authorized to fix. No environment changes made.
 
 
 F-20261207-ASKCAP01 — Ask cannot compose multi-domain, multi-yard or truck reports
-Status: Open — staging unchanged; supported local Ask slice verified December8.
+Status: Awaiting staging verification — expanded local build verified December8.
 December7 staging a9a46f9: real DEF received/used-by-yard, truck repair-cost ranking,
 and DEF fill-count-by-truck questions all returned provider-authentication error
 (existing F-20261130-005). Current Ask schema supports four purchase/price intents,
@@ -242,9 +242,12 @@ Ask, apphelp,15 typed metrics, multi-yard/vehicle grouping and follow-ups/export
 That local proof does not update staging. General record lookup and unregistered
 metric/operator families remain unavailable; complete repair-cost and fill-event
 source gaps are explicitly explained rather than approximated.
+Later December8: F-20261208-ASKCOMPLETE01 verifies expanded local record lookup,
+comparisons, reviewed cost/fill sources and permissions. The preceding paragraph
+is older evidence; this expanded build has not been pushed or deployed.
 
 F-20261207-DEFFILLEVENT01 — Individual DEF fill counts lack explicit event evidence
-Status: Open — data-model capability gap; do not label workorders as fills.
+Status: Awaiting staging verification — prospective local fill capture verified; historical facts remain absent.
 Source audit: aggregate usage has nonnull workorder_id and consumed_at, quantity,
 adjustments and usageevents; no dedicated dispense/refuel/fill-event table found.
 A workorder can contain combined use; consumption approval time is not guaranteed
@@ -253,6 +256,9 @@ asset and historical usageyard, but counts of individualfills cannot be inferred
 Plan requires explicit fill-ID/occurredtime/yard/asset/quantity/unit and one canonical
 stockissue link, corrections/dedup; standalonefills need a supported stocksourcepath,
 not hiddenrepairworkorders or duplicatedstock deductions. No guessed backfill.
+December8 local update: F-20261208-ASKCOMPLETE01 verifies this prospective model,
+including one-issue standalone fills and source-linked Workorder annotations.
+No historical fills were invented; expanded staging deployment remains pending.
 
 
 F-20261207-ASKHELP01 — General app-help and durable assistant conversations are absent
@@ -274,10 +280,148 @@ new credentials, stock writes, human chat messages or deployments in this task.
 December8 local update: shared staff Ask and persistent conversations are now
 verified under F-20261208-ASKBUILD01. Help covers curated verified workflows;
 staging and unrestricted knowledge/record coverage are not claimed.
+Later December8: F-20261208-ASKCOMPLETE01 adds verified scoped record families
+and wider offline workflow guidance. Unknown workflows still clarify safely.
 
 
 FIXED HISTORY
 =============
+
+F-20261208-ASKUI01 — Ask report repeats context and exposes too much supporting text
+Status: Fixed — localhost4173 verified December9; not deployed
+Evidence: live localhost1440 report shows repeated full metric/date in KPI and
+three chart headers, two open tables, eight default methodology paragraphs and
+full company/timezone context. Main answer competes with supporting evidence.
+Requested: one clear total and primary chart; supporting rows/charts/metadata
+expand on demand. Keep Known/Unknown and partial-data caveats visible, preserve
+chart scope/action indexes, exports, sources and immediate record-lookup results.
+Canonical owner AskWorkspace Manifest and ask-workspace.css; no query/data change.
+Regression: new1440/390 rendered checks reproduce baseline three visible charts
+instead of one; /tmp/ask-report-layout-red.log. Changes preserve prior feature
+work and inventory, no commit/push/deploy. Implementation: clear KPIs and one selected-period primary chart; native More
+charts/View details/About this report disclosures. Record result rows and coverage
+notices remain visible. Review caught unstructured archive/fill warnings hiding;
+a UI-only canonical metric-ID guard preserves their full caveats visibly, including
+comparison/compound saved reports. Plain-numeric missing-sync and fill-warning
+regression reproduced RED then GREEN. Final27focused tests and build pass; first
+frozen full Reports API/browser regression passed. Live desktop report and actual
+chart tap narrow18116.16bothyards to8323.97Chino correctly; full notes open bykeyboard.
+Final verification:27 Ask browser tests pass, build passes, independent affected
+reviews pass. Canonical Reports API/browser passed before the final coverage-aside
+and scoped export-width additions; these additions pass their focused regressions.
+Full app live390x844 and1440x900: one primary chart, accurate18116.16USD, keyboard
+View details opens2rows, fullAboutnotes accessible; chart tap narrows Chino8323.97
+using original action index. Mobile global .buttonwidth100 wrappingRefresh was
+reproduced with the actual legacy stylesheet (RED2rows) and fixed by a scoped
+width:auto/flex:none override; allthree actions now share one44px row. CSV/PDF
+downloads succeed from new layout. Archive/fill warnings remain disclosure-free;
+normal calculation notes remain expandable. No unsupported clean-data claim.
+Preservation:all289 excluded baseline files unchanged,1946 original non-session
+rows/258tables unchanged. No backend, export, inventory or environment changes.
+Evidence:/tmp/ask-ui-final-focused.log,/tmp/ask-ui-build.log,
+/tmp/ask-ui-reports-browser.log,/tmp/ask-ui-independent-final-export-layout.log,
+/tmp/ask-ui-export-row-red.log,/tmp/ask-ui-coverage-red.log.
+No commit, push or deployment.
+
+
+
+F-20261208-ASKCOMPLETE01 — Expanded Ask coverage and source capture
+Status: Fixed — localhost4173 verified December8; expanded build not deployed
+Original reason: bb230d4 lacked broad record search, true physical-fill evidence,
+complete repair-cost evidence and several report operators. Prompt changes alone
+could not add missing facts or canonical permissions.
+Implemented: scoped customer, vehicle, workorder, inspection, purchase, catalog,
+customer-invoice, supplier-invoice and vehicle-history lookup; exact source links;
+curated permission-aware app help; saved conversations and report refresh/export.
+Reports add separate comparison periods, week/month groups, vehicle classes and
+manually reviewed product families. No name-based part classification/conversion.
+Prospective fills use one canonical stock issue or annotate existing approved
+Workorder usage without another issue. Reviewed labor/vendor evidence and actual
+parts costs distinguish unknown coverage from zero and invalidate stale reviews.
+Saved Odoo archive remains company-wide and source-dated, not invented shop usage.
+Verified: npm run verify PASS (4415 unit checks, 200 guarded skips; units60,
+backup5, performance13, syntax/build). npm run test:ask:db PASS29, zero skips,
+migrations replayed twice. Reports browser PASS; customer portal34DBchecks and
+both approval/free flows with PDFs at1440/390/320 PASS. Fill/classification and
+actual-cost authenticated browser flows PASS; original stock conserved.
+Live same preserved local demoDB: real OpenAI November Chino known subtotal
+8323.97USD; both yards18116.16USD,5unknown-cost rows disclosed. Independent receipt
+SQL matches both yard values. Empty October baseline produces no false percentage.
+Actual1440x900/390x844 page width fits. CSV, desktop/mobile Letter PDFs downloaded
+and rendered; no blank pages or clipped values. Saved part lookup reload/refresh,
+exact Stock source21gal, and Office readonly reporting group verified. Final
+cold-restart saved comparison refresh returns same18116.16USD with both yards.
+Preservation:1946 original non-session rows in258tables unchanged;196 preexisting
+artifact files unchanged. Of9 original auth sessions, one renewed only expires_at
+and updated_at during ordinary signed-in use. No inventory/business mutations.
+Migration rehearsal: original230-era backup restored in isolatedPG16 clone;
+231–234 apply/replay twice without changing original rows; same additive migrations
+then applied locally. Backup retained privately. No Odoo import or guessed history.
+Evidence: /tmp/ask-final-v7-{verify,db}.log; /tmp/ask-offline-help-reports-browser.log;
+/tmp/ask-final-downstream-portal.log; /tmp/ask-stock-source-auth-browser-reports.log;
+private task ask-complete-coverage-20261208 preserves fingerprints and reconciliation.
+Limits: only recorded facts and registered operations are answered. Unrecorded
+historical fills, unverified old costs, missing Odoo shop attribution and unsupported
+unit/currency conversions remain unknown or require clarification. No new commit,
+push or deployment. Existing staging/data-source findings remain separately tracked.
+
+F-20261208-ASKREVIEW01 — Expanded Ask independent review corrections
+Status: Fixed — final local source reviewed; staging not claimed
+Independent reviews reproduced and drove these corrections:
+- Actual repair reports omitted Parts/Diagnosis detail policies. Canonical per-yard
+  access is now checked for initial runs, saved results, refresh, choices and exports;
+  real revoke/restore negatives cover each detail policy.
+- Help/record shortcuts consumed data, status and dated/grouped questions. Only
+  recognized structure is deterministic; unparsed requests go to typed intent.
+  Known How do/does … work process guidance remains available offline with role
+  gates; unfamiliar/data questions are not replaced with invented guidance.
+- Named yards/scalar matches silently overwrote earlier matches. Yard IDs now
+  accumulate, aliases deduplicate and distinct scalar choices ask the user.
+  Pending choices preserve original bounded scope/reset instructions and recheck
+  current access; clicked labels cannot become commands or expand to new yards.
+- Page context could answer a named/aggregate/pronoun request with the open job.
+  Only explicit this/current-workorder status questions use the page shortcut;
+  conversation pronouns use the selected, reauthorized record or clarify.
+- Matched supplier bills could duplicate inventory cost; both write orders now
+  exclude matched Purchasing evidence from outside-service costing.
+- Captured-yard foreign key blocked normal job correction; immutable evidence
+  keeps its original yard without blocking the canonical move or carrying cost.
+- Source changes could leave reviews complete, or stale forms could approve new
+  evidence. Source fingerprints invalidate completeness; review saves atomically
+  compare the loaded fingerprint and reject stale evidence409. Reload stays visible
+  through action changes and clears the stale review draft.
+- Odoo posting changed closed→odoo_entered and removed valid linked fills. Both
+  approved states now remain eligible; needs-review/voided history is discoverable
+  without entering confirmed totals.
+- Native new form controls failed shared contracts; existing Dropdown/Checkbox
+  primitives are reused. Generic/raw source destinations became exact app records,
+  and Odoo evidence panels reauthorize the saved run and exact company/asset identity.
+- Awaiting-approval PO aliases and role-restricted help now use canonical policies.
+Behavioral RED/GREEN evidence retained in task logs and regression tests. Final
+backend reviewer66 focused checks PASS; ledger/UI reviewer PASS. Git
+HEAD remains bb230d41; final local code reviewed/tested at97-path fingerprint
+ d7f816c57e1a07111244b6cb846984ab5944a98ed9370741f3794b79bfb83752.
+Final documentation-only closure does not claim a staging fix. Normal CI includes
+new route, UI, source, database and production-app browser checks.
+
+F-20261208-ASKKEYBOARD01 — Odoo source regression bypassed grid keyboard entry
+Status: Fixed — regression corrected; no speculative product change retained
+Original observation: Odoo source keyboard test passed alone but failed under the
+full suite at3s and30s. Diagnostic showed zero source requests and focus on a row.
+The initial timeout hypothesis was disproved. Replacing the source button with a
+React Aria button also failed and was reverted.
+Cause: the installed table intentionally starts keyboard navigation on its row;
+the test programmatically focused a nested action instead of entering the grid.
+The regression now enters the row, ArrowRight to the action, verifies action focus,
+then Enter. Original3s timeout and source/auth/error/content assertions remain.
+Independent reviewer also passed actual Tab→row→ArrowRight→Enter→Escape entry.
+Final normal suite passes4415checks with200guarded skips, zero failures. Fresh
+production-app Reports→Ask source first390px touch and1440px mouse activation also
+passes, as does record-source first-click regression. A CUA focus-only click was
+not reproduced as a product defect; no click workaround was added.
+Evidence: /tmp/ask-odoo-load-diagnostic.log; /tmp/ask-grid-navigation-full-green.log;
+/tmp/ask-final-v7-verify.log; /tmp/ask-stock-source-auth-browser-reports.log.
+
 
 F-20261130-005 — Staging Ask Reports provider key is rejected
 Status: Fixed — December8 staging real-provider verification

@@ -204,3 +204,37 @@ export async function listUnitsDirectoryFacets({ companyIds, adminCompanyIds = [
     routeTags: tags.filter((tag) => classifyUnitTag(tag.name) === "route"),
   };
 }
+
+export async function searchUnitIdentities(input, dependencies = {}) {
+  const run = dependencies.query || query;
+  const { companyId, locationIds, allowUnlocated, customerId, text = "", ids, unitType, limit } = input;
+  const result = await run(
+    `select a.id,a.company_id as "companyId",a.location_id as "locationId",
+            a.customer_account_id as "customerId",a.unit_no as "unitNo",a.unit_type as "unitType",a.name,
+            a.vin,a.license_plate as "licensePlate",a.serial,a.make,a.model,customer.name as "customerName"
+       from assets a
+       left join customer_directory_customers customer on customer.company_id=a.company_id and customer.id=a.customer_account_id
+      where a.company_id=$1 and (a.location_id=any($2::uuid[]) or ($3 and a.location_id is null))
+        and ($4::uuid is null or a.customer_account_id=$4) and ($5::uuid[] is null or a.id=any($5))
+        and ($8::text is null or a.unit_type=$8)
+        and ($6::text='' or a.id::text=$6 or exists (
+          select 1 from unnest(array[a.unit_no,a.name,a.vin,a.license_plate,a.serial]) as identity(value)
+          where strpos(lower(identity.value),lower($6))>0))
+      order by case when lower($6)=any(array[lower(a.unit_no),lower(a.name),lower(a.vin),lower(a.license_plate),lower(a.serial)]) then 0 else 1 end,
+               ${UNIT_SORT_KEY},a.id limit $7`,
+    [companyId,locationIds,allowUnlocated,customerId || null,ids || null,text,limit,unitType || null],
+  );
+  return result.rows;
+}
+
+export async function readUnitDirectoryIdentity(input, dependencies = {}) {
+  const run = dependencies.query || query;
+  const result = await run(
+    `select ${IDENTITY_FIELDS}
+       from assets a
+       ${ACTIVE_WORKORDER_JOIN}
+      where a.company_id=$1 and a.id=$2 and ($3::boolean or a.location_id=any($4::uuid[]))`,
+    [input.companyId,input.unitId,input.admin,input.locationIds],
+  );
+  return result.rows[0] || null;
+}

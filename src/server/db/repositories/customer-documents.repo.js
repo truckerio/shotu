@@ -1513,3 +1513,32 @@ export async function readCustomerDocumentReport(input, dependencies = {}) {
   const row = result.rows[0] || {};
   return { documents: row.documents || [], grants: row.grants || [] };
 }
+
+export async function searchStaffInvoiceIdentities(input, dependencies = {}) {
+  const run = dependencies.query || query;
+  const result = await run(
+    `select revision.id,revision.company_id as "companyId",revision.location_id as "locationId",
+            document.id as "documentId",document.workorder_id as "workorderId",document.document_number as number,
+            revision.issued_at as "issuedAt",coalesce(nullif(revision.recipient_snapshot->>'company',''),revision.recipient_snapshot->>'name') as customer,
+            revision.total_amount as total,revision.currency
+       from customer_documents document
+       join lateral (
+         select candidate.* from customer_document_revisions candidate
+          where candidate.company_id=document.company_id and candidate.document_id=document.id
+          order by candidate.revision_number desc limit 1
+       ) revision on true
+      where revision.company_id=$1 and revision.location_id=any($2::uuid[]) and document.document_type='invoice'
+        and ($3::uuid[] is null or revision.id=any($3))
+        and ($6::text is null or revision.recipient_snapshot->>'customerId'=$6)
+        and ($7::date is null or revision.issued_at >= ($7::date::timestamp at time zone $9)
+                             and revision.issued_at < (($8::date+1)::timestamp at time zone $9))
+        and ($4::text='' or revision.id::text=$4 or strpos(lower(document.document_number),lower($4))>0
+                        or strpos(lower(revision.recipient_snapshot->>'name'),lower($4))>0
+                        or strpos(lower(revision.recipient_snapshot->>'company'),lower($4))>0)
+      order by case when lower(document.document_number)=lower($4) then 0 else 1 end,
+               revision.issued_at desc,revision.id desc limit $5`,
+    [input.companyId,input.locationIds,input.ids || null,input.text || "",input.limit,
+      input.customerId || null,input.period?.from || null,input.period?.to || null,input.period?.timezone || 'UTC'],
+  );
+  return result.rows;
+}

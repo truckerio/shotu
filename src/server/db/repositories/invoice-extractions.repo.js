@@ -562,3 +562,30 @@ export async function reviewInvoiceExtractionRun({
     client.release();
   }
 }
+
+export async function searchSupplierInvoiceIdentities(input, dependencies = {}) {
+  const runQuery = dependencies.query || query;
+  const result = await runQuery(
+    `select run.id,run.company_id as "companyId",run.location_id as "locationId",
+            draft.data #>> '{invoiceNumber,value}' as number,
+            draft.data #>> '{vendorName,value}' as vendor,
+            nullif(run.reviewed_draft #>> '{invoiceDate,value}','') as "invoiceDate",
+            run.status,run.file_name as "fileName"
+       from invoice_extraction_runs run
+       cross join lateral (select coalesce(run.reviewed_draft,run.extracted_draft) as data) draft
+      where run.company_id=$1 and run.location_id=any($2::uuid[])
+        and ($6::text is null or run.status=$6)
+        and ($7::date is null or run.created_at >= ($7::date::timestamp at time zone $9)
+                             and run.created_at < (($8::date+1)::timestamp at time zone $9))
+        and ($3::uuid[] is null or run.id=any($3))
+        and (draft.data #>> '{documentType,value}' is distinct from 'credit_memo')
+        and ($4::text='' or run.id::text=$4 or strpos(lower(draft.data #>> '{invoiceNumber,value}'),lower($4))>0
+                        or strpos(lower(draft.data #>> '{vendorName,value}'),lower($4))>0
+                        or strpos(lower(run.file_name),lower($4))>0)
+      order by case when lower(draft.data #>> '{invoiceNumber,value}')=lower($4) then 0 else 1 end,
+               run.created_at desc,run.id desc limit $5`,
+    [input.companyId,input.locationIds,input.ids || null,input.text || "",input.limit,
+      input.status || null,input.period?.from || null,input.period?.to || null,input.period?.timezone || 'UTC'],
+  );
+  return result.rows;
+}

@@ -1,0 +1,39 @@
+.inventory-bulk-fill-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+}
+.inventory-bulk-fill-evidence {
+  display: grid;
+  gap: .75rem;
+  padding-inline-start: 0;
+  list-style: none;
+}
+.inventory-bulk-fill-evidence li {
+  display: grid;
+  gap: .25rem;
+  justify-items: start;
+  overflow-wrap: anywhere;
+}
+.inventory-bulk-fill-evidence dd {
+  margin-inline-start: 0;
+}
+
+.inventory-bulk-fill-dialog select {
+  min-height: 44px;
+  width: 100%;
+  border: 1px solid #d0d5dd;
+  border-radius: 8px;
+  padding: 9px 12px;
+  color: #101828;
+  background: #fff;
+}
+.inventory-bulk-fill-dialog .inventory-fill-confirmation {
+  grid-template-columns: auto 1fr;
+  align-items: center;
+}
+.inventory-bulk-fill-dialog .inventory-fill-confirmation input {
+  min-height: initial;
+  width: initial;
+  padding: 0;
+}

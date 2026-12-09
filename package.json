@@ -81,7 +81,9 @@
     "test:workflow-recovery:browser": "node --env-file-if-exists=.env scripts/qa/run-inspection-maintenance-integration.js --browser-script scripts/qa/workflow-recovery.browser.js",
     "test:opentaxrate:workflow:real": "RUN_REAL_OPENTAXRATE_WORKFLOW=1 node --env-file-if-exists=.env scripts/qa/run-inspection-maintenance-integration.js --browser-script scripts/qa/real-opentaxrate-workflow.browser.js",
     "test:repair-tax-confirmation:db": "node --env-file-if-exists=.env scripts/qa/run-inspection-maintenance-integration.js --browser-script scripts/qa/workorder-repair-tax-confirmation.integration.test.js",
-    "test:ask:db": "node --env-file-if-exists=.env scripts/qa/run-ask-integration.js"
+    "test:ask:db": "node --env-file-if-exists=.env scripts/qa/run-ask-integration.js",
+    "test:inventory:fills:browser": "node --env-file-if-exists=.env scripts/qa/run-inspection-maintenance-integration.js --browser-script scripts/qa/inventory-bulk-fills.browser.js",
+    "test:repair-costs:browser": "node --env-file-if-exists=.env scripts/qa/run-inspection-maintenance-integration.js --browser-script scripts/qa/workorder-repair-costs.browser.js"
   },
   "dependencies": {
     "@better-auth/passkey": "^1.6.25",

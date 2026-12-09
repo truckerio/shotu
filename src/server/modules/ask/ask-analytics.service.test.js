@@ -1,13 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { executeAskPlan, resolveAskEntities } from './ask-analytics.service.js';
+import { authorizeAskPlanAccess, executeAskPlan, resolveAskEntities } from './ask-analytics.service.js';
 
 const companyId='11111111-1111-4111-8111-111111111111';
 const yard='22222222-2222-4222-8222-222222222222';
 const context={actor:{id:'user'},companyIds:new Set([companyId]),companyRoles:new Map([[companyId,'office']]),locationIds:new Set([yard]),permissions:new Set(['inventory:cost-read']),sessionMode:'standard'};
 const scope={companyId,locationIds:[yard]};
 const plan={metric:'received_quantity',groupBy:['day'],filters:{},period:{from:'2026-12-01',to:'2026-12-07'},timezone:'America/Los_Angeles'};
-function client(resultRows=[]) { return {query:async(sql)=>({rows:sql.includes('from product_module_access_rules')?[]:sql.includes('from companies')?[{id:companyId,name:'Company'}]:sql.includes('from locations')?[{id:yard,company_id:companyId,name:'Chino'}]:resultRows})}; }
+function client(resultRows=[]) { return {query:async(sql)=>({rows:sql.includes('from product_module_access_rules')||sql.includes('ask standalone fill consumption')?[]:sql.includes('from companies')?[{id:companyId,name:'Company'}]:sql.includes('from locations')?[{id:yard,company_id:companyId,name:'Chino'}]:resultRows})}; }
 
 test('aggregated report preserves exact decimal strings and units',async()=>{
  const result=await executeAskPlan(plan,scope,context,{client:client([{group_day:'2026-12-01',unit:'gal',value:'9007199254740993.125',unknown_count:'0'}])});
@@ -74,4 +74,66 @@ test('oversized database results return unavailable rather than a truncated tota
  const c=client(Array.from({length:5001},(_,i)=>({group_day:`day ${i}`,unit:'gal',value:'1',unknown_count:'0'})));
  const report=await executeAskPlan(plan,scope,context,{client:c});
  assert.equal(report.type,'unavailable'); assert.match(report.text,/5,000-row/); assert.equal(report.tables,undefined);
+});
+
+test('period comparisons retain independent dates, totals and chart scopes', async () => {
+ const comparisonPeriod={from:'2026-11-01',to:'2026-11-30'};
+ const c=client(); const query=c.query;
+ c.query=async(sql, params)=>sql.includes(' as value') ? {rows:[{day_id:params[2],group_day:params[2],unit:'gal',value:params[2]===plan.period.from?'8':'4',unknown_count:'0'}]} : query(sql, params);
+ const report=await executeAskPlan({...plan,comparisonPeriod},scope,context,{client:c});
+ assert.deepEqual(report.scope.comparisonPeriod,comparisonPeriod);
+ assert.deepEqual(report.tables.map(table=>table.rows[0].value),['8','4']);
+ assert.deepEqual(report.charts.map(chart=>chart.points[0].filter.comparisonSide),['current','baseline']);
+ assert.equal(report.metrics.find(metric=>metric.unit==='%').value,'100.00');
+ assert.equal(report.definition.comparisonPeriod,comparisonPeriod);
+});
+
+test('invalid comparisons and incompatible operators reject before analytics reads', async () => {
+ const c={query:async()=>assert.fail('Invalid operators must be rejected before SQL')};
+ for (const options of [
+  {comparisonPeriod:{from:'2026-11-31',to:'2026-11-31'}},
+  {comparisonPeriod:{from:'2026-11-01',to:'2026-12-02'}},
+  {comparisonPeriod:{from:'2026-11-01',to:'2026-11-30'},metric:'stock_on_hand',groupBy:[]},
+  {groupBy:['week','day']},
+  {filters:{assetType:'Truck'}},
+  {filters:{partFamilyId:'unresolved family'}},
+ ]) assert.equal((await executeAskPlan({...plan,...options},scope,context,{client:c})).type,'unavailable');
+});
+
+test('comparisons keep separate currencies and suppress change when costs are partial or baseline is zero', async () => {
+ const compared={...plan,metric:'received_value',groupBy:[],comparisonPeriod:{from:'2026-11-01',to:'2026-11-30'}};
+ const c=client(); const query=c.query;
+ let baseline;
+ c.query=(sql, params)=>sql.includes(' as value') ? Promise.resolve({rows:params[2]===compared.period.from
+  ? [{value:'10.00',unit:'USD',unknown_count:'0'},{value:'400.00',unit:'CAD',unknown_count:'0'}]
+  : baseline}) : query(sql, params);
+ baseline=[{value:'0.00',unit:'USD',unknown_count:'0'},{value:'200.00',unit:'CAD',unknown_count:'0'}];
+ let report=await executeAskPlan(compared,scope,context,{client:c});
+ assert.deepEqual(report.metrics.filter(metric=>metric.unit==='%').map(metric=>[metric.label,metric.value]),[['Known received purchase value change (CAD)','100.00']]);
+ assert.match(report.notices.join(' '),/zero or negative comparison value/);
+ baseline=[{value:'5.00',unit:'USD',unknown_count:'0'},{value:'200.00',unit:'CAD',unknown_count:'1'}];
+ report=await executeAskPlan(compared,scope,context,{client:c});
+ assert.equal(report.metrics.some(metric=>metric.unit==='%'),false);
+ assert.deepEqual(report.metrics.filter(metric=>metric.unknownCount==='1').map(metric=>[metric.currency,metric.value]),[['CAD','200.00']]);
+ assert.match(report.notices.join(' '),/incomplete evidence/);
+});
+
+test('the comparison shares one result budget and declines oversized combined results', async () => {
+ const compared={...plan,groupBy:[],comparisonPeriod:{from:'2026-11-01',to:'2026-11-30'}};
+ const c=client([{value:'10',unit:'gal',unknown_count:'0'},{value:'4',unit:'L',unknown_count:'0'}]);
+ const report=await executeAskPlan(compared,scope,context,{client:c,budget:{remainingRows:3}});
+ assert.equal(report.type,'unavailable');
+ assert.match(report.text,/5,000-row result limit/);
+});
+
+test('repair plans require current source access before reading amounts or reopening saved reports', async () => {
+ const c=client(); const query=c.query;
+ c.query=async(sql,...args)=>{
+  if (sql.includes('from workorder_module_policy_scopes')) return {rows:[{company_id:companyId,location_id:yard,subject_type:'role',subject_id:'office',surface:'detail',module_key:'diagnosisRepair',access:'hidden'}]};
+  if (sql.includes('parts_amount')) assert.fail('Cost SQL ran without source access');
+  return query(sql,...args);
+ };
+ const repair={...plan,metric:'repair_total_cost',groupBy:['day'],currency:'USD'};
+ await assert.rejects(executeAskPlan(repair,scope,context,{client:c}),error=>error.statusCode===403);
+ await assert.rejects(authorizeAskPlanAccess(repair,scope,context,{client:c}),error=>error.statusCode===403);
 });

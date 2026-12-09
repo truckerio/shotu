@@ -34,6 +34,11 @@ function actorScope(context, input, location, productScope = null) {
     if (!locationIds.length) locationIds = [DENIED_SCOPE_ID];
   }
 
+  if (input.selectedLocationIds) {
+    const selected = new Set(input.selectedLocationIds);
+    locationIds = locationIds.filter(id => selected.has(id));
+    if (!locationIds.length) locationIds = [DENIED_SCOPE_ID];
+  }
   const scopedCompanyIds = new Set(companyIds);
   const mechanicCompanyIds = companyRoleScope(context, ["mechanic"]).companyIds.filter((id) => scopedCompanyIds.has(id));
   const surveillanceCompanyIds = companyRoleScope(context, ["surveillance"]).companyIds.filter((id) => scopedCompanyIds.has(id));

@@ -1,8 +1,11 @@
+import { getUnitDefinition } from "../../../../shared/units-of-measure.js";
+import { initialBulkFillEvidence, InventoryBulkFillDialog } from "./InventoryBulkFillDialog.jsx";
 import { useVehicleConfigurations } from "./useVehicleConfigurations.js";
 import { InventoryLocationStockWorkspace } from "./InventoryLocationStockWorkspace.jsx";
 import { PartPositionsPanel } from "./PartPositionsPanel.jsx";
 import { PartReceivingStatus } from "./PartReceivingStatus.jsx";
 import { PartCommercialDetails } from "./PartCommercialDetails.jsx";
+import { PartReportingFamily } from "./PartReportingFamily.jsx";
 import './inventory-tables.css';
 import { InventoryPurchases } from './InventoryPurchases.jsx';
 import { consumePurchaseReceiptHandoff } from './purchase-receipt-handoff.js';
@@ -62,6 +65,8 @@ const InventoryCountImportPanel = lazy(loadInventoryCountPanel);
 const ReportsWorkspace = lazy(() => import("../reports/ReportsWorkspace.jsx").then((module) => ({ default: module.ReportsWorkspace })));
 const INVENTORY_SECTIONS = [{ id: "stock", label: "Stock" }, { id: "purchases", label: "Purchasing" }, { id: "tasks", label: "Tasks" }, { id: "reports", label: "Reports" }];
 const normalizeInventorySection = (section) => section === "inbound" ? "purchases" : section;
+const inventoryLinkId = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const unavailablePartLink = "This part is unavailable at the linked location.";
 
 function quantity(value) {
   return new Intl.NumberFormat(undefined, { maximumFractionDigits: 3 }).format(Number(value || 0));
@@ -104,6 +109,10 @@ export function InventoryWorkspace({ actorId = "", canApplyInventoryCount = fals
     initialParams.get("inventoryAction") === "upload-invoice"
   ));
   const [invoiceRunId, setInvoiceRunId] = useState(() => initialParams.get("invoiceRun") || "");
+  const [bulkFillDialog, setBulkFillDialog] = useState(() => {
+    const details = initialBulkFillEvidence(initialParams);
+    return details ? { mode: "history", details } : null;
+  });
   const [countUploadOpen, setCountUploadOpen] = useState(false);
   const [workflowDetail, setWorkflowDetail] = useState(null);
   const [query, setQuery] = useState("");
@@ -119,6 +128,7 @@ export function InventoryWorkspace({ actorId = "", canApplyInventoryCount = fals
   const [selectedStockKey, setSelectedStockKey] = useState("");
   const [selectedLocationPart, setSelectedLocationPart] = useState(null);
   const [partStockError, setPartStockError] = useState("");
+  const [partLinkError, setPartLinkError] = useState("");
   const [selectedPositionContext, setSelectedPositionContext] = useState(null);
   const [selectedLocationId, setSelectedLocationId] = useState("");
   const [partDetailPage, setPartDetailPage] = useState("stock");
@@ -230,6 +240,38 @@ export function InventoryWorkspace({ actorId = "", canApplyInventoryCount = fals
     return item && partIdentityOverride?.catalogPartId === item.catalogPartId
       ? { ...item, ...partIdentityOverride, issues: item.issues, locations: item.locations } : item;
   }, [items, partIdentityOverride, selectedLocationPart, selectedStockKey]);
+  useEffect(() => {
+    if (inventorySection !== "stock" || invoiceWorkflowOpen || countWorkflowOpen || selectedStockKey) return undefined;
+    const link = new URLSearchParams(window.location.search);
+    const id = link.get("partId")?.toLowerCase();
+    const shopId = link.get("taskLocation")?.toLowerCase();
+    const expectedCompanyId = link.get("companyId")?.toLowerCase();
+    if (!link.has("partId") || link.has("fillLocation")) return undefined;
+    if (!inventoryLinkId.test(id || "") || !inventoryLinkId.test(shopId || "")
+      || (link.has("companyId") && !inventoryLinkId.test(expectedCompanyId || ""))) {
+      setPartLinkError(unavailablePartLink);
+      return undefined;
+    }
+    setPartLinkError("");
+    const controller = new AbortController();
+    const query = new URLSearchParams({ catalogPartId: id, locationId: shopId, limit: "1" });
+    api(`/api/office/inventory/stock?${query}`, { signal: controller.signal })
+      .then((result) => {
+        if (controller.signal.aborted) return;
+        const item = result.items?.find((entry) => entry.catalogPartId === id
+          && (!expectedCompanyId || entry.companyId === expectedCompanyId)
+          && entry.locations?.some((location) => location.locationId === shopId));
+        if (!item) { setPartLinkError(unavailablePartLink); return; }
+        setSelectedLocationPart(item);
+        setSelectedPositionContext({ shopId, linkedPart: true });
+        setSelectedStockKey(stockItemKey(item));
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setPartLinkError(unavailablePartLink);
+      });
+    return () => controller.abort();
+  }, [inventorySection, invoiceWorkflowOpen, countWorkflowOpen, selectedStockKey]);
+
   // Keep the open part current even when fixing its rates moves it off this batch.
   const selectedPartId = selectedLocationPart?.catalogPartId;
   useEffect(() => {
@@ -261,9 +303,32 @@ export function InventoryWorkspace({ actorId = "", canApplyInventoryCount = fals
   const manageableLocationIds = useMemo(() => new Set(locations.map((location) => location.id)), [locations]);
   const manageableCompanyIds = useMemo(() => new Set(browseLocations.filter((location) => location.canManageCompany).map((location) => location.companyId)), [browseLocations]);
   const selectedCompanyCanManage = Boolean(selectedItem?.companyId && manageableCompanyIds.has(selectedItem.companyId));
-  const selectedLocationReadOnly = Boolean(selectedLocation && !manageableLocationIds.has(selectedLocation.locationId));
+  const linkedCatalogOnly = Boolean(selectedPositionContext?.linkedPart && selectedLocation?.hasLocalStockRecord === false
+    && selectedItem?.trackingMode !== "no_stock");
+  const selectedLocationReadOnly = Boolean(selectedLocation && (linkedCatalogOnly || !manageableLocationIds.has(selectedLocation.locationId)));
   const stockedLocations = selectedItem?.locations.filter(locationHasStock) || [];
   const otherLocations = selectedItem?.locations.filter((location) => !locationHasStock(location)) || [];
+  const canShowBulkFills = Boolean(selectedLocation && !selectedLocationReadOnly
+    && selectedItem?.trackingMode === "measured_bulk"
+    && getUnitDefinition(selectedItem.uomCode)?.category === "liquid_volume");
+  function openBulkFills(mode) {
+    setBulkFillDialog({ mode, details: {
+      catalogPartId: selectedItem.catalogPartId,
+      partNumber: selectedItem.partNumber,
+      locationId: selectedLocation.locationId,
+      locationName: selectedLocation.locationName,
+      sourcePositionId: selectedPositionContext?.positionId,
+    } });
+  }
+  function closeBulkFills() {
+    setBulkFillDialog(null);
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has("fillLocation")) return;
+    for (const key of ["fillLocation", "fillPart", "fillEvent", "fillFrom", "fillTo", "fillVehicle", "fillTimezone", "fillUom", "fillSource"]) {
+      url.searchParams.delete(key);
+    }
+    window.history.replaceState(window.history.state, "", url);
+  }
   const partHeaderPriceScopeKey = selectedItem?.catalogPartId ? `${selectedItem.catalogPartId}:${selectedLocation?.locationId || "company"}` : "";
   const headerPriceLabel = partHeaderPrice.scopeKey === partHeaderPriceScopeKey ? partHeaderPrice.label || "—" : "…";
   const partIssueSummary = stockIssueLabel({ ...selectedItem, issues: (selectedItem?.issues || []).filter((code) => !["missing_internal_price", "missing_selling_price"].includes(code)) });
@@ -290,19 +355,31 @@ export function InventoryWorkspace({ actorId = "", canApplyInventoryCount = fals
     return () => { active = false; };
   }, [partHeaderPriceScopeKey, refreshKey, selectedItem?.catalogPartId, selectedItem?.trackingMode, selectedLocation?.locationId]);
 
+  function clearPartLink() {
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has("partId")) return;
+    url.searchParams.delete("partId");
+    if ((url.searchParams.get("inventorySection") || "stock") === "stock") url.searchParams.delete("taskLocation");
+    window.history.replaceState(window.history.state, "", url);
+    setPartLinkError("");
+  }
+
   function closeSelectedPart() {
+    clearPartLink();
     setSelectedStockKey("");
     setSelectedLocationPart(null);
     setSelectedPositionContext(null);
   }
 
   function openListedPart(item) {
+    clearPartLink();
     setSelectedLocationPart(item);
     setSelectedPositionContext(null);
     setSelectedStockKey(stockItemKey(item));
   }
 
   async function openLocationPart({ item, shopId, positionId, positionPath, canStore }) {
+    clearPartLink();
     const catalogPartId = item.catalogPartId || item.partId || item.id;
     const params = new URLSearchParams({ catalogPartId, locationId: shopId, limit: "1" });
     const result = await api(`/api/office/inventory/stock?${params}`);
@@ -634,6 +711,7 @@ export function InventoryWorkspace({ actorId = "", canApplyInventoryCount = fals
         />}</section>:<InventoryTaskQueue locations={locations} onOpenTask={openTaskOwner}/>:null}
 
       {inventorySection === "stock" ? <>
+      {partLinkError ? <p className="ops-error" role="alert">{partLinkError}</p> : null}
       <OperationalCollectionTabs
         className="inventory-stock-mode-tabs"
         ariaLabel="Inventory stock view"
@@ -742,7 +820,11 @@ export function InventoryWorkspace({ actorId = "", canApplyInventoryCount = fals
               <div className="inventory-part-detail-toolbar-context"><IconButton icon={ArrowLeft} label="Back to all locations" onClick={() => setSelectedLocationId("")} /><div><span className="inventory-detail-location-name"><h3>{selectedLocation.locationName}</h3>{selectedLocationReadOnly ? <span className="inventory-view-only-badge">View only</span> : null}</span><p>{selectedPositionContext?.positionPath || (selectedLocationReadOnly ? "Company inventory · no changes allowed" : "")}</p></div></div>
               {!selectedLocationReadOnly && selectedItem.trackingMode !== "no_stock" ? <PartLocationSettings part={selectedItem} location={selectedLocation} onOpenShelves={() => setShelvingOpen(true)} onDamage={(sourceLocationId) => openStockDamage(selectedItem, sourceLocationId)} onTransfer={(sourceLocationId) => openStockTransfer(selectedItem, sourceLocationId)} onSaved={() => setRefreshKey((value) => value + 1)} /> : null}
             </div>
-            {selectedItem.trackingMode === "no_stock" ? <div className="inventory-part-location-summary">
+            {linkedCatalogOnly ? <div className="inventory-part-location-summary">
+              <section className="inventory-part-location-balance" aria-label="Local stock"><p>No local stock record.</p></section>
+              <PartCommercialDetails key={`${selectedItem.catalogPartId}:${selectedLocation.locationId}`} part={selectedItem}
+                location={selectedLocation} readOnly manageableLocationIds={manageableLocationIds} onChanged={() => setRefreshKey((value) => value + 1)} />
+            </div> : selectedItem.trackingMode === "no_stock" ? <div className="inventory-part-location-summary">
               <section className="inventory-part-location-balance" aria-label="No stock tracking"><p>No stock tracking</p></section>
               <PartCommercialDetails key={`${selectedItem.catalogPartId}:${selectedLocation.locationId}`} part={selectedItem} location={selectedLocation} readOnly={selectedLocationReadOnly} manageableLocationIds={manageableLocationIds} onChanged={() => setRefreshKey((value) => value + 1)} />
             </div> : selectedItem.trackingMode === "quantity" || selectedItem.trackingMode === "measured_bulk" ? <div className="inventory-part-location-summary">
@@ -753,6 +835,10 @@ export function InventoryWorkspace({ actorId = "", canApplyInventoryCount = fals
                   <div><span>Reserved</span><strong>{quantity(selectedLocation.quantityReserved)} {selectedItem.uomCode}</strong></div>
                 </div>
               </section>
+              {canShowBulkFills ? <div className="inventory-bulk-fill-actions">
+                <Button type="button" onClick={() => openBulkFills("record")}>Record fill</Button>
+                <Button type="button" onClick={() => openBulkFills("history")}>Fill history</Button>
+              </div> : null}
               <PartReceivingStatus catalogPartId={selectedItem.catalogPartId} locationId={selectedLocation.locationId} uomCode={selectedItem.uomCode} refreshKey={refreshKey} readOnly={selectedLocationReadOnly} onPutAway={() => setShelvingOpen(true)} />
               <PartCommercialDetails key={`${selectedItem.catalogPartId}:${selectedLocation.locationId}`} part={selectedItem} location={selectedLocation} readOnly={selectedLocationReadOnly} manageableLocationIds={manageableLocationIds} onChanged={() => setRefreshKey((value) => value + 1)} />
             </div> : <>
@@ -797,6 +883,7 @@ export function InventoryWorkspace({ actorId = "", canApplyInventoryCount = fals
           </section> : null}
 
           {partDetailPage === "details" ? <section className="inventory-part-identity" aria-label="Part details">
+            <PartReportingFamily key={selectedItem.catalogPartId} catalogPartId={selectedItem.catalogPartId} />
             {partIdentityRefreshPending ? <p role="status">Refreshing…</p> : null}
             <PartIdentityEditor
               key={`${selectedItem.catalogPartId}:${selectedItem.version}:${partCompatibilityStamp(selectedItem)}`}
@@ -810,6 +897,8 @@ export function InventoryWorkspace({ actorId = "", canApplyInventoryCount = fals
         </> : null}
       </SecondaryDetailPanel> : null}
       </>}
+      {inventorySection === "stock" && bulkFillDialog ? <InventoryBulkFillDialog {...bulkFillDialog} actorId={actorId}
+        onClose={closeBulkFills} onChanged={() => setRefreshKey((value) => value + 1)} /> : null}
       {receivingPart ? <AddInventoryStockDialog part={receivingPart} locationParts={receivingPart.locationParts || []} actorId={actorId} locations={locations.filter((location) => !receivingPart.companyId || !location.companyId || location.companyId === receivingPart.companyId)} initialLocationId={receivingPart.receiptLocationId || (locationId !== "all" && locationId !== "master" ? locationId : "")} initialPositionId={receivingPart.receiptPositionId || ""} lockLocation={Boolean(receivingPart.lockReceiptLocation)} locationContextLabel={receivingPart.receiptPositionPath || ""} onClose={() => setReceivingPart(null)} onReceived={() => setRefreshKey((value) => value + 1)} /> : null}
     </OperationalCollectionPage>
   );

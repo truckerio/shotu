@@ -25,10 +25,10 @@ try {
  if (!safeName.test(name)) throw new Error('Invalid disposable database name.');
  await admin.query(`create database "${name}"`); created=true;
  await writeFile(config,JSON.stringify({DATABASE_URL:testUrl.href}),{mode:0o600});
- const env={...process.env,DATABASE_URL:testUrl.href,ASK_TEST_DATABASE_URL:testUrl.href,ASK_ANALYTICS_DATABASE_CONFIG:config,ASK_FINANCIAL_TEST_DB_CONFIG:config};
+ const env={...process.env,DATABASE_URL:testUrl.href,ASK_TEST_DATABASE_URL:testUrl.href,ASK_ANALYTICS_DATABASE_CONFIG:config,ASK_FINANCIAL_TEST_DB_CONFIG:config,RUN_BULK_FILL_INTEGRATION:'1'};
  run(['src/server/db/migrate.js'],env);
  run(['src/server/db/migrate.js'],env);
- run(['--test','--test-concurrency=1','src/server/db/repositories/ask.repo.test.js','src/server/modules/ask/ask.integration.test.js','src/server/modules/ask/ask-analytics.integration.test.js','src/server/modules/ask/ask-financial.service.test.js'],env);
+ run(['--test','--test-concurrency=1','src/server/db/repositories/ask.repo.test.js','src/server/modules/ask/ask.integration.test.js','src/server/modules/ask/ask-analytics.integration.test.js','src/server/modules/ask/ask-financial.service.test.js','src/server/modules/ask/ask-fills.service.test.js','src/server/modules/ask/ask-repair-costs.service.test.js','src/server/modules/ask/ask-history.service.test.js','src/server/modules/ask/ask-product-families.test.js','src/server/modules/inventory/inventory-bulk-fills.integration.test.js'],env);
 } finally {
  if (created && safeName.test(name)) await admin.query(`drop database "${name}" with (force)`);
  await admin.end(); await rm(directory,{recursive:true,force:true});

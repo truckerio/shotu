@@ -226,17 +226,35 @@ export async function listInspections(input, dependencies = {}) {
         or exists(select 1 from inspection_assignments restricted_assignment where restricted_assignment.inspection_id=inspection.id and restricted_assignment.company_id=inspection.company_id and restricted_assignment.mechanic_user_id=$12::uuid and restricted_assignment.active))
       and ($7='' or inspection.inspection_number ilike '%'||$7||'%' or coalesce(inspection.asset_snapshot->>'unitNo','') ilike '%'||$7||'%' or coalesce(inspection.asset_snapshot->>'vin','') ilike '%'||$7||'%' or coalesce(inspection.asset_snapshot->>'licensePlate','') ilike '%'||$7||'%')
       and ($8::timestamptz is null or (inspection.updated_at,inspection.id)${ascending ? ">" : "<"}($8::timestamptz,$9::uuid))`;
-  const order = `inspection.updated_at ${ascending ? "asc" : "desc"},inspection.id ${ascending ? "asc" : "desc"}`;
+  const recordValues=[];
+  const recordClauses=[];
+  const parameter=value=>{
+    recordValues.push(value);
+    return "$"+(values.length+recordValues.length+(paged?1:0));
+  };
+  if (input.recordIds?.length) recordClauses.push(`inspection.id=any(${parameter(input.recordIds)}::uuid[])`);
+  if (input.relatedAssetId) recordClauses.push(`inspection.asset_id=${parameter(input.relatedAssetId)}::uuid`);
+  if (input.recordPeriod) {
+    const field=input.recordDateBasis==="completed" ? "inspection.completed_at" : "inspection.requested_at";
+    const from=parameter(input.recordPeriod.from);
+    const to=parameter(input.recordPeriod.to);
+    const timezone=parameter(input.recordPeriod.timezone);
+    recordClauses.push(`${field} >= (${from}::date::timestamp at time zone ${timezone}) and
+      ${field} < ((${to}::date+1)::timestamp at time zone ${timezone})`);
+  }
+  const recordFilter=recordClauses.length ? " and "+recordClauses.join(" and ") : "";
+  const sortField=input.recordDateBasis==="completed" ? "completed_at" : "updated_at";
+  const order = `inspection.${sortField} ${ascending ? "asc" : "desc"},inspection.id ${ascending ? "asc" : "desc"}`;
   if (paged) {
     const offset = (input.page - 1) * input.limit;
-    const result = await run(`with filtered as (select inspection.* from inspections inspection ${where}),
+    const result = await run(`with filtered as (select inspection.* from inspections inspection ${where}${recordFilter}),
       totals as (select count(*)::bigint as total from filtered),
-      selected as (select * from filtered order by updated_at ${ascending ? "asc" : "desc"},id ${ascending ? "asc" : "desc"} limit $10 offset $14)
-      select ${projection},totals.total from totals left join selected inspection on true order by ${order}`, [...values, offset]);
+      selected as (select * from filtered order by ${sortField} ${ascending ? "asc" : "desc"},id ${ascending ? "asc" : "desc"} limit $10 offset $14)
+      select ${projection},totals.total from totals left join selected inspection on true order by ${order}`, [...values, offset, ...recordValues]);
     const total = Number(result.rows[0]?.total || 0);
     return { items: result.rows.filter((row) => row.id).map(publicSummary), page: input.page, total, pageCount: Math.ceil(total / input.limit), nextCursor: null };
   }
-  const result = await run(`select ${projection} from inspections inspection ${where} order by ${order} limit $10`, values);
+  const result = await run(`select ${projection} from inspections inspection ${where}${recordFilter} order by ${order} limit $10`, [...values, ...recordValues]);
   const hasMore = result.rows.length > input.limit; const rows = result.rows.slice(0,input.limit); const last = rows.at(-1);
   return { items: rows.map(publicSummary), nextCursor: hasMore && last ? encodeInspectionCursor(last) : null };
 }

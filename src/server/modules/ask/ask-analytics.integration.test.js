@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import pg from 'pg';
-import { executeAskPlan } from './ask-analytics.service.js';
+import { executeAskPlan, resolveAskEntities } from './ask-analytics.service.js';
+import { PRODUCT_FAMILIES } from '../../../../shared/product-families.js';
 
 const configPath=process.env.ASK_ANALYTICS_DATABASE_CONFIG;
 test('fixed analytics queries execute against a migrated disposable PostgreSQL database', {skip:!configPath}, async()=>{
@@ -37,21 +38,29 @@ test('stock and workorder totals reconcile on isolated temporary records', {skip
  const scope={companyId,locationIds:[yard]};
  try {
   await db.query('begin');
-  await db.query('create temporary table parts_catalog(id uuid, company_id uuid, part_number text) on commit drop');
+  await db.query("create temporary table parts_catalog(id uuid, company_id uuid, part_number text, tracking_mode text default 'aggregate') on commit drop");
   await db.query('create temporary table inventory_items(company_id uuid, location_id uuid, catalog_part_id uuid, source_provider text, uom_code text, quantity_on_hand numeric, quantity_reserved numeric) on commit drop');
   await db.query('create temporary table workorder_aggregate_part_usages(id uuid,company_id uuid,location_id uuid,workorder_id uuid,catalog_part_id uuid,quantity numeric,adjustment_total numeric,uom_code text,consumed_at timestamptz,status text) on commit drop');
-  await db.query('create temporary table workorder_serialized_part_usages(id uuid,company_id uuid,location_id uuid,workorder_id uuid,catalog_part_id uuid,uom_code text,status text) on commit drop');
+  await db.query('create temporary table workorder_serialized_part_usages(id uuid,company_id uuid,location_id uuid,workorder_id uuid,catalog_part_id uuid,uom_code text,status text,unit_id uuid) on commit drop');
   await db.query('create temporary table inventory_unit_events(company_id uuid,usage_id uuid,event_type text,created_at timestamptz) on commit drop');
   await db.query('create temporary table inventory_reuse_cases(company_id uuid,usage_id uuid,installation_status text) on commit drop');
-  await db.query('create temporary table inventory_stock_movements(company_id uuid,usage_id uuid,movement_type text,quantity_delta numeric,idempotency_key text) on commit drop');
-  await db.query('create temporary table assets(id uuid, company_id uuid, unit_no text) on commit drop');
+  await db.query('create temporary table inventory_stock_movements(company_id uuid,usage_id uuid,movement_type text,quantity_delta numeric,idempotency_key text,fill_event_id uuid) on commit drop');
+  await db.query('create temporary table inventory_bulk_fill_events(id uuid,company_id uuid,location_id uuid,catalog_part_id uuid,asset_id uuid,quantity numeric,uom_code text,occurred_at timestamptz) on commit drop');
+  await db.query('create temporary table inventory_bulk_fill_voids(company_id uuid,fill_event_id uuid) on commit drop');
+  await db.query('create temporary table inventory_bulk_fill_cost_allocations(company_id uuid,fill_event_id uuid,quantity numeric,unit_cost numeric,currency text) on commit drop');
+  await db.query(`create temporary view inventory_bulk_fill_evidence as
+    select e.*,'standalone'::text as source_kind,case when v.fill_event_id is null then 'confirmed' else 'voided' end as evidence_status
+    from inventory_bulk_fill_events e join inventory_stock_movements m on m.company_id=e.company_id and m.fill_event_id=e.id and m.movement_type='issue' and m.quantity_delta=-e.quantity
+    left join inventory_bulk_fill_voids v on v.company_id=e.company_id and v.fill_event_id=e.id;
+    create temporary view inventory_confirmed_bulk_fill_events as select * from inventory_bulk_fill_evidence where evidence_status='confirmed';`);
+  await db.query('create temporary table assets(id uuid, company_id uuid, unit_no text, unit_type text, location_id uuid, vin text, name text) on commit drop');
   await db.query('create temporary table operational_workorders(id uuid, company_id uuid, location_id uuid, asset_id uuid, status text, created_at timestamptz, closed_at timestamptz) on commit drop');
   await db.query('create temporary table inventory_purchase_delivery_lines(id uuid,company_id uuid,delivery_id uuid,purchase_line_id uuid,receipt_line_id uuid,usable_quantity numeric,uom_code text) on commit drop');
   await db.query('create temporary table inventory_purchase_deliveries(id uuid,company_id uuid,location_id uuid,order_id uuid,status text,received_at timestamptz) on commit drop');
   await db.query('create temporary table inventory_purchase_lines(id uuid,company_id uuid,order_id uuid,catalog_part_id uuid,part_number text) on commit drop');
   await db.query('create temporary table inventory_purchase_orders(id uuid,company_id uuid,supplier_id uuid) on commit drop');
   await db.query('create temporary table inventory_suppliers(id uuid,company_id uuid,name text) on commit drop');
-  await db.query('create temporary table inventory_receipt_lines(id uuid,company_id uuid,catalog_part_id uuid,currency text,unit_cost numeric) on commit drop');
+  await db.query("create temporary table inventory_receipt_lines(id uuid,company_id uuid,catalog_part_id uuid,currency text,unit_cost numeric,uom_code text default 'gal') on commit drop");
   await db.query(`insert into inventory_suppliers values ('10000000-0000-4000-8000-000000000001',$1,'Vendor')`,[companyId]);
   await db.query(`insert into inventory_purchase_orders values ('10000000-0000-4000-8000-000000000002',$1,'10000000-0000-4000-8000-000000000001')`,[companyId]);
   await db.query(`insert into inventory_purchase_lines values ('10000000-0000-4000-8000-000000000003',$1,'10000000-0000-4000-8000-000000000002',$2,'DEF')`,[companyId,part]);
@@ -97,7 +106,7 @@ test('stock and workorder totals reconcile on isolated temporary records', {skip
   const partialUsd=(await run('received_value')).metrics.find(m=>m.currency==='USD');
   assert.equal(partialUsd.value,'7.82'); assert.equal(partialUsd.unknownCount,'1');
   const yard2='44444444-4444-4444-8444-444444444444', va='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',vb='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
-  await db.query(`insert into assets values ($1,$3,'Truck A'),($2,$3,'Truck B')`,[va,vb,companyId]);
+  await db.query(`insert into assets(id,company_id,unit_no,unit_type,location_id) values ($1,$3,'Truck A','Truck',$4),($2,$3,'Truck B','Trailer',$4)`,[va,vb,companyId,yard]);
   await db.query(`insert into operational_workorders values ('90000000-0000-4000-8000-000000000001',$1,$2,$4,'closed','2026-12-01Z','2026-12-01Z'),('90000000-0000-4000-8000-000000000002',$1,$3,$4,'closed','2026-12-01Z','2026-12-01Z'),('90000000-0000-4000-8000-000000000003',$1,$2,$5,'closed','2026-12-01Z','2026-12-01Z')`,[companyId,yard,yard2,va,vb]);
   await db.query(`insert into workorder_aggregate_part_usages values ('90000000-0000-4000-8000-000000000004',$1,$2,'90000000-0000-4000-8000-000000000001',$4,6,0,'gal','2026-12-01Z','consumed'),('90000000-0000-4000-8000-000000000005',$1,$3,'90000000-0000-4000-8000-000000000002',$4,6,0,'gal','2026-12-01Z','consumed'),('90000000-0000-4000-8000-000000000006',$1,$2,'90000000-0000-4000-8000-000000000003',$4,10,0,'gal','2026-12-01Z','consumed')`,[companyId,yard,yard2,part]);
   const multiContext={...context,locationIds:new Set([yard,yard2])}; const multiScope={companyId,locationIds:[yard,yard2]};
@@ -106,6 +115,83 @@ test('stock and workorder totals reconcile on isolated temporary records', {skip
   assert.deepEqual(ranking.tables[0].rows.filter(row=>row.vehicleId).slice(0,2).map(row=>[row.vehicle,row.value]),[['Truck A','12'],['Truck B','10']]);
   const truckA=ranking.charts.find(chart=>chart.title.includes('by vehicle')).points.find(point=>point.label==='Truck A');
   assert.equal(truckA.filter.vehicleId,va);
+
+  const jobsBefore=await executeAskPlan({...base,metric:'consumed_jobs',groupBy:['vehicle']},multiScope,multiContext,{client:multiClient,authorizeProductModule:async()=>({})});
+  const fill='90000000-0000-4000-8000-000000000007', correctedFill='90000000-0000-4000-8000-000000000008';
+  await db.query(`insert into inventory_bulk_fill_events values($1,$3,$4,$5,$6,2,'gal','2026-12-01T12:00:00Z'),($2,$3,$4,$5,$6,100,'gal','2026-12-01T12:00:00Z')`,[fill,correctedFill,companyId,yard,part,va]);
+  await db.query(`insert into inventory_stock_movements(company_id,movement_type,quantity_delta,fill_event_id) values($1,'issue',-2,$2),($1,'issue',-100,$3)`,[companyId,fill,correctedFill]);
+  await db.query('insert into inventory_bulk_fill_voids values($1,$2)',[companyId,correctedFill]);
+  await db.query("insert into inventory_bulk_fill_cost_allocations values($1,$2,2,4,'USD')",[companyId,fill]);
+  const combined=await executeAskPlan({...base,metric:'consumed_quantity',groupBy:['vehicle'],order:'value_desc'},multiScope,multiContext,{client:multiClient,authorizeProductModule:async()=>({})});
+  assert.equal(combined.tables[0].rows.find(row=>row.vehicleId===va).value,'14');
+  const jobsAfter=await executeAskPlan({...base,metric:'consumed_jobs',groupBy:['vehicle']},multiScope,multiContext,{client:multiClient,authorizeProductModule:async()=>({})});
+  assert.deepEqual(jobsAfter.tables[0].rows.map(row=>[row.vehicleId,row.value]),jobsBefore.tables[0].rows.map(row=>[row.vehicleId,row.value]),'Standalone fills cannot become fictitious jobs');
+  const filled=await executeAskPlan({...base,metric:'fill_events',groupBy:[]},multiScope,multiContext,{client:multiClient,authorizeFillAccess:async()=>({companyId,company:{name:'Test'},locations:[{id:yard,name:'Chino'},{id:yard2,name:'Pomona'}]})});
+  assert.equal(filled.metrics[0].value,'1');
+  const fillCosts=await executeAskPlan({...base,metric:'consumed_known_cost',currency:'USD',groupBy:['vehicle'],filters:{vehicleId:va}},multiScope,multiContext,{client:multiClient,authorizeProductModule:async()=>({})});
+  assert.equal(Number(fillCosts.metrics[0].value),8);
+  assert.ok(BigInt(fillCosts.metrics[0].unknownCount)>0n,'Missing workorder costs remain explicitly partial beside known fill costs');
+  await db.query('insert into inventory_bulk_fill_voids values($1,$2)',[companyId,fill]);
+  const afterCorrection=await executeAskPlan({...base,metric:'consumed_quantity',groupBy:['vehicle']},multiScope,multiContext,{client:multiClient,authorizeProductModule:async()=>({})});
+  assert.equal(afterCorrection.tables[0].rows.find(row=>row.vehicleId===va).value,'12');
+
+  const family=PRODUCT_FAMILIES.find(item=>item.code==='def');
+  const sensor='90000000-0000-4000-8000-000000000009';
+  await db.query('create temporary table parts_catalog_reporting_families(company_id uuid,catalog_part_id uuid,family_code text) on commit drop');
+  await db.query('insert into parts_catalog values ($1,$2,$3)',[sensor,companyId,'DEF-SENSOR']);
+  await db.query('insert into parts_catalog_reporting_families values ($1,$2,$3)',[companyId,part,family.code]);
+  await db.query('insert into parts_catalog_reporting_families values ($1,$2,$3)',['94444444-4444-4444-8444-444444444444',sensor,family.code]);
+  const familyStock=await executeAskPlan({...base,metric:'stock_available',groupBy:['partFamily'],
+    filters:{partFamilyId:family.id}},scope,context,{client});
+  assert.deepEqual(familyStock.tables[0].rows.map(row=>[row.partFamilyId,row.value]),[[family.id,'11.875']]);
+  const familyReceipts=await executeAskPlan({...base,metric:'received_quantity',groupBy:['month','partFamily'],
+    filters:{partFamilyId:family.id}},scope,context,{client});
+  assert.deepEqual(familyReceipts.tables[0].rows.map(row=>[row.month,row.partFamilyId,row.value]),[['2026-12-01',family.id,'6.125']]);
+  await db.query('update assets set unit_no=$1 where id=$2',['Truck A',vb]);
+  const [truckMatches,vehicleMatches]=await resolveAskEntities([{kind:'truck',text:'Truck A'},{kind:'vehicle',text:'Truck A'}],multiScope,{client:multiClient,context:multiContext});
+  assert.deepEqual(truckMatches.choices.map(choice=>choice.id),[va]);
+  assert.deepEqual(new Set(vehicleMatches.choices.map(choice=>choice.id)),new Set([va,vb]));
+  await db.query(`insert into workorder_aggregate_part_usages values
+    ('90000000-0000-4000-8000-000000000010',$1,$2,'90000000-0000-4000-8000-000000000001',$4,1,0,'gal','2026-12-02T21:00:00Z','consumed'),
+    ('90000000-0000-4000-8000-000000000011',$1,$2,'90000000-0000-4000-8000-000000000001',$5,80,0,'gal','2026-12-02T21:00:00Z','consumed'),
+    ('90000000-0000-4000-8000-000000000012',$1,$3,'90000000-0000-4000-8000-000000000001',$4,9,0,'gal','2026-12-03T21:00:00Z','consumed'),
+    ('90000000-0000-4000-8000-000000000013',$1,$2,'90000000-0000-4000-8000-000000000001',$4,4,0,'gal','2026-11-15T21:00:00Z','consumed'),
+    ('90000000-0000-4000-8000-000000000014',$1,$2,'90000000-0000-4000-8000-000000000001',$4,5,0,'L','2026-12-02T21:00:00Z','consumed')`,
+    [companyId,yard,yard2,part,sensor]);
+  const newFill='90000000-0000-4000-8000-000000000015';
+  await db.query(`insert into inventory_bulk_fill_events values($1,$2,$3,$4,$5,2,'gal','2026-12-02T12:00:00Z')`,[newFill,companyId,yard,part,va]);
+  await db.query(`insert into inventory_stock_movements(company_id,movement_type,quantity_delta,fill_event_id) values($1,'issue',-2,$2)`,[companyId,newFill]);
+  const options={client:multiClient,authorizeProductModule:async()=>({})};
+  const dated={...base,period:{from:'2026-12-01',to:'2026-12-06'},timezone:'America/Los_Angeles'};
+  const compared=await executeAskPlan({...dated,metric:'consumed_quantity',groupBy:['week','vehicle','partFamily'],
+    filters:{assetType:'Truck',partFamilyId:family.id},comparisonPeriod:{from:'2026-11-10',to:'2026-11-20'}},multiScope,multiContext,options);
+  assert.deepEqual(compared.tables.map(table=>table.rows.map(row=>[row.week,row.unit,row.value,row.vehicleId,row.partFamilyId]).sort()),[
+    [['2026-11-30','L','5',va,family.id],['2026-11-30','gal','12',va,family.id]],
+    [['2026-11-09','gal','4',va,family.id]],
+  ]);
+  assert.equal(compared.metrics.find(metric=>metric.id==='change:consumed_quantity:gal')?.value,'200.00');
+  assert.equal(compared.metrics.some(metric=>metric.id==='change:consumed_quantity:L'),false);
+  assert.ok(compared.notices.some(notice=>notice.includes('Assigned catalog parts in scope: DEF.')));
+  const chinoComparison=await executeAskPlan({...dated,metric:'consumed_quantity',groupBy:['vehicle'],
+    filters:{assetType:'Truck',partFamilyId:family.id},comparisonPeriod:{from:'2026-11-10',to:'2026-11-20'}},scope,context,
+    {client,authorizeProductModule:async()=>({})});
+  assert.deepEqual(chinoComparison.tables.map(table=>table.rows.find(row=>row.unit==='gal').value),['3','4']);
+  assert.deepEqual(chinoComparison.scope.locations.map(location=>location.id),[yard]);
+
+  const counts=await executeAskPlan({...dated,metric:'consumed_jobs',groupBy:['week','vehicle','partFamily'],
+    filters:{assetType:'Truck',partFamilyId:family.id}},multiScope,multiContext,options);
+  assert.equal(counts.tables[0].rows.length,1);
+  assert.equal(counts.tables[0].rows[0].value,'1','The same job contributes once despite multiple parts, dates and selected yards in one bucket');
+  assert.equal(counts.metrics.length,0,'Bucketed distinct counts cannot be summed as a total');
+  const countPoint=counts.charts.find(chart=>chart.title.includes('by week')).points[0];
+  assert.deepEqual(countPoint.filter.period,{from:'2026-12-01',to:'2026-12-06'});
+  assert.equal(countPoint.filter.partFamilyId,family.id);
+  const intersection=await executeAskPlan({...dated,metric:'consumed_quantity',groupBy:['month'],
+    filters:{partId:sensor,partFamilyId:family.id}},multiScope,multiContext,options);
+  assert.deepEqual(intersection.tables[0].rows,[],'An exact part cannot broaden a confirmed product family');
+  const familyFills=await executeAskPlan({...dated,metric:'fill_events',groupBy:['month','partFamily'],
+    filters:{assetType:'Truck',partFamilyId:family.id}},multiScope,multiContext,options);
+  assert.deepEqual(familyFills.tables[0].rows.map(row=>[row.month,row.partFamilyId,row.value]),[['2026-12-01',family.id,'1']]);
 
  } finally { await db.query('rollback');db.release();await pool.end(); }
 });

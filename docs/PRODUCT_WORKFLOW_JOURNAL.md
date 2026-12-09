@@ -1395,3 +1395,68 @@ scenarios/8PDFs; hosted timeoutnotreproduced. No product/test change justified.
 739fba4 failed job rerun; full74ccd00CI48205161337 SUCCESS. FinalCodea2ecec4
 CI48205605753 stillrunning withoutfailure. Remaining CI outcomes kept in private
 release task evidence; no blanket timeout increase or weakened assertions.
+
+## December8 — Complete Ask coverage authorized, local build
+F-ASKCOMPLETE01 records requested expansion separately from deployedbb230d4.
+Threeboundedteamtracks ownrecord/help, cost/history, and fluidfills; rootintegrates
+contracts/UI/readers/testing. Initiallocaltabwasstale; freshreloadshows current
+Askbaselinehelpworks. Sourcecode gaps separatelyaudited beforechanges. Existing
+demo DB overrideconfirmedwithactivePID1002, privatebackup+259table/1955rowbaseline
+captured beforeadditivemigrations. No existingbusinesswrites. DisposableAskDB21/21
+passed afternewreaderfixtures; fullschema233/relatedlookup work stillinprogress.
+No productionchange, imports, commits/push/deploy inthis build.
+
+December8 expanded Ask local final checks: F-ASKCOMPLETE01/F-ASKREVIEW01 cover
+scoped record families, explicit workflow help, comparisons, calendar grains,
+reviewed product groups, recorded fills and reviewed actual repair evidence.
+Independent review drove source authorization, duplicate-cost, stale-attestation,
+Odoo lifecycle, choice replay and context-reference corrections with RED/GREEN.
+F-ASKKEYBOARD01 records test direct-focus mistake; genuine grid navigation and
+independent actualTab entry pass; no speculative product focus workaround retained.
+Current real localhost4173 same preserved demo DB: OpenAI purchase8323.97Chino,
+18116.16bothyards with5unknown source costs disclosed, correct November/October
+comparison,1440x900/390x844 no page overflow. CSV and1/2pageLetterPDFs downloaded
+and rendered with readable values. Saved part lookup/history/refresh and exact
+Stock source21gal, Office reporting group readonly verified; originalpartnotedited.
+Current QAOnly role correctly denies other DEMO company scope. Fresh disposable
+production app verifies customer/vehicle/record privacy and first-touch/mouse part
+source, fill stock conservation, classification replay, actualcost review/reload,
+and approval-required/free estimate/invoice/PDF flows. Fullverify4412pass/200guarded
+skips and29AskDBpassed before latest offlinehelp43+ReportsPASS; final rerunpending.
+Baseline correction:9ephemeral auth_session rows were included in initial1955;
+one session renewed timestamps, all1946non-session rows/258tables and196existing
+artifact files unchanged. No stockwrites/imports/stagingdeploy/commit/push.
+
+December8 closure: F-ASKCOMPLETE01, F-ASKREVIEW01 and F-ASKKEYBOARD01 are now
+FIXED HISTORY for local verification. Final frozen97-path d7f816c5 source passes
+npm run verify:4415unit checks/200guarded skips, units60, backup5, performance13,
+syntax/build; freshAskDB29/29zero skips. Both independent reviewers PASS. Last
+known-process offline-help correction passes Reports fullbrowser and focused43;
+both approval/free customerportal flows and PDFs pass. Original saved comparison
+refreshed after final cold backend restart returns18116.16USD with both yards.
+Full final business/artifact preservation checks pass; auth session renewal is
+separately classified, not hidden as a business-data match. No staged changes,
+commits, pushes or deployments. Odoo connection/import and missing historical
+facts remain separate existing concerns. Runtime localhost4173 retains configured
+integrations but unrelated scheduled workers are paused during preserved-data QA.
+
+December8–9 Ask report UI refinement (F-20261208-ASKUI01): current localhost
+comparison showed repeated title/date/chart sections and all methodology text.
+Requested answer-first layout with supporting disclosure, preserving source facts.
+Local implementation now shows KPIs and one primary chart; rows/morecharts/data
+notes are native keyboard disclosures. Known/Unknown and structured partial-data
+labels remain visible. Record searches retain immediate rows AND coverage notices
+(the latter has a separate reproduced RED/GREEN guard).26focused browser checks
+pass at1440/390/320, chart originalindices retained, selected cohort prioritized;
+build and contrast/44px checks pass. Live and independent final verification pending.
+No stock, API, report definition/export changes, commit/push/deploy.
+
+December9 Ask UI closure F-20261208-ASKUI01: fixed locally.27focused browser tests,
+build, independent review and prior canonical Reports API/browser pass. Source-
+evidence warnings stay visible; normal notes/rawrows/extra charts are progressive
+disclosures. Real390x844/1440x900 views have one main chart and no horizontal
+overflow. Mobile exported actions share one44px row after scoped legacy CSS fix
+with true stylesheet RED/GREEN. Live saved/provider report18116.16USD, chart
+Chino drilldown8323.97, keyboard2rowdetails/Aboutnotes and CSV/PDF downloads work.
+Original289 excluded files and1946persistentrows/258tables unchanged. No backend,
+report/export data, inventory, env, commit/push/deploy changes; staging not claimed.

@@ -3,11 +3,12 @@ import { listProductModuleAccessRules } from '../../db/repositories/product-modu
 import { withReportReadTransaction } from '../reports/reports.service.js';
 import { authorizeAskScope, authorizeAskPlanAccess, resolveAskEntities, executeAskPlan } from './ask-analytics.service.js';
 import { authorizeAskAccess, currentAskContext, listAskContext } from './ask-access.js';
-import { unsupportedAskRequest } from './ask-capability-guard.js';
 import { requireCurrentChoiceAuthorization } from './ask-choice-access.js';
 import { parseReportAction, deriveReportAction } from './ask-actions.js';
 import { answerWorkorderContext, authorizeContextRecord } from './ask-context.js';
-import { answerAppHelp } from './ask-help.service.js';
+import { answerScopedAppHelp } from './ask-help.service.js';
+import { lookupAskRecords, authorizeAskRecordResult, parseRecordAction } from './ask-record-lookup.js';
+import { explicitRecordQuery, hasReportQualifiers, parseRecordQuery } from './ask-record-query.js';
 import { interpretAsk } from './ask-provider.js';
 import * as repo from '../../db/repositories/ask.repo.js';
 
@@ -15,7 +16,70 @@ function budgetClient(client,milliseconds) {
   const deadline=Date.now()+milliseconds;
   return {query:async (...args)=>{const remaining=deadline-Date.now(); if(remaining<=0) throw Object.assign(new Error('The report took too long.'),{code:'ASK_TIME_LIMIT'}); await client.query("select set_config('statement_timeout',$1,true)",[String(Math.min(5000,remaining))]); try {return await client.query(...args);} catch(error) {if(error.code==='57014') throw Object.assign(new Error('The report took too long.'),{code:'ASK_TIME_LIMIT'}); throw error;}}};
 }
-export async function authorizeConversation(row,context,{financial=false,plans=[],records=[],lookups=[],...dependencies}={}) {
+const scalarFilters={
+  part:'partId',supplier:'supplierId',truck:'vehicleId',vehicle:'vehicleId',customer:'customerId',partFamily:'partFamilyId',
+};
+
+const reportFilterResets=[
+  ['partId',/\b(?:all|any)\s+parts?\b|\bclear\s+(?:the\s+)?part\s+filter\b/i],
+  ['vehicleId',/\b(?:all|any)\s+(?:trucks?|vehicles?)\b|\bclear\s+(?:the\s+)?vehicle\s+filter\b/i],
+  ['supplierId',/\b(?:all|any)\s+suppliers?\b|\bclear\s+(?:the\s+)?supplier\s+filter\b/i],
+  ['customerId',/\b(?:all|any)\s+customers?\b|\bclear\s+(?:the\s+)?customer\s+filter\b/i],
+  ['partFamilyId',/\b(?:all|any)\s+(?:parts?|part families)\b|\bclear (?:the )?part family filter\b/i],
+  ['assetType',/\b(?:all|any) (?:vehicle types?|asset types?|unit types?|vehicles|units)\b|\b(?:clear|remove|drop) (?:the )?(?:vehicle|asset|unit) type (?:filter|restriction)\b/i],
+];
+
+function reportRequestState(text,clarificationContext,choice) {
+  if (choice?.pending?.reportRequest) return choice.pending.reportRequest;
+  const question=text.slice(0,2000);
+  const originalQuestion=clarificationContext?.originalQuestion || question;
+  const instruction=clarificationContext ? `${originalQuestion} ${question}` : question;
+  return {
+    originalQuestion,
+    expandLocations:/\b(?:all|every|each)\s+(?:shops?|yards?|locations?)\b/i.test(instruction),
+    clearComparison:/\b(?:without (?:the )?(?:period |date )?comparison|(?:clear|remove|drop|stop|cancel) (?:the )?comparison|(?:only|just) (?:the )?(?:current|primary|main) (?:period|dates))\b/i.test(instruction),
+    clearFilters:reportFilterResets.filter(([,pattern])=>pattern.test(instruction)).map(([key])=>key),
+  };
+}
+
+function entityLabel(kind) {
+  return kind==='partFamily' ? 'part family' : kind;
+}
+
+function chooseReportEntities(resolutions,selections,scalarSelections) {
+  const locationIds=new Set();
+  const groups=new Map();
+  for (const [index,item] of resolutions.entries()) {
+    if (item.unsupported || !item.choices.length) return {missing:item.kind};
+    const selectedId=selections[index];
+    const selected=selectedId && item.choices.find(candidate=>candidate.id===selectedId);
+    if (item.kind==='location') {
+      if (!selected && (selectedId || item.overflow || item.choices.length!==1)) return {index,kind:item.kind,choices:item.choices};
+      locationIds.add((selected || item.choices[0]).id);
+      continue;
+    }
+    const filter=scalarFilters[item.kind];
+    if (!filter) return {missing:item.kind};
+    const group=groups.get(filter) || {index,kind:filter==='vehicleId'?'vehicle':item.kind,choices:new Map(),overflow:false};
+    // Preserve the exact choice made by older runs that recorded scalar
+    // selections at the search index. New scalar choices apply to the group.
+    for (const candidate of selected ? [selected] : item.choices) group.choices.set(candidate.id,candidate);
+    group.overflow ||= !selected && (Boolean(selectedId) || item.overflow);
+    groups.set(filter,group);
+  }
+  const filters={};
+  for (const [filter,group] of groups) {
+    const selectedId=scalarSelections[filter];
+    const selected=selectedId && group.choices.get(selectedId);
+    if (!selected && (selectedId || group.overflow || group.choices.size!==1)) {
+      return {index:group.index,kind:group.kind,choices:[...group.choices.values()].slice(0,10),scalarFilter:filter};
+    }
+    filters[filter]=(selected || group.choices.values().next().value).id;
+  }
+  return {locationIds,filters};
+}
+
+export async function authorizeConversation(row,context,{financial=false,plans=[],records=[],lookups=[],recordLookups=[],...dependencies}={}) {
   const scope={companyId:row.company_id || row.companyId,locationIds:row.location_ids || row.locationIds};
   await withReportReadTransaction(dependencies,async rawClient=>{
     const client=budgetClient(rawClient,5000);
@@ -35,9 +99,36 @@ export async function authorizeConversation(row,context,{financial=false,plans=[
     }
   });
   for (const record of records) await authorizeContextRecord(record,scope,context,dependencies);
+  const distinctLookups=new Map(recordLookups.map(lookup=>[JSON.stringify(lookup),lookup]));
+  for (const lookup of distinctLookups.values()) await authorizeAskRecordResult(lookup,scope,context,dependencies);
 }
 export async function executeAskQuestion(run,context,dependencies={}) {
-  const unsupported=unsupportedAskRequest(run.text); if (unsupported) return unsupported;
+  const scope={companyId:run.companyId,locationIds:run.locationIds,timezone:run.timezone || 'UTC'};
+  const prior=run.input_context?.priorPlan || null;
+  const latest=run.input_context?.latest || null;
+  const recordAction=parseRecordAction(run.choiceId);
+  if (/^record-(?:choice|refresh):/i.test(run.choiceId || '') && !recordAction) {
+    return {type:'unavailable',text:'That record action is no longer available. Please ask again.',sources:[]};
+  }
+  if (recordAction?.type==='record-refresh') {
+    const source=await (dependencies.getRun || repo.getAskRun)(recordAction.id,run.ownerId,dependencies.pool);
+    if (source?.conversation_id!==run.conversation_id || source.result?.type!=='record_lookup' || new Date(source.created_at)>new Date(run.created_at)) {
+      return {type:'unavailable',text:'That record lookup is no longer available.',sources:[]};
+    }
+    for (const access of recordAuthorization(source.result)) await authorizeAskRecordResult(access,scope,context,dependencies);
+    const saved=source.result.recordQuery;
+    const query=parseRecordQuery(saved) || (saved?.kind==='customer' && parseRecordQuery({...saved,mode:'list',customer:null}));
+    if (!query) return {type:'unavailable',text:'That record lookup is no longer available.',sources:[]};
+    return lookupAskRecords(query,scope,context,dependencies,source.result.recordSelection);
+  }
+  if (recordAction?.type==='record-choice') {
+    const pending=latest?.recordPending;
+    if (!pending || !latest.choices?.some(choice=>choice.id===run.choiceId)) {
+      return {type:'unavailable',text:'That record choice is no longer available. Please ask again.',sources:[]};
+    }
+    await authorizeAskRecordResult(latest.recordAccess,scope,context,dependencies);
+    return lookupAskRecords(pending.query,scope,context,dependencies,{stage:pending.stage,id:recordAction.id,customerId:pending.customerId,vehicleId:pending.vehicleId});
+  }
   if (/^(?:report|refresh):/i.test(run.choiceId || '')) {
     const action=parseReportAction(run.choiceId);
     const source=action && await repo.getAskRun(action.id,run.ownerId,dependencies.pool);
@@ -51,20 +142,50 @@ export async function executeAskQuestion(run,context,dependencies={}) {
       return report.type==='unavailable' ? report : {type:'report',text:report.title || 'Report ready.',sources:report.sources || [],plan,report};
     });
   }
-  const prior=run.input_context?.priorPlan || null;
-  const latest=run.input_context?.latest || null;
+  const directRecord=explicitRecordQuery(run.text,{timezone:scope.timezone,now:dependencies.now?.() || new Date()});
   const pendingClarification=latest?.type==='clarification' && latest.clarificationContext && !run.choiceId;
-  if (!pendingClarification) {
-    const contextual=await answerWorkorderContext(run,context,dependencies);
-    if(contextual) return contextual;
-    const help=answerAppHelp(run.text);
+  if (!run.choiceId) {
+    if (run.context?.kind==='workorder' && /^(?:open|show(?: me)?|find) (?:this|the current) work ?order[?.]?$/i.test(run.text.trim())) {
+      const record={kind:'workorder',id:run.context.id};
+      await authorizeContextRecord(record,scope,context,dependencies);
+      return lookupAskRecords({kind:'workorder',query:'',mode:'single',customer:null},scope,context,dependencies,{stage:'record',id:record.id});
+    }
+    if (directRecord) {
+      const current=latest?.recordSelection;
+      const referentialHistory=directRecord.kind==='vehicle_history' && !directRecord.filters?.unit;
+      const selectedUnit=referentialHistory && current && (
+        (current.stage==='record' && latest.recordAccess?.kind==='vehicle') || current.stage==='vehicle'
+      );
+      if (selectedUnit) {
+        for (const access of recordAuthorization(latest)) await authorizeAskRecordResult(access,scope,context,dependencies);
+      }
+      let vehicleId=selectedUnit ? current.id : null;
+      if (referentialHistory && !vehicleId && run.context?.kind==='workorder') {
+        const job=await authorizeContextRecord({kind:'workorder',id:run.context.id},scope,context,dependencies);
+        vehicleId=job.assetId || job.asset?.id || null;
+      }
+      return lookupAskRecords(directRecord,scope,context,dependencies,vehicleId?{stage:'vehicle',id:vehicleId}:null);
+    }
+    if (!pendingClarification && !hasReportQualifiers(run.text)) {
+      const contextual=await answerWorkorderContext(run,context,dependencies);
+      if (contextual) return contextual;
+    }
+    const help=await answerScopedAppHelp(run.text,scope,context,{},dependencies);
     if(help) return help;
+    const pending=latest?.recordPending;
+    if (pending?.query && !hasReportQualifiers(run.text) && run.text.trim().length<=120 && !/[?]/.test(run.text)
+      && !/^(how|where|what|when|why|can|could|find|show|list)\b/i.test(run.text)) {
+      if (latest.recordAccess) await authorizeAskRecordResult(latest.recordAccess,scope,context,dependencies);
+      const value=run.text.trim();
+      const query=pending.stage==='vehicle' ? {...pending.query,filters:{status:null,period:null,...pending.query.filters,unit:value}}
+        : {...pending.query,[pending.stage==='customer' ? 'customer' : 'query']:value};
+      return lookupAskRecords(query,scope,context,dependencies);
+    }
   }
   if (run.choiceId && latest?.pending) requireCurrentChoiceAuthorization(latest);
   const choice=run.choiceId && latest?.type==='clarification' && latest.choices?.some(item=>item.id===run.choiceId) ? latest : null;
   if (run.choiceId && !choice) return {type:'clarification',text:'That choice is no longer available. Please ask again.',sources:[]};
   if(choice?.pending?.accessPlan) await authorizeConversation(run,context,{...dependencies,financial:true,plans:[choice.pending.accessPlan],lookups:choice.authorizationMetadata ? [choice.authorizationMetadata] : []});
-  if (prior) await authorizeConversation(run,context,{...dependencies,financial:true,plans:[prior]});
   let clarificationContext;
   if (pendingClarification) {
     const saved=latest.clarificationContext;
@@ -72,39 +193,112 @@ export async function executeAskQuestion(run,context,dependencies={}) {
     if(exchanges.length && exchanges.at(-1).answer===null) exchanges.at(-1).answer=run.text.slice(0,2000);
     clarificationContext={originalQuestion:String(saved.originalQuestion || '').slice(0,2000),exchanges};
   }
-  const interpretation=choice?.pending?.interpretation || await (dependencies.interpret || interpretAsk)({question:run.text,previousPlan:prior,period:prior?.period || run.period,initialFilters:prior?.filters || run.initial_filters,currency:prior?.currency || run.currency,timezone:run.timezone || 'UTC',clarificationContext},dependencies);
+  let previousRecord,previousSelection;
+  if (latest?.recordAccess) {
+    try {
+      for (const access of recordAuthorization(latest)) await authorizeAskRecordResult(access,scope,context,dependencies);
+      previousRecord=parseRecordQuery(latest.recordQuery || latest.recordPending?.query) || undefined;
+      previousSelection=latest.recordSelection;
+    } catch(error) {
+      if (![403,404].includes(error?.statusCode)) throw error;
+    }
+  }
+  if (!previousRecord && run.context?.kind==='workorder' && /\b(?:this|current) work ?order\b/i.test(run.text)) {
+    const record={kind:'workorder',id:run.context.id};
+    const job=await authorizeContextRecord(record,scope,context,dependencies);
+    previousRecord=parseRecordQuery({kind:'workorder',query:job.serial || '',mode:'single',customer:null});
+    previousSelection={stage:'record',id:record.id};
+  }
+  let authorizedPrior=prior;
+  let priorAccessError;
+  if (prior) {
+    try { await authorizeConversation(run,context,{...dependencies,financial:true,plans:[prior]}); }
+    catch(error) {
+      if (![403,404].includes(error?.statusCode)) throw error;
+      authorizedPrior=null;
+      priorAccessError=error;
+      if (choice) throw error;
+    }
+  }
+  const interpretation=choice?.pending?.interpretation || await (dependencies.interpret || interpretAsk)({question:run.text,previousPlan:authorizedPrior,previousRecord,period:authorizedPrior?.period || run.period,initialFilters:authorizedPrior?.filters || run.initial_filters,currency:authorizedPrior?.currency || run.currency,timezone:run.timezone || 'UTC',clarificationContext},dependencies);
+  if (interpretation.intent==='help') return answerScopedAppHelp(run.text,scope,context,{classified:true,topic:interpretation.topic},dependencies);
+  if (interpretation.intent==='record') {
+    const {intent,...record}=interpretation;
+    const query=parseRecordQuery(record);
+    if (!query) return {type:'unavailable',text:'That record type does not support the requested filter. Try its record name or number, a supported status, or a valid date range.',sources:[]};
+    const sameCustomer=['vehicle','invoice'].includes(query.kind) && query.customer && query.customer===previousRecord?.customer;
+    const pronoun=/\b(it|(?:this|that) (?:customer|unit|record|work ?order|inspection|invoice|order|part)|its)\b/i.test(run.text);
+    const sameUnit=previousRecord?.filters?.unit && query.filters?.unit===previousRecord.filters.unit;
+    const relatedUnit=['vehicle_history','inspection','workorder'].includes(query.kind)
+      && previousSelection && (sameUnit || (!query.filters?.unit && pronoun))
+      && (previousSelection.stage==='vehicle' || (previousSelection.stage==='record' && previousRecord?.kind==='vehicle'));
+    const retained=relatedUnit ? {stage:'vehicle',id:previousSelection.id}
+      : previousSelection?.stage==='customer' && sameCustomer ? previousSelection
+      : previousSelection?.stage==='record' && previousRecord?.kind===query.kind && !query.query && pronoun ? previousSelection : null;
+    const resolvedQuery=retained?.stage==='record' && !query.query ? {...query,query:previousRecord.query} : query;
+    return lookupAskRecords(resolvedQuery,scope,context,dependencies,retained);
+  }
+  if (priorAccessError) throw priorAccessError;
   const selections={...(choice?.pending?.selections || {})};
-  if(choice) {const [index,id]=run.choiceId.split(':'); selections[index]=id;}
+  const scalarSelections={...(choice?.pending?.scalarSelections || {})};
+  if (choice) {
+    const [index,id]=run.choiceId.split(':');
+    const filter=choice.pending.scalarFilter;
+    if (filter && Object.values(scalarFilters).includes(filter)) scalarSelections[filter]=id;
+    else selections[index]=id;
+  }
   if(interpretation.clarification) return {type:'clarification',text:interpretation.clarification,sources:[],clarificationContext:{originalQuestion:clarificationContext?.originalQuestion || run.text.slice(0,2000),exchanges:[...(clarificationContext?.exchanges || []),{question:interpretation.clarification,answer:null}].slice(-3)}};
+  const reportRequest=reportRequestState(run.text,clarificationContext,choice);
   return withReportReadTransaction(dependencies,async rawClient=>{
     const client=budgetClient(rawClient,45000);
-    const intentText=`${clarificationContext?.originalQuestion || ''} ${run.text}`;
-    const expand=/\b(?:all|every|each)\s+(?:shops?|yards?|locations?)\b/i.test(intentText);
-    const narrowed=prior?.locationIds;
+    const narrowed=authorizedPrior?.locationIds;
     const authorizedLocations=(await listAskContext(context,dependencies.pool)).locations.filter(location=>location.companyId===run.companyId).map(location=>location.id);
-    if (authorizedLocations.length>100) throw Object.assign(new Error('Too many locations.'),{code:'ASK_RESULT_TOO_LARGE'});
     const changingLocation=interpretation.entitySearch.some(search=>search.kind==='location');
-    const locationIds=expand || changingLocation ? authorizedLocations : Array.isArray(narrowed) && narrowed.length && narrowed.every(id=>authorizedLocations.includes(id)) ? narrowed : run.locationIds;
+    // The choice has already reauthorized every shop used by the original
+    // lookup. A later grant must not silently expand a pending lookup.
+    const replayedLocations=choice?.authorizationMetadata?.lookupLocationIds;
+    const locationIds=replayedLocations || (reportRequest.expandLocations || changingLocation ? authorizedLocations
+      : Array.isArray(narrowed) && narrowed.length && narrowed.every(id=>authorizedLocations.includes(id)) ? narrowed : run.locationIds);
+    if (locationIds.length>100) throw Object.assign(new Error('Too many locations.'),{code:'ASK_RESULT_TOO_LARGE'});
     let scope=await authorizeAskScope({companyId:run.companyId,locationIds},context,{client});
     if (interpretation.entitySearch.some(search=>search.kind==='truck' || search.kind==='vehicle')) {
       for (const location of scope.locations) await authorizeProductModule(context,{companyId:scope.companyId,locationId:location.id,moduleKey:'workorders'},'read',{listRules:params=>listProductModuleAccessRules(params,{query:client.query.bind(client)})});
     }
     const lookupLocationIds=[...scope.locationIds];
     const resolutions=await resolveAskEntities(interpretation.entitySearch,scope,{client,context});
-    const filters={...(prior?.filters || run.initial_filters || {})};
-    for(const [expression,key] of [[/\b(?:all|any)\s+parts?\b|\bclear\s+(?:the\s+)?part\s+filter\b/i,'partId'],[/\b(?:all|any)\s+(?:trucks?|vehicles?)\b|\bclear\s+(?:the\s+)?vehicle\s+filter\b/i,'vehicleId'],[/\b(?:all|any)\s+suppliers?\b|\bclear\s+(?:the\s+)?supplier\s+filter\b/i,'supplierId'],[/\b(?:all|any)\s+customers?\b|\bclear\s+(?:the\s+)?customer\s+filter\b/i,'customerId']]) if(expression.test(intentText)) delete filters[key];
-    for(const [index,item] of resolutions.entries()) {
-      const selected=selections[index] && item.choices.find(candidate=>candidate.id===selections[index]);
-      if(item.unsupported || !item.choices.length) { const question=`No matching ${item.kind} was found in the selected scope. Please specify it another way.`; return {type:'clarification',text:question,sources:[],clarificationContext:{originalQuestion:clarificationContext?.originalQuestion || run.text.slice(0,2000),exchanges:[...(clarificationContext?.exchanges || []),{question,answer:null}].slice(-3)}}; }
-      if(!selected && (item.overflow || item.choices.length!==1)) {
-        const accessPlan={...(interpretation.metrics.length===1 ? {metric:interpretation.metrics[0]} : {metrics:interpretation.metrics}),groupBy:interpretation.groupBy,filters:{},period:interpretation.period,timezone:run.timezone || 'UTC'};
-        return {type:'clarification',text:`Choose a ${item.kind}.`,sources:[],requiresFinancial:true,authorizationMetadata:{lookupLocationIds,lookupModules:interpretation.entitySearch.some(search=>['truck','vehicle','customer'].includes(search.kind)) ? ['workorders'] : []},choices:item.choices.map(candidate=>({id:`${index}:${candidate.id}`,label:candidate.label})),pending:{interpretation,selections,accessPlan}};
-      }
-      const id=(selected || item.choices[0]).id;
-      if(item.kind==='location') scope={...scope,locationIds:[id],locations:scope.locations.filter(location=>location.id===id)};
-      else filters[({part:'partId',supplier:'supplierId',truck:'vehicleId',vehicle:'vehicleId',customer:'customerId'})[item.kind]]=id;
+    const filters={...(authorizedPrior?.filters || run.initial_filters || {})};
+    const clearFilters=new Set(reportRequest.clearFilters);
+    for (const key of clearFilters) delete filters[key];
+    const comparisonPeriod=reportRequest.clearComparison ? null : interpretation.comparisonPeriod || authorizedPrior?.comparisonPeriod;
+    if (!clearFilters.has('assetType') && interpretation.assetType) filters.assetType=interpretation.assetType;
+
+    const resolved=chooseReportEntities(resolutions,selections,scalarSelections);
+    if (resolved.missing) {
+      const question=`No matching ${entityLabel(resolved.missing)} was found in the selected scope. Please specify it another way.`;
+      return {type:'clarification',text:question,sources:[],clarificationContext:{
+        originalQuestion:reportRequest.originalQuestion,
+        exchanges:[...(clarificationContext?.exchanges || []),{question,answer:null}].slice(-3),
+      }};
     }
-    const plan={...(interpretation.metrics.length===1 ? {metric:interpretation.metrics[0]} : {metrics:interpretation.metrics}),groupBy:interpretation.groupBy,filters,locationIds:scope.locationIds,...(interpretation.order ? {order:interpretation.order} : {}),period:interpretation.period,timezone:run.timezone || 'UTC',...((interpretation.currency || prior?.currency || run.currency) ? {currency:interpretation.currency || prior?.currency || run.currency} : {})};
+    if (resolved.choices) {
+      const accessPlan={...(interpretation.metrics.length===1 ? {metric:interpretation.metrics[0]} : {metrics:interpretation.metrics}),
+        groupBy:interpretation.groupBy,filters:{},period:interpretation.period,timezone:run.timezone || 'UTC'};
+      const label=entityLabel(resolved.kind);
+      return {
+        type:'clarification',text:resolved.scalarFilter ? `Choose one ${label} for this report.` : `Choose a ${label}.`,
+        sources:[],requiresFinancial:true,authorizationMetadata:{
+          lookupLocationIds,
+          lookupModules:interpretation.entitySearch.some(search=>['truck','vehicle','customer'].includes(search.kind)) ? ['workorders'] : [],
+        },
+        choices:resolved.choices.map(candidate=>({id:`${resolved.index}:${candidate.id}`,label:candidate.label})),
+        pending:{interpretation,selections,scalarSelections,scalarFilter:resolved.scalarFilter,accessPlan,reportRequest},
+      };
+    }
+    if (resolved.locationIds.size) {
+      scope={...scope,locationIds:[...resolved.locationIds],locations:scope.locations.filter(location=>resolved.locationIds.has(location.id))};
+    }
+    Object.assign(filters,resolved.filters);
+    const plan={...(interpretation.metrics.length===1 ? {metric:interpretation.metrics[0]} : {metrics:interpretation.metrics}),groupBy:interpretation.groupBy,filters,locationIds:scope.locationIds,...(comparisonPeriod?{comparisonPeriod}:{}),...(interpretation.order ? {order:interpretation.order} : {}),period:interpretation.period,timezone:run.timezone || 'UTC',...((interpretation.currency || authorizedPrior?.currency || run.currency) ? {currency:interpretation.currency || authorizedPrior?.currency || run.currency} : {})};
     const report=await executeAskPlan(plan,scope,context,{client});
     if(report.type==='unavailable') return report;
     return {type:'report',text:report.title || 'Report ready.',sources:report.sources || [],plan,report};
@@ -114,10 +308,15 @@ export function askWorkerDependencies(dependencies={}) {
   return {
     claim:()=>repo.claimAskRun(dependencies.pool),
     currentContext:id=>currentAskContext(id,dependencies.pool),
-    authorize:(run,context,result)=>{requireCurrentChoiceAuthorization(result); return authorizeConversation(run,context,{...dependencies,financial:result?.type==='report' || result?.requiresFinancial,plans:result?.type==='report' ? [result.plan] : result?.pending?.accessPlan ? [result.pending.accessPlan] : [],records:result?.accessRecord ? [result.accessRecord] : [],lookups:result?.authorizationMetadata ? [result.authorizationMetadata] : []});},
+    authorize:(run,context,result)=>{requireCurrentChoiceAuthorization(result); return authorizeConversation(run,context,{...dependencies,financial:result?.type==='report' || result?.requiresFinancial,plans:result?.type==='report' ? [result.plan] : result?.pending?.accessPlan ? [result.pending.accessPlan] : [],records:result?.accessRecord ? [result.accessRecord] : [],lookups:result?.authorizationMetadata ? [result.authorizationMetadata] : [],recordLookups:recordAuthorization(result)});},
     interpret:(run,context)=>executeAskQuestion(run,context,dependencies),
     finish:(id,token,result)=>repo.finishAskRun(id,token,result,dependencies.pool),
     fail:(id,token,error)=>repo.failAskRun(id,token,error,dependencies.pool),
     onError:dependencies.onError,
   };
+}
+
+export function recordAuthorization(result) {
+  if (result?.type==='record_lookup') return [result.recordAccess,...(result.recordRelatedAccess || [])];
+  return result?.recordPending && result.choices?.length ? [result.recordAccess] : [];
 }

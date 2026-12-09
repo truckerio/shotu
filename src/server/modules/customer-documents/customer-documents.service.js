@@ -853,3 +853,13 @@ export function customerDocumentRequestHash(value) {
 export function customerDocumentContentHash(value) {
   return canonicalFinancialHash(value);
 }
+
+export async function searchStaffInvoiceIdentities(context, input, dependencies = {}) {
+  requirePermission(context, PERMISSION.CUSTOMER_DOCUMENT_READ);
+  const roles = companyRoleScope(context, ["office", "admin"]);
+  if (!roles.companyIds.includes(input.companyId)) throw resourceNotFound("Customer document");
+  const admin = roles.adminCompanyIds.includes(input.companyId);
+  return (dependencies.search || repository.searchStaffInvoiceIdentities)({
+    ...input, locationIds:input.locationIds.filter(id=>admin || roles.locationIds.includes(id)),
+  }, dependencies);
+}

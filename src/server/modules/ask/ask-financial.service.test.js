@@ -13,8 +13,17 @@ test('balance rounds each issued total as canonical payments do and treats unkno
 });
 test('unsupported grouping and filters cannot reach a query',async()=>{
  const deps=stub([]);deps.client.query=()=>{throw Error('unexpected query')};
- assert.equal((await executeAskFinancialPlan({...plan,groupBy:['vehicle']},scope,{},deps)).type,'unavailable');
+ assert.equal((await executeAskFinancialPlan({...plan,groupBy:['supplier']},scope,{},deps)).type,'unavailable');
  assert.equal((await executeAskFinancialPlan({...plan,filters:{supplierId:co}},scope,{},deps)).type,'unavailable');
+});
+test('issued vehicle identity groups equal display labels separately and preserves unassigned invoices', async () => {
+ const records=[
+   {id:'a',asset_id:co,vehicle:'Truck 5',currency:'USD',total_amount:'10',confirmed:true},
+   {id:'b',asset_id:yard,vehicle:'Truck 5',currency:'USD',total_amount:'20',confirmed:true},
+   {id:'c',asset_id:null,vehicle:null,currency:'USD',total_amount:'5',confirmed:true},
+ ];
+ const result=await executeAskFinancialPlan({...plan,metric:'invoice_charges',groupBy:['vehicle']},scope,{},stub(records));
+ assert.deepEqual(result.tables?.[0].rows.map(row=>[row.vehicleId,row.vehicle,row.value]), [[co,'Truck 5','10.00'],[yard,'Truck 5','20.00'],[null,'Unassigned','5.00']]);
 });
 test('unconfirmed opening history prevents a misleading payment total',async()=>{
  const result=await executeAskFinancialPlan({...plan,metric:'payment_collected'},scope,{},stub([{count:'1'}]));
@@ -30,12 +39,12 @@ test('SQL respects invoice revisions, document payments, currencies and unknown 
  try {
   await client.query('begin');
   await client.query(`create temporary table customer_documents(id uuid,company_id uuid,location_id uuid,document_type text);
-   create temporary table customer_document_revisions(id uuid,company_id uuid,document_id uuid,revision_number integer,issued_at timestamptz,currency text,total_amount numeric,recipient_snapshot jsonb);
+   create temporary table customer_document_revisions(id uuid,company_id uuid,document_id uuid,revision_number integer,issued_at timestamptz,currency text,total_amount numeric,recipient_snapshot jsonb,snapshot jsonb default '{}');
    create temporary table customer_document_events(company_id uuid,revision_id uuid,event_type text);
    create temporary table customer_invoice_payment_events(company_id uuid,document_id uuid,kind text,amount numeric,occurred_on date);`);
   const ids=['aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb','cccccccc-cccc-4ccc-8ccc-cccccccccccc','dddddddd-dddd-4ddd-8ddd-dddddddddddd','eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee','ffffffff-ffff-4fff-8fff-ffffffffffff'];
   await client.query(`insert into customer_documents values ($1,$4,$5,'invoice'),($2,$4,$5,'invoice'),($3,$4,$5,'invoice')`,[ids[0],ids[1],ids[2],co,yard]);
-  await client.query(`insert into customer_document_revisions values
+  await client.query(`insert into customer_document_revisions(id,company_id,document_id,revision_number,issued_at,currency,total_amount,recipient_snapshot) values
     ($1,$7,$5,1,'2026-12-01Z','USD',100,'{"name":"QA A"}'),
     ($2,$7,$5,2,'2026-12-02Z','USD',120,'{"name":"QA A"}'),
     ($3,$7,$6,1,'2026-12-03Z','USD',50,'{"name":"QA B"}'),
@@ -50,10 +59,20 @@ test('SQL respects invoice revisions, document payments, currencies and unknown 
   const known=await executeAskFinancialPlan(plan,scope,{},deps);assert.equal(known.tables[0].rows[0].value,'145.00');
   const collected=await executeAskFinancialPlan({...plan,metric:'payment_collected'},scope,{},deps);assert.equal(collected.tables[0].rows[0].value,'25.00');
   await client.query(`insert into customer_documents values ($1,$2,$3,'invoice'),($4,$5,$3,'invoice')`,['44444444-4444-4444-8444-444444444444',co,yard,'55555555-5555-4555-8555-555555555555','66666666-6666-4666-8666-666666666666']);
-  await client.query(`insert into customer_document_revisions values ($1,$3,$5,1,'2026-12-05Z','EUR',20,'{"name":"EUR"}'),($2,$4,$6,1,'2026-12-05Z','USD',10000,'{"name":"Other company"}')`,['77777777-7777-4777-8777-777777777777','88888888-8888-4888-8888-888888888888',co,'66666666-6666-4666-8666-666666666666','44444444-4444-4444-8444-444444444444','55555555-5555-4555-8555-555555555555']);
+  await client.query(`insert into customer_document_revisions(id,company_id,document_id,revision_number,issued_at,currency,total_amount,recipient_snapshot) values ($1,$3,$5,1,'2026-12-05Z','EUR',20,'{"name":"EUR"}'),($2,$4,$6,1,'2026-12-05Z','USD',10000,'{"name":"Other company"}')`,['77777777-7777-4777-8777-777777777777','88888888-8888-4888-8888-888888888888',co,'66666666-6666-4666-8666-666666666666','44444444-4444-4444-8444-444444444444','55555555-5555-4555-8555-555555555555']);
   await client.query(`insert into customer_document_events values ($1,$2,'issued'),($3,$4,'issued')`,[co,'77777777-7777-4777-8777-777777777777','66666666-6666-4666-8666-666666666666','88888888-8888-4888-8888-888888888888']);
   const mixed=await executeAskFinancialPlan({...plan,metric:'invoice_charges'},scope,{},deps);
   assert.deepEqual(Object.fromEntries(mixed.tables[0].rows.map(row=>[row.currency,row.value])),{USD:'170.00',EUR:'20.00'});
+  await client.query("update customer_document_revisions set snapshot=jsonb_build_object('unit',jsonb_build_object('id',($2::text),'label','Truck 5')) where id=$1",[ids[3],co]);
+  await client.query("update customer_document_revisions set snapshot=jsonb_build_object('unit',jsonb_build_object('id',($2::text),'label','Truck 5')) where id=$1",[ids[4],yard]);
+  const issuedVehicle={...plan,groupBy:['vehicle'],filters:{vehicleId:yard}};
+  const charges=await executeAskFinancialPlan({...issuedVehicle,metric:'invoice_charges'},scope,{},deps);
+  assert.deepEqual(charges.tables[0].rows.map(row=>[row.vehicleId,row.value]),[[yard,'120.00']]);
+  const byVehicle=await executeAskFinancialPlan({...issuedVehicle,metric:'payment_collected'},scope,{},deps);
+  assert.deepEqual(byVehicle.tables[0].rows.map(row=>[row.vehicleId,row.value]),[[yard,'25.00']]);
+  const oldVehicle=await executeAskFinancialPlan({...issuedVehicle,metric:'invoice_charges',filters:{vehicleId:co}},scope,{},deps);
+  assert.deepEqual(oldVehicle.tables[0].rows,[]);
+
 
  } finally { await client.query('rollback'); await client.end(); }
 });

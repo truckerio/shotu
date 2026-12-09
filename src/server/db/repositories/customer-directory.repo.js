@@ -258,3 +258,36 @@ export async function updateCustomerContact(input, db = { query }) {
   );
   return contact(result.rows[0]);
 }
+
+export async function searchCustomerDirectory({ companyId, text, ids, limit }, db = { query }) {
+  const result = await db.query(
+    `select id,company_id,name,address from customer_directory_customers
+      where company_id=$1 and ($2::uuid[] is null or id=any($2))
+        and ($3::text='' or strpos(lower(name),lower($3))>0 or id::text=$3)
+      order by case when lower(name)=lower($3) then 0 else 1 end,lower(name),id limit $4`,
+    [companyId, ids || null, text || "", limit],
+  );
+  return result.rows.map(customer);
+}
+
+export async function readCustomerDirectoryRecord({ companyId, customerId }, db = { query }) {
+  const result = await db.query(
+    `select customer.*,
+            coalesce(contact_summary.contacts,'[]'::jsonb) as contacts,
+            coalesce(contact_summary.contact_count,0)::integer as contact_count
+       from customer_directory_customers customer
+       left join lateral (
+         select jsonb_agg(to_jsonb(contact)-'absolute_count' order by lower(contact.name),contact.id) as contacts,
+                max(contact.absolute_count) as contact_count
+           from (
+             select entry.*, count(*) over() as absolute_count
+               from customer_directory_contacts entry
+              where entry.company_id=customer.company_id and entry.customer_id=customer.id
+              order by lower(entry.name),entry.id limit 500
+           ) contact
+       ) contact_summary on true
+      where customer.company_id=$1 and customer.id=$2`,
+    [companyId,customerId],
+  );
+  return customer(result.rows[0]);
+}

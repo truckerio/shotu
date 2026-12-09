@@ -10,6 +10,7 @@ import {
   loadInvoiceLayoutTemplates,
   loadInvoiceExtractionMemory,
   publicInvoiceExtractionRun,
+  searchSupplierInvoiceIdentities,
   recordInvoiceSourceAccess,
   reviewInvoiceExtractionRun,
 } from "../../db/repositories/invoice-extractions.repo.js";
@@ -604,4 +605,10 @@ export async function reviewInvoice(runId, input, requestContext, dependencies =
     layoutLearningStatus,
     globalContributionStatus,
   };
+}
+
+export async function searchScopedSupplierInvoiceIdentities(context, input, dependencies = {}) {
+  const locationIds = input.locationIds.filter(id=>invoiceLocationAccessible(context,input.companyId,id));
+  if (!locationIds.length) throw invoiceNotFound();
+  return (dependencies.search || searchSupplierInvoiceIdentities)({...input,locationIds},dependencies);
 }

@@ -3,7 +3,7 @@ import { purchaseApprovalScopeSchema, purchaseApprovalSettingsSchema } from './i
 import { createHash, randomUUID } from "node:crypto";
 import { getUnitDefinition } from "../../../../shared/units-of-measure.js";
 import { postLocalInventoryReceipt } from "../../db/repositories/local-inventory.repo.js";
-import { purchaseCommand,readPurchasing,readPurchaseCommand,readPurchaseOrderForReceipt } from "../../db/repositories/inventory-purchasing.repo.js";
+import { purchaseCommand,readPurchasing,readPurchaseCommand,readPurchaseOrderForReceipt,searchPurchaseOrderIdentities } from "../../db/repositories/inventory-purchasing.repo.js";
 import { z } from 'zod';
 import { purchaseCommandSchema,purchaseReceiptSchema,purchaseScopeSchema } from "./inventory-purchasing.schemas.js";
 import { resolveInventoryLocationScope } from './inventory-effective-scope.js';
@@ -85,4 +85,10 @@ export async function savePurchaseApprovalSettings(body, context, dependencies =
 }
 function settingsScope(context, locationId, dependencies) {
   return resolveInventoryLocationScope(context, locationId, { loadLocation:dependencies.loadLocation,allowedRoles:['admin'],code:'PURCHASE_SETTINGS_FORBIDDEN',message:'Only Admin can change purchase order approval settings.' });
+}
+
+export async function searchScopedPurchaseOrderIdentities(context, input, dependencies = {}) {
+  const locations = await Promise.all(input.locationIds.map(id=>purchasingScope(context,id,dependencies)));
+  const locationIds = locations.filter(row=>row.companyId===input.companyId).map(row=>row.locationId);
+  return (dependencies.search || searchPurchaseOrderIdentities)({ ...input,locationIds },dependencies);
 }

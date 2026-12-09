@@ -1,9 +1,12 @@
 import { z } from "zod";
-import { permissionDenied } from "../../auth/errors.js";
+import { permissionDenied, resourceNotFound } from "../../auth/errors.js";
 import { requireActor } from "../../auth/authorize.js";
 import { companyRoleScope } from "../../auth/company-role.js";
+import { authorizeWorkorderModule } from "../workorders/workorder-module-access.service.js";
 import {
   listUnitsDirectory as listUnitsDirectoryRepository,
+  searchUnitIdentities,
+  readUnitDirectoryIdentity as readUnitDirectoryIdentityRepository,
   listUnitsDirectoryFacets as listUnitsDirectoryFacetsRepository,
 } from "../../db/repositories/units-directory.repo.js";
 
@@ -74,4 +77,39 @@ export async function readUnitsDirectoryFacets(context, rawInput, dependencies =
     locationIds: roleScope.locationIds,
     unitType: parsed.data.type || null,
   }, dependencies.repositoryDependencies || {});
+}
+
+export async function searchScopedUnitIdentities(context, input, dependencies = {}) {
+  requireActor(context);
+  const roleScope = companyRoleScope(context, ["admin", "office"]);
+  if (!roleScope.companyIds.includes(input.companyId)) throw permissionDenied();
+  const admin = roleScope.adminCompanyIds.includes(input.companyId);
+  return (dependencies.search || searchUnitIdentities)({
+    ...input,
+    locationIds: input.locationIds.filter(id => admin || roleScope.locationIds.includes(id)),
+    allowUnlocated: admin,
+  }, dependencies.repositoryDependencies);
+}
+
+export async function readUnitDirectoryIdentity(context, input, dependencies = {}) {
+  requireActor(context);
+  const roleScope = companyRoleScope(context,["admin","office"]);
+  if (!roleScope.companyIds.includes(input.companyId)) throw resourceNotFound("Unit");
+  const admin = roleScope.adminCompanyIds.includes(input.companyId);
+  const row = await (dependencies.read || readUnitDirectoryIdentityRepository)({
+    ...input,admin,locationIds:roleScope.locationIds,
+  },dependencies.repositoryDependencies);
+  if (!row || row.id!==input.unitId || row.companyId!==input.companyId
+    || (!admin && !roleScope.locationIds.includes(row.locationId))) throw resourceNotFound("Unit");
+  if (row.activeWorkorder?.id) {
+    try {
+      await (dependencies.authorizeWorkorder || authorizeWorkorderModule)(context,row.activeWorkorder.id,{
+        moduleKey:"unit",capability:"read",resourceAccess:{requireLocationMembership:true},
+      });
+    } catch (error) {
+      if (![403,404].includes(error?.statusCode)) throw error;
+      return {...row,activeWorkorder:null,repairStateAvailable:false};
+    }
+  }
+  return row;
 }

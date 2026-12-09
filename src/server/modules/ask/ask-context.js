@@ -8,7 +8,10 @@ export async function authorizeContextRecord(record,scope,context,dependencies={
  return workorder;
 }
 export async function answerWorkorderContext(run,context,dependencies={}) {
- if(run.context?.kind!=='workorder' || !/\b(?:status|state)\b/i.test(run.text) || !/\b(?:this|current|work\s*order|job)\b/i.test(run.text)) return null;
+ const text=String(run.text || '').trim().replace(/[?.!]+$/,'').replace(/\s+/g,' ');
+ const refersToCurrent=/^(?:(?:what(?:'s| is)|show(?: me)?|tell me) )?(?:the )?(?:status|state) (?:of|for) (?:this|(?:the )?current) (?:work\s*order|job)$/i.test(text)
+   || /^(?:(?:what(?:'s| is)|show(?: me)?|tell me) )?(?:(?:this|(?:the )?current) (?:work\s*order|job)(?:['’]s)?) (?:status|state)$/i.test(text);
+ if(run.context?.kind!=='workorder' || !refersToCurrent) return null;
  const record={kind:'workorder',id:run.context.id};
  const workorder=await authorizeContextRecord(record,{companyId:run.companyId,locationIds:run.locationIds},context,dependencies);
  return {type:'answer',text:`Workorder ${workorder.serial || ''} status: ${workorder.status}.`,sources:[{label:'Workorder',href:`/?workorder=${encodeURIComponent(workorder.id)}`}],accessRecord:record};

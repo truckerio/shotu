@@ -22,7 +22,8 @@ const purchaseLineAmendment = z.object({
   quantity: z.number().positive().max(999999.999),
   unitPrice: money,
 }).strict();
-export const purchaseScopeSchema = z.object({ locationId: id, orderId: z.union([id,z.literal('')]).default(''), supplierId: z.union([id,z.literal('')]).default(''), query: z.string().trim().max(200).default(''), page: z.coerce.number().int().min(1).max(100000).default(1),view:z.enum(['purchases','receiving']).default('purchases'),status:z.enum(['all','draft','awaiting_approval','ordered','partially_received','received','closed_with_discrepancy','cancelled']).default('all') }).strict();
+export const PURCHASE_ORDER_STATUSES = Object.freeze(['draft','awaiting_approval','ordered','partially_received','received','closed_with_discrepancy','cancelled']);
+export const purchaseScopeSchema = z.object({ locationId: id, orderId: z.union([id,z.literal('')]).default(''), supplierId: z.union([id,z.literal('')]).default(''), query: z.string().trim().max(200).default(''), page: z.coerce.number().int().min(1).max(100000).default(1),view:z.enum(['purchases','receiving']).default('purchases'),status:z.enum(['all',...PURCHASE_ORDER_STATUSES]).default('all') }).strict();
 export const purchaseCommandSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("supplier"), locationId: id, idempotencyKey: id, name: z.string().trim().min(1).max(240), contact: z.string().trim().max(500).default("") }).strict(),
   z.object({ action: z.enum(["create","revise"]), orderId:id.optional(), expectedVersion:z.number().int().positive().optional(), locationId: id, idempotencyKey: id, supplierId: id, currency: z.string().regex(/^[A-Z]{3}$/), notes: z.string().trim().max(2000).default(""), expectedDeliveryDate: z.iso.date().nullable().default(null), placeOrder: z.boolean().default(false),

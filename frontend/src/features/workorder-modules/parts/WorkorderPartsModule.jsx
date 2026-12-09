@@ -1,3 +1,4 @@
+import { WorkorderRepairCostsPanel } from "./WorkorderRepairCostsPanel.jsx";
 import { WorkorderFitmentReview } from "./WorkorderFitmentReview.jsx";
 import { laborProductSelectionPatch } from "../../../components/workorders/labor-product-selector-model.js";
 import { PartRequestsPanel } from "../../../components/workorders/PartRequestsPanel.jsx";
@@ -84,6 +85,10 @@ export function WorkorderPartsModule({
         {partsVisible && !isMechanicDetail && (isOfficeDetail || ["office", "admin"].includes(actorRole))
           && ["closed", "odoo_entered"].includes(activeWorkorder.workorder.status) ? (
           <WorkorderFitmentReview key={activeWorkorder.workorder.id} workorderId={activeWorkorder.workorder.id} />
+        ) : null}
+        {partsVisible && !isMechanicDetail && (isOfficeDetail || ["office", "admin"].includes(actorRole))
+          && ["closed", "odoo_entered"].includes(activeWorkorder.workorder.status) ? (
+          <WorkorderRepairCostsPanel key={`repair-costs:${activeWorkorder.workorder.id}`} workorderId={activeWorkorder.workorder.id} />
         ) : null}
         {activeWorkorder.workorder.formData?.servicePresetApplication ? <details><summary>Service preset used: {activeWorkorder.workorder.formData.servicePresetApplication.label}</summary><p>{activeWorkorder.workorder.formData.servicePresetApplication.instructions}</p></details> : null}
         {canScanSerializedParts ? (
