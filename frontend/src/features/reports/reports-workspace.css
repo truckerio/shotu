@@ -148,3 +148,31 @@
 @media(max-width:1100px){.reports-supplier-doughnut{grid-template-columns:1fr;gap:12px}.reports-supplier-ring{width:180px}.reports-supplier-legend{width:100%}}
 @media(prefers-reduced-motion:reduce){.reports-supplier-slice{transition:none}}
 .reports-supplier-values { display:grid; gap:2px; margin-left:auto; text-align:right; }
+
+/* Ask owns its transcript and report scrolling within the available tab height. */
+.inventory-section-surface > .reports-workspace--ask > .reports-tab-content,
+.reports-workspace--ask > .reports-tab-content { display: flex; min-height: 0; overflow: hidden; }
+.reports-workspace--ask > .reports-tab-content > .ask-workspace { flex: 1 1 auto; min-width: 0; min-height: 0; }
+
+@media (max-width: 700px) {
+  .workspace-operations.office-home:has(.reports-workspace--ask) {
+    box-sizing: border-box;
+    height: 100dvh;
+    min-height: 0;
+    grid-template-rows: minmax(0, 1fr);
+    overflow: hidden;
+  }
+  .office-home:has(.reports-workspace--ask) .office-shell { height: 100%; min-height: 0; }
+  .office-home:has(.reports-workspace--ask) .office-main-content { padding-bottom: calc(58px + env(safe-area-inset-bottom)); height: 100%; min-height: 0; grid-template-rows: auto minmax(0, 1fr); }
+  .office-home:has(.reports-workspace--ask) :is(.office-layout, .office-table-shell),
+  .inventory-workspace:has(.reports-workspace--ask),
+  .inventory-workspace:has(.reports-workspace--ask) > .operational-collection-page-body,
+  .inventory-workspace:has(.reports-workspace--ask) .inventory-section-surface,
+  .inventory-section-surface > .reports-workspace--ask { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+  .admin-shell:has(.reports-workspace--ask) { box-sizing: border-box; height: 100dvh; min-height: 0; overflow: hidden; }
+  .admin-shell:has(.reports-workspace--ask) :is(.admin-shell-layout, .admin-shell-content) { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+  .office-home:has(.reports-workspace--ask) .office-layout { align-items: stretch; }
+  .inventory-workspace:has(.reports-workspace--ask) .inventory-section-surface { overflow: hidden; }
+  .inventory-section-surface > .reports-workspace--ask { overflow: hidden; }
+  .inventory-section-surface > .reports-workspace--ask > .reports-tab-content { flex: 1 1 auto; }
+}

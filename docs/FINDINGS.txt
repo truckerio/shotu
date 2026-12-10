@@ -288,6 +288,114 @@ and wider offline workflow guidance. Unknown workflows still clarify safely.
 FIXED HISTORY
 =============
 
+F-20261209-ASKHISTORYSPEED01 — Hover titles waited too long and moved too slowly
+Status: Fixed locally
+Evidence: user feedback; previous 390px regression fixture required22.13 seconds
+per cycle with10% initial pause. Updated timing regression failed at1440/390
+before fix (/tmp/ask-history-speed-red.log). Use fixed150ms initial delay and
+approximately90px/second travel, retaining reverse/reset, short-title stability
+and reduced-motion fallback.27 Ask workspace browser tests pass including both
+speed cases (/tmp/ask-history-speed-green.log); build passes
+(/tmp/ask-history-speed-build.log). Localhost4173 refreshed; live keyboard reveal
+confirms150ms delay. Mouse hover verified automatically, CUA lacks hover action.
+No business writes, inventory changes, commits/pushes or deployment. Previous
+dirty work outside authorized paths hash-verified unchanged.
+
+
+F-20261209-ASKHISTORYHOVER01 — Reveal long history titles without widening rows
+Status: Fixed locally — no staging deployment requested
+Reason/request: user wants hovered titles to move left/right like the supplied
+December 9 recording. Existing live localhost4173 history used static ellipsis.
+Change: measure only the hovered/focused title, pan to its exact overflow and
+back with end pauses; reset on leave/blur. Short titles stay still. Keyboard
+focus supports reveal; reduced motion retains ellipsis/full title without motion.
+Verification: two desktop1440/phone390 browser regressions failed before change
+(/tmp/ask-history-hover-red.log).53 Ask/globalassistant tests passed, final6
+history regressions passed after reduced-motion/ellipsis refinement. Build and
+git diff --check passed. Logs: /tmp/ask-history-hover-suite.log,
+/tmp/ask-history-hover-final.log, /tmp/ask-history-hover-build.log.
+Live localhost actual1440/390 widths verified keyboard animation and no phone
+horizontal overflow; final build reloaded and animation confirmed. CUA has no
+hover action, so actual mouse hover/reversal/reset covered by browser regression;
+live verification used keyboard. No data writes, inventory mutations, commits,
+pushes or deployment. Prior uncommitted work preserved.
+
+
+F-20261209-ASKHISTORYMIN01 — History rows are cluttered and an untitled chat resembles a second New action
+Status: Fixed locally — desktop/mobile verified
+Environment: localhost4173 current uncommitted chat redesign; live842x949 compact
+history drawer and user screenshot. Confirmed14 saved entries; last saved record
+has default title New conversation, separate from real top action. Long question
+rows wrap to two lines with inherited16px text; compact drawer body scrolls action
+and history together. User requests minimal rows and New action above history.
+Change:14px single-line ellipsis with full accessible/hover title,44px targets,
+quiet selected/hover states. Only history list scrolls; top New action stays put.
+Default/blank saved titles display Untitled chat without deleting/renaming data.
+Reason: distinguish navigation from creation and remove paragraph-like history.
+Regression RED4/4 on existing layout (nowrap and unambiguous-label failures),
+/tmp/ask-history-minimal-red.log. GREEN4/4 new regressions; full Ask/global-assistant suite51/51 and build pass.
+Preserve previous uncommitted redesign, all records/inventory; no backend or Git.
+
+
+
+Live closure: localhost1440x900 rows14px, single-line nowrap/ellipsis,44px targets;
+full accessible text/title attributes retain entire saved questions. Top create
+action remains outside independently scrolling list;50-row fixtures verify it
+stays visible on desktop and390px drawer. Real saved Untitledchat selects its
+original record, Newaction clears selected chat, and no saved records are deleted.
+Actual390x844 drawer has one create action above14rows and no create-labelled
+history item; Escape closes it. HIG contrast5.7 and44px targets pass.
+Evidence: /tmp/ask-history-minimal-{red,green,suite,build}.log. All prior dirty
+source/artifacts outside five authorized overlap paths remain unchanged. No data,
+backend, server restart, commit, push or deploy; previous chat redesign retained.
+
+F-20261209-ASKCHATUI01 — Ask does not use its page as a chat workspace
+Status: Fixed locally — redesign verified; staging remains81d3b4d
+Environment: live staging81d3b4d, authenticated DEMOoffice,1519x1139 viewport.
+Observed: Reports workspace is1065px high, but nested Ask is500px. History opens
+above transcript; composer follows it near page middle, leaving unused page below.
+Saved history selection and1998USD supplier report work; existing API/data owners
+should remain. User asks desktop history on left, Newconversation and fullchatpage.
+Reason: history and conversation compete vertically, and input is far from the
+usable page bottom. Expected: persistent desktop history rail, bounded readable
+chat, anchored composer, accessible phone history panel and intact report tools.
+Owner: AskWorkspace JSX/CSS, ReportsWorkspace scoped Ask wrapper sizing. Root
+preserves inventory/QA artifacts and tests desktop/mobile locally; no backend,
+commit/push/deploy authority inferred from prior finished staging release.
+Evidence: CUA live DOM and bounds; task ask-full-chat-20261209 privatebaseline.
+Next: behavioral RED/GREEN, fresh localhost UI/report checks, independent review.
+Local live iteration evidence: desktop now fills page; phone390x844 empty chat
+composer bottom758 versus navtop786. Long saved14-message conversation expands
+outer page to2891px and composerbottom2804. Cause: Office root has only min-height
+100dvh, so descendant percentage heights are indefinite. Empty-shell test masked
+this content-sensitive growth. Bounded follow-up must anchor Ask-only root height
+and require a long-transcript regression with actual minimum-height shell.
+
+
+
+Local closure: persistent216px desktop history/Newconversation; compact left
+history modal plus direct Newaction; readable chat column, centered empty state,
+unified bottom composer. Report pane closes/reopens without losing chat. Existing
+API/state/export/report owners reused; Ask-only shell CSS leaves Reports normal.
+RED: history was above messages; real Reports owner height cases failed4/4;
+long Office320/390 composer reached6951/5419px because root height was indefinite.
+GREEN:14real-layout cases (Office/Admin320/390/768),94Ask/Reports focused cases;
+full npm run verify4439unitPASS/200guardedDBskips, units60, backup5,performance13,
+syntax/build. Added keyboard/IME/ShiftEnter and incoming-answer manual-scroll
+coverage; final Askworkspace file21/21 passes normal unit/CI discovery.
+Independent reviewer verified frozen9file1042e342 patch; no substantive findings.
+Root localhost4173 real14-message phone390x844: pageheight844, composerbottom758,
+navtop786; transcript2276scrollheight/client229. DrawerEscape returnsHistoryfocus,
+selection focusescomposer. Desktop1440x900 sidebar216 andcomposer870; close report
+restores widechat. CSV/PDF totals18116.16 and8323.97 match preserved saved reports;
+phonecharttapChino8323.97, apphelp/newchat/Enter and globalassistantpanel work.
+Returning to Reports removes Askflag and restores native phone page scrolling.
+Original95inventorytables1501rows and196existingartifactfiles unchanged. No server
+restart, backend/schema, commit, push or deployment. Relevant logs:
+/tmp/ask-full-chat-verify.log; /tmp/ask-long-chat-height-{red-final,green,focused}.log;
+/tmp/ask-keyboard-scroll-final.log. Physical-device keyboard not exercised; live
+phone evidence is browser responsive390x844. Requested design is local verified.
+
 F-20261209-ASKRELEASECI01 — Repair-cost correction form overflows on Linux mobile
 Status: Fixed — Linux/macOS regression and hosted GitHub CI passed
 Environment: GitHub48372125252, commit df765e5, ask-entry-workflows job148546884630.

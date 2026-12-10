@@ -266,7 +266,7 @@ export function ReportsWorkspace({ locations = [] }) {
       {state.view === "expensive" ? <label>Minimum unit price<input className="reports-price-filter" inputMode="decimal" value={state.minUnitPrice || "500"} onChange={(event) => update({ minUnitPrice: event.target.value })} /></label> : null}
     </>}
   </OperationsFilterPopover>;
-  return <section className="reports-workspace">
+  return <section className={`reports-workspace${state.tab === "ask" ? " reports-workspace--ask" : ""}`}>
     <header className="reports-toolbar reports-controls">
       <div className="reports-tabs" role="tablist" aria-label="Reports" onKeyDown={moveTab}>
         <button type="button" role="tab" id="reports-tab-reports" aria-controls={state.tab === "reports" ? "reports-content-reports" : undefined} tabIndex={state.tab === "reports" ? 0 : -1} aria-selected={state.tab === "reports"} onClick={() => update({ tab: "reports" })}>Reports</button>

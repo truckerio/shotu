@@ -1506,3 +1506,71 @@ FIXED HISTORY with RED/GREEN and hosted scope boundaries. All requested desktop/
 mobile chart actions, details and downloads verified against real staging QAdata,
 with no inventory writes and exact before/after89table18828row match. Final notes
 are documentation only; deployed source assets are unchanged by this closure.
+
+December9 Ask full-chat redesign requested (F-20261209-ASKCHATUI01). Current staging
+81d3b4d authenticated1519x1139: history expands above messages; Reports wrapper
+1065px high versus Ask500px, composer ends near666px. History opens saved chat
+and1998USD supplier report successfully. Design decision: reuse existing Ask
+state/API and report renderer; desktop history rail with Newconversation, readable
+chat column and bottom composer. Phone/tablet use existing accessible modal for
+history and conversation/report views. This is requested local design, not a
+verified implementation or staging deployment. Preserve inventory and existingfiles.
+
+December9 Ask chat local review: persistent desktop history and full-height empty
+chat work; phone390 empty composerbottom758 sits above fixed nav786. Opening the
+same real14-message saved conversation expands page2891px/composer2804; this is
+not fixed yet. Root Office element has min-height100dvh only, causing indefinite
+percentage-height growth through the Ask-only descendants. Added long-data case
+to the required gate; scoped height fix escalated to a separate owner. Report
+history18116.16USD/partialnotes remains accessible. No inventory writes or restart.
+
+December9 Ask fullchat local closure (F-20261209-ASKCHATUI01): desktop left history,
+Newconversation, centered readable chat and bottom composer verified at1440x900;
+phone390x844 historydrawer/Escape/focus, directNew,14-message savedchat with page
+height844/transcriptscroll2276/composerbottom758 above nav786. Report closes and
+reopens; fullmonth18116.16USD plusChinotap8323.97 andpartialnotes stay correct.
+Actual CSV/PDFdownloads on bothlayouts contain expectedvalues/date and1pagePDF.
+Newchat/apphelp viaEnter and sharedglobalassistant work. Reports tab restores
+nativephone document scroll; no blanket change to inventory pages. Fullverify4439
+unitPASS/200guardedskips +60units/5backup/13perf/syntax/build;94focusedAsk/Reports,
+14shell layout,21finalworkspace keyboard/IME/manual-scroll checks pass. Independent
+reviewfound no substantive defect. Original95inventorytables1501rows and196files
+preserved. Localfrontendservedbyexisting4173process; no serverrestart, backend,
+commit/push/deploy. Responsivebrowser evidence, not physicalphonekeyboard proof.
+
+December9 Ask history simplification requested (F-20261209-ASKHISTORYMIN01): live
+local drawer confirms bottom Newconversation is a saved default-title record,
+not the create action. Keep that record as Untitledchat in UI, top create action
+fixed above independently scrolling single-line quiet history rows. No dedupe or
+record deletion; all prior uncommitted fullchat work preserved. Four browser
+regressions fail against prior layout; local recheck/build pending.
+
+December9 Ask history local closure F-20261209-ASKHISTORYMIN01: smaller14px
+single-line quiet rows preserve full accessible question/hover title.44px target
+height retained. Newconversation remains separate above scrolling list. Default
+saved record shows Untitledchat; real selection reopens original ID and new-action
+clears local chat without deleting data. Four behavioral RED cases now GREEN;
+51Ask/globalassistant checks and build pass.50-row desktop/phone fixtures verify
+top action pinning, actual1440x900/390x844 list/render/selection checks pass. HIG
+contrast5.7 andtarget44 pass. Existing uncommitted fullchat work preserved; no
+inventory/data/backend/server restart or Git/deployment changes.
+
+
+2026-12-09 — Ask history hover reveal, F-20261209-ASKHISTORYHOVER01.
+Requested: long titles gently move left and back on hover, preserving minimal
+single-line history. Baseline live localhost4173: static ellipsis. Implemented
+local overflow measurement on mouse-enter/focus, CSS pan with end pauses and
+reset, stationary short titles and reduced-motion fallback. No timers/observers,
+dependencies or backend changes. Two behavioral RED tests now GREEN;53 Ask tests
+pass, final6 history cases pass and build passes. Live desktop1440 and phone390
+keyboard reveal/fit verified; hover/reversal/reset automated because CUA has no
+hover API. Final served build refreshed and reveal confirmed. No business data
+writes or Git/deployment actions; all previous uncommitted work retained.
+
+
+2026-12-09 — F-20261209-ASKHISTORYSPEED01: user requests quicker hover title
+movement. Replaced proportional end pauses with150ms initial delay and roughly
+90px/second back-and-forth movement. Both responsive speed regressions RED before
+fix;27 Ask workspace browser cases GREEN and build PASS. Refreshed localhost4173
+shows150ms delay. Reduced motion, reset and short-title checks retained. Only
+local UI timing/tests/docs changed; existing work and inventory preserved.
