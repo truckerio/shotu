@@ -222,6 +222,49 @@ test('closed job can move yards without inheriting the old yard review or return
 });
 
 
+test('repair costs and actual labor time intersect vehicle type and identity', {skip:!database}, async()=>{
+  const pool=guardedCostTestPool();
+  try {
+    const {scope,vendorBill}=await receiptBillFixture(pool);
+    const {companyId,locationId,actorId,workorderId}=scope;
+    const truck=randomUUID(), trailer=randomUUID(), trailerJob=randomUUID(), unassignedJob=randomUUID();
+    await pool.query("insert into assets(id,company_id,unit_no,unit_type,location_id) values($1,$3,'QA Truck','Truck',$4),($2,$3,'QA Trailer','Trailer',$4)",
+      [truck,trailer,companyId,locationId]);
+    await pool.query('update operational_workorders set asset_id=$1 where company_id=$2 and id=$3',[truck,companyId,workorderId]);
+    await pool.query(`insert into operational_workorders(id,company_id,serial,location_id,created_by_user_id,asset_id,status,closed_at)
+      values($1,$3,'QA trailer repair',$4,$5,$6,'closed','2026-12-03Z'),
+            ($2,$3,'QA unassigned repair',$4,$5,null,'closed','2026-12-03Z')`,
+    [trailerJob,unassignedJob,companyId,locationId,actorId,trailer]);
+    await pool.query(`insert into workorder_labor_entries(id,company_id,workorder_id,mechanic_user_id,minutes,work_date,created_by_user_id,request_hash)
+      values(gen_random_uuid(),$1,$3,$2,15,'2026-12-02',$2,repeat('a',64)),
+            (gen_random_uuid(),$1,$4,$2,30,'2026-12-02',$2,repeat('b',64)),
+            (gen_random_uuid(),$1,$5,$2,45,'2026-12-02',$2,repeat('c',64))`,[companyId,actorId,workorderId,trailerJob,unassignedJob]);
+    await appendWorkorderRepairCost(scope,vendorBill(0,'QA Truck Service'),{pool});
+    const context={actor:{id:actorId,role:'office'},companyIds:new Set([companyId]),companyRoles:new Map([[companyId,'office']]),
+      locationIds:new Set([locationId]),permissions:new Set(['inventory:cost-read']),sessionMode:'standard'};
+    const read=(metric,filters)=>executeAskPlan({
+      metric,groupBy:['vehicle'],filters,period:{from:'2026-12-01',to:'2026-12-31'},timezone:'UTC',currency:'USD',order:'value_desc',
+    },{companyId,locationIds:[locationId]},context,{client:pool});
+    const cost=await read('repair_cost_coverage',{assetType:'Truck'});
+    assert.notEqual(cost.type,'unavailable',cost.text);
+    assert.equal(cost.scope.assetType,'Truck');
+    assert.deepEqual(cost.tables[0].rows.map(row=>[row.vehicleId,row.value,row.knownSubtotal,row.vendorAmount,row.unknownCount]),
+      [[truck,null,'25.00','25.00','1']]);
+
+    for (const [metric,truckValue,trailerValue,unassignedValue] of [
+      ['repair_cost_coverage',null,null,null],['actual_labor_minutes','15','30','45'],
+    ]) {
+      const rows=async filters=>(await read(metric,filters)).tables[0].rows.map(row=>[row.vehicleId,row.value]);
+      assert.deepEqual(await rows({assetType:'Truck'}),[[truck,truckValue]]);
+      assert.deepEqual(await rows({assetType:'Trailer'}),[[trailer,trailerValue]]);
+      assert.deepEqual(await rows({assetType:'Other'}),[],'unassigned workorders have no vehicle type');
+      assert.deepEqual(await rows({assetType:'Truck',vehicleId:truck}),[[truck,truckValue]]);
+      assert.deepEqual(await rows({assetType:'Truck',vehicleId:trailer}),[]);
+      assert.deepEqual(new Map(await rows({})),new Map([[truck,truckValue],[trailer,trailerValue],[null,unassignedValue]]));
+    }
+  } finally { await pool.end(); }
+});
+
 test('repair and actual time plans require Parts and Diagnosis detail access in every selected yard', {skip:!database}, async()=>{
   const pool=guardedCostTestPool();
   try {
@@ -230,8 +273,8 @@ test('repair and actual time plans require Parts and Diagnosis detail access in 
     const locationIds=[locationId,otherLocationId];
     const context={actor:{id:actorId,role:'office'},companyIds:new Set([companyId]),companyRoles:new Map([[companyId,'office']]),
       locationIds:new Set(locationIds),permissions:new Set(['inventory:cost-read']),sessionMode:'standard'};
-    const read=(metric,yards=locationIds)=>executeAskPlan({
-      metric,groupBy:['yard'],filters:{},period:{from:'2026-12-01',to:'2026-12-31'},timezone:'UTC',currency:'USD',
+    const read=(metric,yards=locationIds,filters={})=>executeAskPlan({
+      metric,groupBy:['yard'],filters,period:{from:'2026-12-01',to:'2026-12-31'},timezone:'UTC',currency:'USD',
     },{companyId,locationIds:yards},context,{client:pool});
     const metrics=['repair_cost_coverage','actual_labor_minutes'];
     for (const metric of metrics) assert.equal((await read(metric)).tables[0].id,metric);
@@ -240,6 +283,7 @@ test('repair and actual time plans require Parts and Diagnosis detail access in 
         moduleAccess:{office:{detail:{[moduleKey]:'hidden'}}}},{pool});
       for (const metric of metrics) {
         await assert.rejects(()=>read(metric),{statusCode:403});
+        await assert.rejects(()=>read(metric,locationIds,{assetType:'Truck'}),{statusCode:403});
         assert.equal((await read(metric,[locationId])).tables[0].id,metric);
       }
     }

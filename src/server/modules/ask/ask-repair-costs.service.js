@@ -2,6 +2,7 @@ import { COST_CTES } from '../inventory/inventory-usage-analytics.service.js';
 import { currencyMinorDigits, formatMinorUnits, isSupportedFinancialCurrency } from '../customer-documents/financial-money.js';
 import { decimalMinorUnits } from '../customer-payments/customer-payment-summary.js';
 import { orderAskRows, presentAskReport, useAskRowBudget } from './ask-presentation.service.js';
+import { askAssetTypeFilter } from './ask-report-operators.js';
 
 const dimensions = Object.freeze(['yard','day','vehicle']);
 const source = 'Closed workorders, actual part allocations, work-log time and reviewed repair cost evidence';
@@ -28,7 +29,7 @@ const REPAIR_SQL = `with ${COST_CTES}, jobs as (
   left join assets a on a.company_id=w.company_id and a.id=w.asset_id
   where w.company_id=$1 and w.location_id=$2 and w.status in ('closed','odoo_entered')
     and w.closed_at>=($7::date::timestamp at time zone $5) and w.closed_at<(($8::date+1)::timestamp at time zone $5)
-    and ($9::uuid is null or w.asset_id=$9)
+    and ($9::uuid is null or w.asset_id=$9) and ${askAssetTypeFilter('a','$11')}
   order by w.closed_at,w.id limit 5001
 ), part_amounts as (
   select a.workorder_id, round(sum(c.selected_cost),$10::integer) as amount,
@@ -107,7 +108,7 @@ from workorder_labor_entries e
 join operational_workorders w on w.company_id=e.company_id and w.id=e.workorder_id
 left join assets a on a.company_id=w.company_id and a.id=w.asset_id
 where e.company_id=$1 and w.location_id=$2 and e.work_date between $3::date and $4::date
- and ($5::uuid is null or w.asset_id=$5) and w.status<>'cancelled'
+ and ($5::uuid is null or w.asset_id=$5) and ${askAssetTypeFilter('a','$6')} and w.status<>'cancelled'
 order by e.work_date,w.id,e.id limit 5001`;
 
 function reportRows(records, plan, digits) {
@@ -167,18 +168,22 @@ const workorderEvidenceHref = id => `/?workorder=${encodeURIComponent(id)}&secti
 export async function executeAskRepairCostPlan(plan, authorized, context, dependencies) {
   const capability = ASK_REPAIR_CAPABILITIES[plan.metric];
   const timed = plan.metric==='actual_labor_minutes';
+  const assetType = plan.filters?.assetType ?? null;
+  const vehicleId = plan.filters?.vehicleId || null;
   if (!capability) return unavailable('That repair cost measure is unavailable.');
   if (!timed && !isSupportedFinancialCurrency(plan.currency)) return unavailable('Choose a supported currency for the repair costs.');
   if (!Array.isArray(plan.groupBy) || new Set(plan.groupBy).size!==plan.groupBy.length
-      || plan.groupBy.some(key=>!dimensions.includes(key)) || Object.keys(plan.filters || {}).some(key=>key!=='vehicleId')) {
+      || plan.groupBy.some(key=>!dimensions.includes(key))
+      || Object.keys(plan.filters || {}).some(key=>!['assetType','vehicleId'].includes(key))
+      || (assetType!==null && !['Truck','Trailer','Other'].includes(assetType))) {
     return unavailable('Choose a supported repair grouping or vehicle filter.');
   }
   const digits = timed ? 0 : currencyMinorDigits(plan.currency);
   const records = [];
   for (const location of authorized.locations) {
-    const {companyId} = authorized, {from,to} = plan.period, vehicle = plan.filters?.vehicleId || null;
-    const params = timed ? [companyId,location.id,from,to,vehicle]
-      : [companyId,location.id,'0001-01-01','9999-12-31',plan.timezone,plan.currency,from,to,vehicle,digits];
+    const {companyId} = authorized, {from,to} = plan.period;
+    const params = timed ? [companyId,location.id,from,to,vehicleId,assetType]
+      : [companyId,location.id,'0001-01-01','9999-12-31',plan.timezone,plan.currency,from,to,vehicleId,digits,assetType];
     const rows = (await dependencies.client.query(timed ? TIME_SQL : REPAIR_SQL,params)).rows;
     if (!useAskRowBudget(dependencies,rows.length)) return unavailable('Narrow the period or vehicle filter for this report.');
     records.push(...rows.map(row=>({...row,yard:location.name,yardId:location.id})));
@@ -206,10 +211,12 @@ export async function executeAskRepairCostPlan(plan, authorized, context, depend
   ];
   return {
     title:capability.label,
-    scope:{companyId:authorized.companyId,companyName:authorized.company.name,locations:authorized.locations,period:plan.period,timezone:plan.timezone,...(timed?{}:{currency:plan.currency})},
+    scope:{companyId:authorized.companyId,companyName:authorized.company.name,locations:authorized.locations,period:plan.period,timezone:plan.timezone,
+      ...(timed?{}:{currency:plan.currency}),...(assetType?{assetType}:{})},
     ...presentAskReport({metric:plan.metric,label:capability.label,rows,groupBy:plan.groupBy,money:!timed,order:plan.order}),
     tables:[{id:plan.metric,title:capability.label,columns,rows:orderAskRows(rows,plan.order)}],
-    notices:[...(workorders.size>evidenceLimit ? [`Showing evidence links for ${evidenceLimit} of ${workorders.size} contributing workorders.`] : []),...(timed ? ['Current time entries use their work-log dates and the current workorder yard. Open jobs can have recorded time. Missing time entries remain outside this report.'] : [
+    notices:[...(assetType ? [`Vehicle type: ${assetType}. Results use the registered vehicle type.`] : []),
+      ...(workorders.size>evidenceLimit ? [`Showing evidence links for ${evidenceLimit} of ${workorders.size} contributing workorders.`] : []),...(timed ? ['Current time entries use their work-log dates and the current workorder yard. Open jobs can have recorded time. Missing time entries remain outside this report.'] : [
       'Workorders are selected by close date. Parts use recorded net usage from the workorder yard and current cost evidence for that usage.',
       'The known subtotal combines recorded amounts in the selected currency. Missing costs, other currencies, unresolved legacy manual use and out-of-scope inventory use remain incomplete. Currencies are never converted.',
       'A complete total requires a current review and evidence for parts, internal labor, and outside repairs. An explicitly verified absence contributes zero. Incomplete totals are blank.',

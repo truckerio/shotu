@@ -706,7 +706,8 @@ try {
   await failed.waitFor({ state: "hidden", timeout: 30000 });
   await page.waitForFunction(() => [...document.querySelectorAll(".ask-message button")].filter(button => button.textContent.trim() === "View report").length === 2, null, { timeout: 30000 });
   await page.getByRole("button", { name: "New conversation", exact: true }).click();
-  await page.getByRole("button", { name: "History", exact: true }).click();
+  await page.locator(".ask-history-rail").getByRole("navigation", { name: "Conversation history" }).waitFor();
+  assert.equal(await page.getByRole("button", { name: "History", exact: true }).count(), 0, "Desktop history stays visible without a drawer button.");
   await page.getByRole("navigation", { name: "Conversation history" }).getByRole("button", { name: /How do approvals work for estimates/i }).click();
   await page.getByText(/approval-free flow can proceed without that step/i).waitFor();
   assert.equal(await page.getByRole("button", { name: "View report", exact: true }).count(), 2);

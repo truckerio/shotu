@@ -145,9 +145,9 @@ test('routes persist help and reports, isolate owners, reauthorize and export sn
   const clarified=await request('GET',`/api/ask/runs/${clarifyingAnswer.body.run.id}`,null,context); assert.deepEqual(new Set(clarified.body.run.result.plan.locationIds),new Set([shop,shop2]));
   const decemberPurchases={intent:'report',metrics:['received_value'],groupBy:['supplier','day'],
    period:{from:'2026-12-01',to:'2026-12-31'},currency:'USD',clarification:null};
-  async function scopeFollowup(text,entitySearch) {
+  async function scopeFollowup(text,entitySearch,period=decemberPurchases.period) {
    const post=await request('POST',`/api/ask/conversations/${conv}/messages`,{text,clientMessageId:randomUUID()},context);
-   await processAskRun(await claimAskRun(pool),askWorkerDependencies({pool,interpret:async()=>({...decemberPurchases,entitySearch})}));
+   await processAskRun(await claimAskRun(pool),askWorkerDependencies({pool,interpret:async()=>({...decemberPurchases,entitySearch,period})}));
    return (await request('GET',`/api/ask/runs/${post.body.run.id}`,null,context)).body.run.result;
   }
   function assertDecemberScope(result,locationId) {
@@ -201,6 +201,60 @@ test('routes persist help and reports, isolate owners, reauthorize and export sn
     [{kind:'location',text:'this shop'},{kind:'location',text:ownShop}]);
    assert.equal(result.type,'clarification');
    assert.match(result.text,/which locations/i);
+  });
+  await t.test('selected supplier and date survive a current-location follow-up after chart drilldown',async()=>{
+   const ownShop=`Ask QA ${suffix}`;
+   const summary=await request('POST',`/api/ask/conversations/${conv}/messages`,{
+    text:`Show December purchases for ${ownShop} by supplier and day.`,clientMessageId:randomUUID(),
+   },context);
+   await processAskRun(await claimAskRun(pool),askWorkerDependencies({pool,interpret:async()=>({
+    ...decemberPurchases,entitySearch:[{kind:'location',text:ownShop}],
+   })}));
+   const period={from:'2026-12-06',to:'2026-12-06'};
+   const supplierId=supplierSelect.id.split(':')[1];
+   const replacement=supplierPrompt.choices.find(choice=>choice.id!==supplierSelect.id);
+   await pool.query("update ask_runs set result=jsonb_set(result,'{report,charts}',$2::jsonb) where id=$1",[
+    summary.body.run.id,JSON.stringify([{points:[{filter:{supplierId,period}}]}]),
+   ]);
+   const drilldown=await request('POST',`/api/ask/conversations/${conv}/messages`,{
+    text:'Show 2026-12-06',choiceId:`report:${summary.body.run.id}:0:0`,clientMessageId:randomUUID(),
+   },context);
+   await processAskRun(await claimAskRun(pool),askWorkerDependencies({pool,interpret:()=>assert.fail('chart action should not call provider')}));
+   const drilled=(await request('GET',`/api/ask/runs/${drilldown.body.run.id}`,null,context)).body.run.result;
+   assert.equal(drilled.type,'report');
+   assert.deepEqual(drilled.plan.period,period);
+   assert.equal(drilled.plan.filters.supplierId,supplierId);
+
+   // The provider output is not saved. Reproduce the entity lookup failure
+   // with a referential search and exercise the real route and report worker.
+   const sameSupplier={kind:'supplier',text:'the same supplier'};
+   const result=await scopeFollowup('Only the current selected location, keep the same supplier and date.',
+    [{kind:'location',text:'current selected location'},sameSupplier]);
+   assert.equal(result.type,'report');
+   assert.deepEqual(result.plan,drilled.plan);
+
+   const nextPeriod={from:'2026-12-07',to:'2026-12-07'};
+   const changed=await scopeFollowup("Keep the same supplier and use December 7. Don't use the same date.",[sameSupplier],nextPeriod);
+   assert.equal(changed.plan.filters.supplierId,supplierId);
+   assert.deepEqual(changed.plan.period,nextPeriod);
+   const replaced=await scopeFollowup(`Switch to ${replacement.label} and keep the same date.`,
+    [sameSupplier,{kind:'supplier',text:replacement.label}],nextPeriod);
+   assert.equal(replaced.plan.filters.supplierId,replacement.id.split(':')[1]);
+   assert.deepEqual(replaced.plan.period,nextPeriod);
+
+   const literalSupplier='Same Supplier';
+   const literal=(await pool.query('insert into inventory_suppliers(company_id,name) values($1,$2) returning id',[company,literalSupplier])).rows[0];
+   const explicitlyNamed=await scopeFollowup(`Switch to "${literalSupplier}" and keep the same date.`,
+    [{kind:'supplier',text:literalSupplier}],nextPeriod);
+   assert.equal(explicitlyNamed.plan.filters.supplierId,literal.id);
+
+   const unknown=await scopeFollowup('Switch to Missing QA Vendor.',
+    [sameSupplier,{kind:'supplier',text:'Missing QA Vendor'}],nextPeriod);
+   assert.equal(unknown.type,'clarification');
+   assert.match(unknown.text,/No matching supplier/);
+   const cleared=await scopeFollowup('Clear the supplier filter and use the same date.',[sameSupplier],nextPeriod);
+   assert.equal(cleared.type,'report');
+   assert.equal(cleared.plan.filters.supplierId,undefined);
   });
   const other={...context,actor:{...context.actor,id:randomUUID()}};
   assert.equal((await request('GET',`/api/ask/conversations/${conv}`,null,other)).status,404);

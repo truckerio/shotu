@@ -9,6 +9,52 @@ Fixed history retains the original ID and evidence. Reopen an ID if it returns.
 OPEN FINDINGS
 =============
 
+F-20261209-ASKFOLLOWUP01 — Same supplier/date follow-up loses chart context
+Status: Awaiting staging verification
+Observed on staging f21a41e: chart-selected Fleet supplier/Dec6 gives1998USD;
+'Only the current selected location, keep the same supplier and date.' instead
+returns no matching supplier. Saved run6d562fb6 retains correct authorized prior
+supplier/date. Canonical entity lookup treated a generic prior supplier reference
+as a new name. Local fix retains authorized reference/date, still resolving named
+replacements and unknown suppliers and honoring clearing/explicit date changes.
+Route/worker DB RED then GREEN34; additional repair suite GREEN35. Evidence:
+/tmp/workorder-ask-supplier-followup-{red,green,focused}.log.
+
+F-20261209-ASKREPAIRTYPE01 — Truck repair report rejects vehicle-type filter
+Status: Awaiting staging verification
+Observed on staging f21a41e: 'Which trucks cost the most to repair in December
+2026? Include actual parts, internal labor and outside vendor repairs at every
+yard.' returns unsupported vehicle type. Shared validator omitted repair metrics;
+both repair-cost and time SQL lacked registered type filtering. Local fix reuses
+canonical asset-type predicate, intersects exact asset ID, and retains per-yard
+permissions and unknown/incomplete-cost semantics. Real migrated DB RED33pass2fail,
+GREEN35pass includes Truck/Trailer/unassigned, exact-ID intersection, both SQL
+paths and403 cases. /tmp/workorder-ask-repair-type-{red,green,focused}.log.
+
+F-20261209-ASKCHATCI01 — Reports integration expects obsolete desktop History button
+Status: Awaiting verification
+CI48475154732 f21a41e fails scripts/qa/reports-workflow.browser.js709 waiting for
+History at1440px. Redesign intentionally exposes persistent desktop history rail;
+phone retains History drawer. Integration now requires visible desktop navigation
+and no drawer button, then still reopens same conversation and verifies reports.
+RED: /tmp/f21a41e-ci-failed.log. Guarded local full Reports integration PASS
+(/tmp/ask-chat-release-reports-integration.log); remote CI pending follow-up SHA.
+
+F-20261209-ASKCOVERAGE01 — Ask does not cover arbitrary fields or every report yet
+Status: Open — product capability gap, not permission to invent source data
+User expectation: questions/reports over all authorized software data. Current
+registered metric/dimension layer and nine record kinds cover purchases, stock,
+usage, fills, repair costs/time, invoices/payments, workorders, inspections, plans
+and histories; app help is curated. Arbitrary formulas/fields outside those sources
+are not implemented. Live f21a41e tire mileage/tread request explains unavailable
+built-in measures; no fabricated measurements returned. Generic engine-oil report
+cannot run in demo because no parts have reviewed family assignment. Exact
+DEMO-OIL succeeds20galreceived/5galconsumed. Do not classify an unavailable family
+as zero use, assign business parts during tests, or call Ask capable of any report.
+Next: map requested questions to verified semantic tools/saved data and catalog
+family configuration; keep authorization, sources and completeness visible.
+
+
 
 F-20261208-PORTALCI01 — Final CI times out waiting for customer estimate PDF
 Status: Open — intermittent CI failure, no product defect established

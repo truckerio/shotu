@@ -1574,3 +1574,25 @@ movement. Replaced proportional end pauses with150ms initial delay and roughly
 fix;27 Ask workspace browser cases GREEN and build PASS. Refreshed localhost4173
 shows150ms delay. Reduced motion, reset and short-title checks retained. Only
 local UI timing/tests/docs changed; existing work and inventory preserved.
+
+
+2026-12-09 — Ask chat staging release and full regression in progress.
+Product9file commit f21a41e pushed origin/staging exactparity; Railway e67941a7
+SUCCESS/ready200 serves index-CmVPjMmr. Fullverify4447pass200guardedskip,60units,
+5backup13performance/build; Ask DB33pass; independent source reviewPASS.
+Live QA DEMOoffice: app help; purchase supplier/day2174USD (1998+176) source SQL
+match; chartselection1998USD Dec6; clarification then allauthorizedyards;
+DEMO-OIL20galreceived5galused; partlookup->actualstock; truckdirectory and
+DEMO-101closedWOservicehistory; financial1462.26charges1031.13paid431.13due;
+phone391x844nooverflow/composer757px; history14px44pxtarget150msreveal;
+cancel/retry; desktop/mobileCSV andsinglepagePDF. Stockbaseline89tables18828rows.
+Discovered F-ASKFOLLOWUP01 andF-ASKREPAIRTYPE01 have localRED/GREENfixes under
+review. CI F-ASKCHATCI01 olddesktopHistoryexpectation updated, fullReportsDB/UI
+rerunpending. Broader request 'any report' remains gapF-ASKCOVERAGE01; missing
+engineoilfamilyassignment is reported honestly, exactpartworks. No stock writes.
+
+Follow-up preflight: independent sixfile source review PASS; fullverify4447pass
+201guardedskip plus60units/syntax/build; all35 AskDB tests ran/passed on disposable
+loopback; completeReportsAPI/browserregressionPASS after desktopHistory update.
+Staging interim hashcomparison89tables18828rowsexactlyunchanged. Next push bounded
+followup and retest original supplier/date and truckrepair requests on hosted SHA.

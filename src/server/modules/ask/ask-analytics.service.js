@@ -41,7 +41,8 @@ for (let a=65;a<=90;a++) for (let b=65;b<=90;b++) for (let c=65;c<=90;c++) {
 const uuid=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const unavailable=(text)=>({type:'unavailable',text,sources:[]});
 const snapshotMetrics=new Set(['stock_on_hand','stock_available','inspection_due_count','outstanding_balance']);
-const nativeAssetMetric=metric=>metric.startsWith('consumed_') || metric.startsWith('workorder_') || metric.startsWith('inspection_') || metric==='service_plan_count' || Object.hasOwn(ASK_FILL_CAPABILITIES,metric);
+const nativeAssetMetric=metric=>metric.startsWith('consumed_') || metric.startsWith('workorder_') || metric.startsWith('inspection_') ||
+  metric==='service_plan_count' || Object.hasOwn(ASK_FILL_CAPABILITIES,metric) || Object.hasOwn(ASK_REPAIR_CAPABILITIES,metric);
 
 // Rebind the location parameter in the canonical per-yard evidence query. The
 // surrounding query can then count a workorder once across all selected yards.

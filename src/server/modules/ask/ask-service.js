@@ -24,6 +24,8 @@ const currentLocationReference=new RegExp(`^${currentLocationWords.source}$`,'i'
 const currentLocationMention=new RegExp(`\\b${currentLocationWords.source}(?=[.!?,;]|$|\\s+(?:and|plus|along with)\\b)`,'i');
 const useCurrentLocationDirective=new RegExp(`^use ${currentLocationMention.source}`,'i');
 const mixedLocationQuestion='Which locations should this report include? List the shops you want by name.';
+const priorSupplierReference=/^(?:(?:the )?(?:same|current(?:ly selected)?|selected|previous)|this|that) (?:supplier|vendor)(?: and (?:the )?(?:same )?date)?[.!?]?$/i;
+const keepReportPeriod=/(?:^|[,.;]\s*|\band\s+)(?:keep|retain|use) (?:the )?same (?:(?:supplier|vendor) and (?:the )?(?:same )?)?(?:day|date(?:s| range)?|period)[.!?]?$/i;
 
 const reportFilterResets=[
   ['partId',/\b(?:all|any)\s+parts?\b|\bclear\s+(?:the\s+)?part\s+filter\b/i],
@@ -265,8 +267,16 @@ export async function executeAskQuestion(run,context,dependencies={}) {
   const question=run.text.trim();
   const useCurrentScope=pendingClarification && [missingEntityQuestion('location'),mixedLocationQuestion].includes(latest.text)
     && useCurrentLocationDirective.test(question);
-  let entitySearch=choice ? interpretation.entitySearch : interpretation.entitySearch.filter(search=>
-    search.kind!=='location' || !currentLocationReference.test(search.text.trim()));
+  const period=!choice && authorizedPrior?.period && keepReportPeriod.test(question) ? authorizedPrior.period : interpretation.period;
+  let entitySearch=choice ? interpretation.entitySearch : interpretation.entitySearch.filter(search=>{
+    const reference=search.text.trim();
+    if (search.kind==='location') return !currentLocationReference.test(reference);
+    if (search.kind!=='supplier' || !authorizedPrior?.filters?.supplierId || !priorSupplierReference.test(reference)) return true;
+    // An explicit name still needs canonical resolution even when it resembles a reference.
+    const name=reference.toLowerCase();
+    const wording=question.toLowerCase();
+    return wording.includes(`"${name}"`) || wording.includes(`“${name}”`) || wording.replace(/[.!?]$/,'').endsWith(`switch to ${name}`);
+  });
   const reportRequest=reportRequestState(run.text,clarificationContext,choice);
   const namedLocations=entitySearch.filter(search=>search.kind==='location');
   let hasMixedScope=!choice && currentLocationMention.test(question) && namedLocations.length>0;
@@ -322,7 +332,7 @@ export async function executeAskQuestion(run,context,dependencies={}) {
     }
     if (resolved.choices) {
       const accessPlan={...(interpretation.metrics.length===1 ? {metric:interpretation.metrics[0]} : {metrics:interpretation.metrics}),
-        groupBy:interpretation.groupBy,filters:{},period:interpretation.period,timezone:run.timezone || 'UTC'};
+        groupBy:interpretation.groupBy,filters:{},period,timezone:run.timezone || 'UTC'};
       const label=entityLabel(resolved.kind);
       return {
         type:'clarification',text:resolved.scalarFilter ? `Choose one ${label} for this report.` : `Choose a ${label}.`,
@@ -331,14 +341,14 @@ export async function executeAskQuestion(run,context,dependencies={}) {
           lookupModules:entitySearch.some(search=>['truck','vehicle','customer'].includes(search.kind)) ? ['workorders'] : [],
         },
         choices:resolved.choices.map(candidate=>({id:`${resolved.index}:${candidate.id}`,label:candidate.label})),
-        pending:{interpretation:{...interpretation,entitySearch},selections,scalarSelections,scalarFilter:resolved.scalarFilter,accessPlan,reportRequest},
+        pending:{interpretation:{...interpretation,entitySearch,period},selections,scalarSelections,scalarFilter:resolved.scalarFilter,accessPlan,reportRequest},
       };
     }
     if (resolved.locationIds.size) {
       scope={...scope,locationIds:[...resolved.locationIds],locations:scope.locations.filter(location=>resolved.locationIds.has(location.id))};
     }
     Object.assign(filters,resolved.filters);
-    const plan={...(interpretation.metrics.length===1 ? {metric:interpretation.metrics[0]} : {metrics:interpretation.metrics}),groupBy:interpretation.groupBy,filters,locationIds:scope.locationIds,...(comparisonPeriod?{comparisonPeriod}:{}),...(interpretation.order ? {order:interpretation.order} : {}),period:interpretation.period,timezone:run.timezone || 'UTC',...((interpretation.currency || authorizedPrior?.currency || run.currency) ? {currency:interpretation.currency || authorizedPrior?.currency || run.currency} : {})};
+    const plan={...(interpretation.metrics.length===1 ? {metric:interpretation.metrics[0]} : {metrics:interpretation.metrics}),groupBy:interpretation.groupBy,filters,locationIds:scope.locationIds,...(comparisonPeriod?{comparisonPeriod}:{}),...(interpretation.order ? {order:interpretation.order} : {}),period,timezone:run.timezone || 'UTC',...((interpretation.currency || authorizedPrior?.currency || run.currency) ? {currency:interpretation.currency || authorizedPrior?.currency || run.currency} : {})};
     const report=await executeAskPlan(plan,scope,context,{client});
     if(report.type==='unavailable') return report;
     return {type:'report',text:report.title || 'Report ready.',sources:report.sources || [],plan,report};
