@@ -25,6 +25,7 @@ const currentLocationMention=new RegExp(`\\b${currentLocationWords.source}(?=[.!
 const useCurrentLocationDirective=new RegExp(`^use ${currentLocationMention.source}`,'i');
 const mixedLocationQuestion='Which locations should this report include? List the shops you want by name.';
 const priorSupplierReference=/^(?:(?:the )?(?:same|current(?:ly selected)?|selected|previous)|this|that) (?:supplier|vendor)(?: and (?:the )?(?:same )?date)?[.!?]?$/i;
+const keepPriorSupplierDirective=new RegExp(`^(?:(?:only |use )?${currentLocationWords.source}[,.;]\\s*)?(?:keep|retain|use) (?:the )?same (?:supplier|vendor)(?: and (?:the )?(?:same )?(?:day|date(?:s| range)?|period))?[.!?]?$`,'i');
 const keepReportPeriod=/(?:^|[,.;]\s*|\band\s+)(?:keep|retain|use) (?:the )?same (?:(?:supplier|vendor) and (?:the )?(?:same )?)?(?:day|date(?:s| range)?|period)[.!?]?$/i;
 
 const reportFilterResets=[
@@ -268,16 +269,22 @@ export async function executeAskQuestion(run,context,dependencies={}) {
   const useCurrentScope=pendingClarification && [missingEntityQuestion('location'),mixedLocationQuestion].includes(latest.text)
     && useCurrentLocationDirective.test(question);
   const period=!choice && authorizedPrior?.period && keepReportPeriod.test(question) ? authorizedPrior.period : interpretation.period;
+  const reportRequest=reportRequestState(run.text,clarificationContext,choice);
+  // Only an unambiguous retention request overrides model supplier searches.
+  // The supplier ID still comes exclusively from the reauthorized saved plan.
+  const keepPriorSupplier=authorizedPrior?.filters?.supplierId && !reportRequest.clearFilters.includes('supplierId')
+    && keepPriorSupplierDirective.test(question);
   let entitySearch=choice ? interpretation.entitySearch : interpretation.entitySearch.filter(search=>{
     const reference=search.text.trim();
     if (search.kind==='location') return !currentLocationReference.test(reference);
-    if (search.kind!=='supplier' || !authorizedPrior?.filters?.supplierId || !priorSupplierReference.test(reference)) return true;
+    if (search.kind!=='supplier' || !authorizedPrior?.filters?.supplierId) return true;
+    if (keepPriorSupplier) return false;
+    if (!priorSupplierReference.test(reference)) return true;
     // An explicit name still needs canonical resolution even when it resembles a reference.
     const name=reference.toLowerCase();
     const wording=question.toLowerCase();
     return wording.includes(`"${name}"`) || wording.includes(`“${name}”`) || wording.replace(/[.!?]$/,'').endsWith(`switch to ${name}`);
   });
-  const reportRequest=reportRequestState(run.text,clarificationContext,choice);
   const namedLocations=entitySearch.filter(search=>search.kind==='location');
   let hasMixedScope=!choice && currentLocationMention.test(question) && namedLocations.length>0;
   if (useCurrentScope) {

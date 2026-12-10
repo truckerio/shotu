@@ -226,18 +226,21 @@ test('routes persist help and reports, isolate owners, reauthorize and export sn
    assert.equal(drilled.plan.filters.supplierId,supplierId);
 
    // The provider output is not saved. Reproduce the entity lookup failure
-   // with a referential search and exercise the real route and report worker.
+   // with representative provider outputs across repeated requests.
    const sameSupplier={kind:'supplier',text:'the same supplier'};
-   const result=await scopeFollowup('Only the current selected location, keep the same supplier and date.',
-    [{kind:'location',text:'current selected location'},sameSupplier]);
-   assert.equal(result.type,'report');
-   assert.deepEqual(result.plan,drilled.plan);
+   for (const text of [sameSupplier.text,supplierId,'current selected supplier','same vendor and date','supplier',
+    'Missing QA Vendor',replacement.label]) {
+    const result=await scopeFollowup('Only the current selected location, keep the same supplier and date.',
+     [{kind:'supplier',text}], text===supplierId ? period : undefined);
+    assert.equal(result.type,'report',`Provider search ${JSON.stringify(text)}: ${result.text}`);
+    assert.deepEqual(result.plan,drilled.plan);
+   }
 
    const nextPeriod={from:'2026-12-07',to:'2026-12-07'};
    const changed=await scopeFollowup("Keep the same supplier and use December 7. Don't use the same date.",[sameSupplier],nextPeriod);
    assert.equal(changed.plan.filters.supplierId,supplierId);
    assert.deepEqual(changed.plan.period,nextPeriod);
-   const replaced=await scopeFollowup(`Switch to ${replacement.label} and keep the same date.`,
+   const replaced=await scopeFollowup(`Don't keep the same supplier. Switch to ${replacement.label} and keep the same date.`,
     [sameSupplier,{kind:'supplier',text:replacement.label}],nextPeriod);
    assert.equal(replaced.plan.filters.supplierId,replacement.id.split(':')[1]);
    assert.deepEqual(replaced.plan.period,nextPeriod);
@@ -247,6 +250,9 @@ test('routes persist help and reports, isolate owners, reauthorize and export sn
    const explicitlyNamed=await scopeFollowup(`Switch to "${literalSupplier}" and keep the same date.`,
     [{kind:'supplier',text:literalSupplier}],nextPeriod);
    assert.equal(explicitlyNamed.plan.filters.supplierId,literal.id);
+   const mixed=await scopeFollowup(`Keep the same supplier for now. Switch to ${replacement.label}.`,
+    [{kind:'supplier',text:replacement.label}],nextPeriod);
+   assert.equal(mixed.plan.filters.supplierId,replacement.id.split(':')[1]);
 
    const unknown=await scopeFollowup('Switch to Missing QA Vendor.',
     [sameSupplier,{kind:'supplier',text:'Missing QA Vendor'}],nextPeriod);
@@ -255,6 +261,10 @@ test('routes persist help and reports, isolate owners, reauthorize and export sn
    const cleared=await scopeFollowup('Clear the supplier filter and use the same date.',[sameSupplier],nextPeriod);
    assert.equal(cleared.type,'report');
    assert.equal(cleared.plan.filters.supplierId,undefined);
+   const noSelection=await scopeFollowup('Only the current selected location, keep the same supplier and date.',
+    [{kind:'supplier',text:supplierId}],nextPeriod);
+   assert.equal(noSelection.type,'clarification');
+   assert.match(noSelection.text,/No matching supplier/);
   });
   const other={...context,actor:{...context.actor,id:randomUUID()}};
   assert.equal((await request('GET',`/api/ask/conversations/${conv}`,null,other)).status,404);

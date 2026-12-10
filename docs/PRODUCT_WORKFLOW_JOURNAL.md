@@ -1596,3 +1596,12 @@ Follow-up preflight: independent sixfile source review PASS; fullverify4447pass
 loopback; completeReportsAPI/browserregressionPASS after desktopHistory update.
 Staging interim hashcomparison89tables18828rowsexactlyunchanged. Next push bounded
 followup and retest original supplier/date and truckrepair requests on hosted SHA.
+
+0615079 hosted: originaltruckrepair question nowruns partialdata report665.50USD
+knownparts across2trucks; incompletefulltotal/labor/vendorunknownretained. Mobile
+391x844 nooverflow andvalid2pagePDF (secondpage300words, notblank). Same supplier
+wording passedonce1998USDDec6, thenfailedonrepeat. Realproviderdiagnostic emitted
+saved supplierUUID as supplier-name lookup. Secondboundedfix/test now honors
+unambiguousretentionrequest from reauthorizedprior irrespective of modeltext;
+exactUUIDRED and sevenvariantGREEN35DB+28focused. Explicitreplacement/clear/
+negation/no-priorcovered. Noinventorywrites. Need finalpush/deploy/repeatverification.

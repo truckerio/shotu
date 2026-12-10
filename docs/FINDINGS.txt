@@ -17,7 +17,15 @@ returns no matching supplier. Saved run6d562fb6 retains correct authorized prior
 supplier/date. Canonical entity lookup treated a generic prior supplier reference
 as a new name. Local fix retains authorized reference/date, still resolving named
 replacements and unknown suppliers and honoring clearing/explicit date changes.
-Route/worker DB RED then GREEN34; additional repair suite GREEN35. Evidence:
+Route/worker DB RED then GREEN34; additional repair suite GREEN35. First hosted
+0615079 repetition passed, second failed. Standalone real-provider reproduction
+confirmed entitySearch.supplier.text was the existing authorized supplier UUID,
+which canonical name search cannot resolve. Root cause is provider references
+varying between words and saved identity. Second bounded fix honors an unambiguous retention-only user directive using
+the reauthorized saved filter, independent of provider search words/UUID.
+Explicit replacement, mixed clauses, clearing and no-prior behavior remain
+canonical. Exact-provider RED then GREEN35DB/28focused; keep awaiting staging
+status until repeated desktop/mobile checks pass. Evidence:
 /tmp/workorder-ask-supplier-followup-{red,green,focused}.log.
 
 F-20261209-ASKREPAIRTYPE01 — Truck repair report rejects vehicle-type filter
