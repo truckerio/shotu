@@ -1605,3 +1605,21 @@ saved supplierUUID as supplier-name lookup. Secondboundedfix/test now honors
 unambiguousretentionrequest from reauthorizedprior irrespective of modeltext;
 exactUUIDRED and sevenvariantGREEN35DB+28focused. Explicitreplacement/clear/
 negation/no-priorcovered. Noinventorywrites. Need finalpush/deploy/repeatverification.
+
+
+2026-12-09 — Final Ask product verification onb464916 (Railway04b121b9SUCCESS).
+Four consecutive original supplier-followup replays (2desktop/2phone391x844)
+retain1998USD/Fleet/Dec6. Refresh andfinaldesktop/mobileCSV/PDF preservefilters;
+CSVvalueschecked andPDFtext/pagevalidityverified. Supplier-explicitreplacement
+Regional176USD andclearfilter2174USD pass. Truckrepairoriginalcase fixed:
+665.50knownparts/fulltotalUnknown, phonefits/PDFvalid2nonblankpages. Full prior
+livecoverage includeshelp,clarification,purchases/oilusage,financials,service
+history,source-navigation,cancel/retry/history/fasttitlehover.89inventorytables/
+18828rows exactlyunchanged; original196private/generatedfiles unchanged.
+F-ASKFOLLOWUP01/F-ASKREPAIRTYPE01 closed withhostedproof; F-ASKCHATCI01 closed
+localAPI/browser+remote061CI-success evidence. Finalproductb464CItrackedrelease.
+OpenF-ASKSWITCH01: implicit 'Switch to DEMO Regional...' once became location
+lookup;4directproviderreplayscorrect, actualbadcandidateunknown. Explicitsupplier
+wordingworks. No speculativepatch. F-ASKCOVERAGE01 remains: arbitraryunregistered
+fields/reportscannotbeclaimed; demofamiliesunassigned, exactpartworks. Therefore
+shipping/testscomplete forverifiedflows doesnotmean unrestricted Ask iscomplete.
