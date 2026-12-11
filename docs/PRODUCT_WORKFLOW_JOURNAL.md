@@ -1660,3 +1660,16 @@ Releasegate: finalfullverifyPASS4451unit/201guardedskips,60units,5backup,13perfo
 structure/syntax/build. PROFILECI normalrolebrowser13DBchecks/all4rolesPASS.
 Independent4sourcefilereviewPASS frozenpatch8174a5ee. LABORMETA fullworkflow
 estimateapproval/optional/recovery/invoiceandvoidPASS. Hostedverificationpending.
+
+Hosted7c40957 Railway84911310SUCCESS. SameQA draft retains DEMO-PM/1hr/rate after
+reload andissuesDEMO-EST-000003110USD withoutnotification/workorder/stockreservation.
+Phone391x844previewfullfixedpagedocument. OriginalAskconversation/reportrestored,
+charttapfiltersRegional/Dec6to176USD; mobilePDF25onevalidpage anddesktopCSV14exact
+supplier/value. Desktop1264x1139/phone391x844nohorizontaloverflow. CI48732057542
+recurrentF-PORTALCI01firstestimatePDFtimeout beforelatersteps, no claimgreen.
+Inventoryinterim89tables18828rowsexactunchanged. Diagnosticcapturepending.
+
+F-PORTALCI01 diagnostics normalportalPASS34DBtests/bothapprovalscenarios/8PDFchecks.
+Disposable503fault records path/status/contenttype/timing withoutgrant/query;
+faultremoved. No productbehavior/timeouts/assertionsmodified. NextCI will capture
+exactfailureifrecurs; localpassdoesnotresolveunknownCIcause.

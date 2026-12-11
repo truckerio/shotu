@@ -26,50 +26,6 @@ assertion weakening or timeout increases. Normal fullrole browser GREEN:13guarde
 Logs /tmp/profile-readiness-{red,green}.log; exact failedCIordering not observed.
 
 
-F-20261210-LABORMETA01 — Actual labor picker metadata blocks pricing
-Status: Awaiting staging verification — local contract and workflow checks passed
-Live QA draft e7b772ca-489d-4826-b2ff-d7ead9d1b590 selected DEMO-PM labor,
-one hour at DEMO Chino. Pricing returned Unrecognized key: taxCategoryCode;
-Create stayed disabled. No workorder, invoice, reservation or stock issue created.
-The picker serializer includes saved tax category display metadata, while strict
-laborProductSchema accepts pinned metadata but rejects taxCategoryCode. Draft
-snapshots and pricing requests retain the picker object, so saved selections fail
-that API boundary. Expected: accept valid picker snapshots, discard client tax
-metadata and calculate taxes from saved catalog/rate categories. Keep unrelated
-unknown keys rejected. Next: staging reload of this same labeled QA draft after
-local real-serializer regression and full workflow checks.
-Local result: strict schema reuses nullable saved labor-category enum, accepts and
-strips picker metadata alongside pinned. Real serializer contract RED unrecognized
-key, GREEN145focused/20route tests. Full workflow recovery browser PASS with
-actual serializer in saved drafts; deliberately stale fabrication category still
-issues ordinary-repair category from catalog. Logs /tmp/workorder-labor-meta-
-{red,green,route,workflow}.log. Independent frozen4filereview PASS; hosted reload still pending.
-
-
-F-20261210-DRAFTLABOR01 — Location hydration can erase restored draft labor
-Status: Awaiting staging verification
-CI48478671354 attempt2 failedworkflow-recovery issueDisplayedDraft149/call265:
-page showed Select labor product/Not configured/Estimate labor requires a valid
-selected rate; no revisionsPOST followed, producing12sresponse timeout. Unchanged
-local fullworkflow baseline passed, so no blanket missing-rate claim is justified.
-Controlled actual-hook React/browser regression: resolve location request then
-queue saved draft restoration in same microtask. Loader reads currentFormRef
-before queued restoration renders; cached laborProduct:null patch applies after
-restoration and erases saved product, retaining hours/selection. It also wrongly
-resets the draft baseline. RED /tmp/ask-ci-draft-location-red.log. Opposite ordering
-passes. Exact network ordering of failedCI remains unobserved; this reproduction
-establishes a real race consistent with rendered failure, not proof of that order.
-Fix: location loader supplies a model updater evaluated within RoleRouter's
-functionalsetForm against the actual current form. Existing object/options patches
-and explicit shop changes retain behavior. No pricing/backend/policy changes.
-20focused tests PASS includes both orderings, freshdefault/baseline and explicit
-locationchange. Fullworkflow recovery browserPASS and independent3filereviewPASS;
-fullverify4450pass201guardedskip/60units/syntax/buildPASS; customerportal34DB
-tests andbothapprovalbrowserflows/PDFs1440/390/320PASS. /tmp/ask-ci-draft-location-green.log and
-/tmp/ask-ci-workflow-recovery-{baseline,green,final}.log. No timeout increase or
-assertion weakening. Preserve inventory; use only disposable loopback tests.
-
-
 F-20261209-ASKSWITCH01 — Implicit supplier switch intermittently searches locations
 Status: Open — exact model candidate not captured; no speculative patch
 Observed on stagingb464916: after supplier/day report, 'Switch to DEMO Regional
@@ -121,6 +77,16 @@ HTTPresponse/artifacts to distinguish latency from requestfailure. No product or
 test change justified; assertions/timeouts unchanged. Exact failed CI job rerun.
 Next if recurrent: capture matching export HTTPstatus, UIalerts/serverstderr;
 retain bytevalidity and bothapprovalscenarios. Existing inventory untouched.
+
+2026-12-10 recurrence: CI48732057542 on7c40957 same first-estimate15s timeout;
+no matching HTTPstatus/UIerror captured. 021e708 CI had passed this step and
+workflowrecovery. No blindretry/productpatch/timeouts changed. Test-only bounded
+export lifecycle/visibleerror/serverdiagnostics in progress to distinguish failed
+request, pending renderer and successful response withoutdownload. Localized QA
+fault verifieddiagnostics: request GETexport then503JSON at32ms, noquery/grant.
+Faultremoved; normalportal34DBtests/bothapprovalflows/all8PDFchecksPASS.
+Logs /tmp/portal-diagnostics-{fault,green}.log. StagingAsk PDF25
+valid1page176USD and CSV14same supplier/value currentlywork.
 
 
 F-20261130-001 — Chino/older source data missing from staging reports
@@ -385,6 +351,58 @@ and wider offline workflow guidance. Unknown workflows still clarify safely.
 
 FIXED HISTORY
 =============
+
+F-20261210-LABORMETA01 — Actual labor picker metadata blocks pricing
+Status: Fixed — staging verified on7c40957
+Live QA draft e7b772ca-489d-4826-b2ff-d7ead9d1b590 selected DEMO-PM labor,
+one hour at DEMO Chino. Pricing returned Unrecognized key: taxCategoryCode;
+Create stayed disabled. No workorder, invoice, reservation or stock issue created.
+The picker serializer includes saved tax category display metadata, while strict
+laborProductSchema accepts pinned metadata but rejects taxCategoryCode. Draft
+snapshots and pricing requests retain the picker object, so saved selections fail
+that API boundary. Expected: accept valid picker snapshots, discard client tax
+metadata and calculate taxes from saved catalog/rate categories. Keep unrelated
+unknown keys rejected. Next: staging reload of this same labeled QA draft after
+local real-serializer regression and full workflow checks.
+Local result: strict schema reuses nullable saved labor-category enum, accepts and
+strips picker metadata alongside pinned. Real serializer contract RED unrecognized
+key, GREEN145focused/20route tests. Full workflow recovery browser PASS with
+actual serializer in saved drafts; deliberately stale fabrication category still
+issues ordinary-repair category from catalog. Logs /tmp/workorder-labor-meta-
+{red,green,route,workflow}.log. Independent frozen4filereview PASS; hosted reload still pending.
+Hosted7c40957 Railway84911310SUCCESS: SAME savedQA draftreload no schemaerror,
+DEMO-PM retained1hr, sellingprice110USD. IssuedDEMO-EST-000003110USD; reload
+retains issuedrevisionandlinepricing. Phone391x844fullfixeddocumentfits. No
+notification/workorder/reservation/stockissue. Independentreview/fullverifyPASS.
+
+
+F-20261210-DRAFTLABOR01 — Location hydration can erase restored draft labor
+Status: Fixed — local deterministic regression and staging saved-draft verified
+CI48478671354 attempt2 failedworkflow-recovery issueDisplayedDraft149/call265:
+page showed Select labor product/Not configured/Estimate labor requires a valid
+selected rate; no revisionsPOST followed, producing12sresponse timeout. Unchanged
+local fullworkflow baseline passed, so no blanket missing-rate claim is justified.
+Controlled actual-hook React/browser regression: resolve location request then
+queue saved draft restoration in same microtask. Loader reads currentFormRef
+before queued restoration renders; cached laborProduct:null patch applies after
+restoration and erases saved product, retaining hours/selection. It also wrongly
+resets the draft baseline. RED /tmp/ask-ci-draft-location-red.log. Opposite ordering
+passes. Exact network ordering of failedCI remains unobserved; this reproduction
+establishes a real race consistent with rendered failure, not proof of that order.
+Fix: location loader supplies a model updater evaluated within RoleRouter's
+functionalsetForm against the actual current form. Existing object/options patches
+and explicit shop changes retain behavior. No pricing/backend/policy changes.
+20focused tests PASS includes both orderings, freshdefault/baseline and explicit
+locationchange. Fullworkflow recovery browserPASS and independent3filereviewPASS;
+fullverify4450pass201guardedskip/60units/syntax/buildPASS; customerportal34DB
+tests andbothapprovalbrowserflows/PDFs1440/390/320PASS. /tmp/ask-ci-draft-location-green.log and
+/tmp/ask-ci-workflow-recovery-{baseline,green,final}.log. No timeout increase or
+assertion weakening. Preserve inventory; use only disposable loopback tests.
+021e708 CI48729972414 recoveryandportalpassed. Hosted7c40957 sameactualdraft
+retains DEMO-PM/1hr/sellingprice110 throughreload andsuccessfulEstimateissue.
+SeparatemetadataAPIdefect fixed F-LABORMETA01; CIoverallnotclaimedgreen.
+
+
 
 F-20261209-ASKCHATCI01 — Reports integration expects obsolete desktop History button
 Status: Fixed — local regression and remote CI verified

@@ -32,9 +32,28 @@ async function geometry(page, width) {
   assert.ok(measured.content <= measured.width + 1, `Horizontal overflow: ${JSON.stringify(measured)}`);
 }
 async function download(page, button, filename) {
-  const pending = page.waitForEvent('download'); await button.click(); const result = await pending;
-  await result.saveAs(join(artifacts, filename));
-  const bytes = await readFile(join(artifacts, filename)); assert.equal(bytes.subarray(0, 5).toString(), '%PDF-'); assert.ok(bytes.length > 1000);
+  const events = [], started = Date.now();
+  const isExport = request => new URL(request.url()).pathname.startsWith('/api/customer-repair/') && new URL(request.url()).pathname.includes('export');
+  const record = (kind, request, extra = {}) => { if (isExport(request)) events.push({ kind, method: request.method(), path: new URL(request.url()).pathname.replace(/\/[0-9a-f-]{36}\//gi, '/[id]/'), elapsedMs: Date.now() - started, ...extra }); };
+  const onRequest = request => record('request', request);
+  const onResponse = response => record('response', response.request(), { status: response.status(), contentType: response.headers()['content-type']?.split(';')[0] });
+  const onFailed = request => record('requestfailed', request);
+  page.on('request', onRequest); page.on('response', onResponse); page.on('requestfailed', onFailed);
+  try {
+    const pending = page.waitForEvent('download'); await button.click(); const result = await pending;
+    await result.saveAs(join(artifacts, filename));
+    const bytes = await readFile(join(artifacts, filename)); assert.equal(bytes.subarray(0, 5).toString(), '%PDF-'); assert.ok(bytes.length > 1000);
+  } catch (error) {
+    const alerts = await page.getByRole('alert').allTextContents().catch(() => []);
+    const safeText = value => String(value).replace(/https?:\/\/\S+/gi, '[url]').replace(/[a-zA-Z0-9_-]{24,}/g, '[redacted]').slice(0, 300);
+    const serverEvents = log.split('\n').flatMap(line => {
+      try { const entry = JSON.parse(line); return entry.path?.split('?')[0] === '/api/customer-repair/export' ? [{ path: '/api/customer-repair/export', method: entry.method, status: entry.status, durationMs: entry.durationMs }] : []; } catch { return []; }
+    }).slice(-10);
+    console.error('Portal download diagnostics:', JSON.stringify({ filename, events, alerts: alerts.map(safeText), button: await button.textContent().catch(() => null), pageErrors: errors.map(safeText).slice(-10), serverEvents }));
+    throw error;
+  } finally {
+    page.off('request', onRequest); page.off('response', onResponse); page.off('requestfailed', onFailed);
+  }
 }
 try {
   const scenarios = [];
