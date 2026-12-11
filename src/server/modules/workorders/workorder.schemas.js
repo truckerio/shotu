@@ -9,6 +9,7 @@ import {
   normalizeQuantity,
 } from "../../../../shared/units-of-measure.js";
 import { uomCodeSchema, validateQuantityUnit } from "../parts/quantity-uom.js";
+import { laborTaxCategoryCodeSchema } from "../labor/labor-products.schemas.js";
 
 export { userRoleSchema };
 
@@ -34,7 +35,8 @@ export const laborProductSchema = z.object({
   description: z.string().trim().max(2000).optional(),
   uomCode: z.enum(["hr", "ea"]).default("hr"),
   pinned: z.boolean().optional(),
-}).strict().transform(({ pinned: _pinned, ...product }) => product);
+  taxCategoryCode: laborTaxCategoryCodeSchema.optional(),
+}).strict().transform(({ pinned: _pinned, taxCategoryCode: _taxCategoryCode, ...product }) => product);
 
 /**
  * Typed boundary for printable form snapshots.

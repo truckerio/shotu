@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { laborProductSchema, workorderFormDataSchema } from "./workorder.schemas.js";
+import { localLaborProductValue } from "../../../../frontend/src/components/workorders/labor-product-selector-model.js";
+import { createWorkorderSchema, laborProductSchema, workorderFormDataSchema } from "./workorder.schemas.js";
 
 test("labor product snapshots retain an optional repair-order description", () => {
   const result = laborProductSchema.parse({
@@ -15,6 +16,38 @@ test("labor product snapshots retain an optional repair-order description", () =
     name: "Diagnostics",
     description: "x".repeat(2001),
   }));
+});
+
+test("create pricing accepts labor picker snapshots and strips catalog display metadata", () => {
+  const productId = "11111111-1111-4111-8111-111111111111";
+  const pickerValue = localLaborProductValue({
+    id: productId,
+    code: "DEMO-PM",
+    name: "Preventive maintenance",
+    description: "Inspect service items.",
+    uomCode: "hr",
+    taxCategoryCode: "ordinary_repair_labor",
+  });
+  assert.equal(pickerValue.taxCategoryCode, "ordinary_repair_labor");
+
+  const input = createWorkorderSchema.parse({
+    concern: "Pricing preview",
+    formData: { laborHours: "1", laborProduct: { ...pickerValue, pinned: true } },
+  });
+  assert.deepEqual(input.formData.laborProduct, {
+    productId, externalId: "", code: "DEMO-PM", name: "Preventive maintenance",
+    description: "Inspect service items.", uomCode: "hr",
+  });
+  assert.deepEqual(laborProductSchema.parse({ ...pickerValue, taxCategoryCode: null }), input.formData.laborProduct);
+
+  for (const metadata of [
+    { taxCategoryCode: "replacement_part" },
+    { taxCategoryCode: "ordinary_repair_labor".repeat(30) },
+    { taxCategoryCode: true },
+    { selectedTaxRate: "0" },
+  ]) {
+    assert.equal(laborProductSchema.safeParse({ ...pickerValue, ...metadata }).success, false);
+  }
 });
 
 test("workorder form data accepts a current customer-document revision marker or an empty pre-issue marker", () => {

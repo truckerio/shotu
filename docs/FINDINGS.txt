@@ -9,6 +9,43 @@ Fixed history retains the original ID and evidence. Reopen an ID if it returns.
 OPEN FINDINGS
 =============
 
+F-20261210-PROFILECI01 — Commercial-profile browser check sees empty company default
+Status: Awaiting final CI — deterministic test-readiness defect fixed locally
+CI48729972414 on021e708 passed customer portal and workflow recovery, then
+role-filters commercial-profile-setup.browser-checks.js:146 admin check expected
+Company Default QA but read empty. No retry or timeout/assertion changes. Need
+trace whether startup hydration, save/reload or test synchronization; original
+failure alone does not establish product defect. Evidence /tmp/021e708-ci-failed.log.
+Diagnosis: admin locations load asynchronously; no company yet puts form in blocked
+state with aria-busy=false and blank legal name. Test treated idle as loaded.
+Deterministic gate reproduces same empty-vs-Company Default QA assertion RED.
+Harness now holds locations, verifies the intermediate blank, releases, checks
+exact requested company/location profile response200/body and populated value,
+then retains all override identity/version assertions. No productcode, sleeps,
+assertion weakening or timeout increases. Normal fullrole browser GREEN:13guardedDBchecks and allfourroles.
+Logs /tmp/profile-readiness-{red,green}.log; exact failedCIordering not observed.
+
+
+F-20261210-LABORMETA01 — Actual labor picker metadata blocks pricing
+Status: Awaiting staging verification — local contract and workflow checks passed
+Live QA draft e7b772ca-489d-4826-b2ff-d7ead9d1b590 selected DEMO-PM labor,
+one hour at DEMO Chino. Pricing returned Unrecognized key: taxCategoryCode;
+Create stayed disabled. No workorder, invoice, reservation or stock issue created.
+The picker serializer includes saved tax category display metadata, while strict
+laborProductSchema accepts pinned metadata but rejects taxCategoryCode. Draft
+snapshots and pricing requests retain the picker object, so saved selections fail
+that API boundary. Expected: accept valid picker snapshots, discard client tax
+metadata and calculate taxes from saved catalog/rate categories. Keep unrelated
+unknown keys rejected. Next: staging reload of this same labeled QA draft after
+local real-serializer regression and full workflow checks.
+Local result: strict schema reuses nullable saved labor-category enum, accepts and
+strips picker metadata alongside pinned. Real serializer contract RED unrecognized
+key, GREEN145focused/20route tests. Full workflow recovery browser PASS with
+actual serializer in saved drafts; deliberately stale fabrication category still
+issues ordinary-repair category from catalog. Logs /tmp/workorder-labor-meta-
+{red,green,route,workflow}.log. Independent frozen4filereview PASS; hosted reload still pending.
+
+
 F-20261210-DRAFTLABOR01 — Location hydration can erase restored draft labor
 Status: Awaiting staging verification
 CI48478671354 attempt2 failedworkflow-recovery issueDisplayedDraft149/call265:

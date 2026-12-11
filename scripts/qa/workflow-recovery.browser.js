@@ -6,6 +6,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "playwright";
+import { localLaborProductValue } from "../../frontend/src/components/workorders/labor-product-selector-model.js";
 import { seedInspectionMaintenanceBase } from "./inspection-maintenance-fixture.js";
 import { seedWorkorderDocumentsFixture } from "./workorder-documents-fixture.js";
 
@@ -80,6 +81,10 @@ try {
     [companyId],
   );
   assert.ok(labor?.id);
+  await pool.query(
+    "update local_labor_products set tax_category_code='ordinary_repair_labor' where company_id=$1 and id=$2",
+    [companyId, labor.id],
+  );
   const partId = randomUUID();
   await pool.query(
     `insert into parts_catalog(id,company_id,normalized_part_number,part_number,description,uom_code,tracking_mode)
@@ -114,7 +119,7 @@ try {
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await page.locator("#login-password").waitFor({ state: "hidden" });
 
-  async function draftFor(label, authorizationClassification) {
+  async function draftFor(label, authorizationClassification, taxCategoryCode = "ordinary_repair_labor") {
     const assetId = randomUUID();
     const unitNo = `RECOVERY-${label}`;
     await pool.query(
@@ -128,7 +133,7 @@ try {
         authorizationClassification,
         formData: {
           customerCompanyName: "Recovery Fleet", unitNo, unitType: "Truck", laborHours: "1",
-          laborProduct: { productId: labor.id, name: labor.name, code: labor.code, uomCode: labor.uom_code },
+          laborProduct: localLaborProductValue({ id: labor.id, name: labor.name, code: labor.code, uomCode: labor.uom_code, taxCategoryCode }),
           parts: [{
             catalogPartId: partId, partNo: "WORKFLOW-FEE", qty: "2", uomCode: "ea",
             trackingMode: "no_stock", repairOrder: "Replace and test primary components",
@@ -214,8 +219,10 @@ try {
 
   stage = "accepted Estimate activation and submitted-draft recovery";
   await page.setViewportSize({ width: 1440, height: 900 });
-  const required = await draftFor("REQUIRED", "required_external_customer");
+  const required = await draftFor("REQUIRED", "required_external_customer", "fabrication_labor");
   const accepted = await issueDisplayedDraft(required);
+  assert.equal(accepted.snapshot.lines.find((line) => line.type === "labor").source.taxCategoryCode, "ordinary_repair_labor",
+    "Issued tax evidence comes from the current catalog even when the draft has older picker metadata.");
   const grant = await createCustomerDocumentGrant(context, {
     ...scope, revisionId: accepted.id, expiresAt: new Date(Date.now() + 600_000).toISOString(), idempotencyKey: randomUUID(),
   });

@@ -141,9 +141,34 @@ export async function checkCommercialProfileSetup({ page, baseUrl, fixture, pool
   const fallbackLocationId = randomUUID();
   await pool.query("insert into locations(id,company_id,name) values($1,$2,'Profile fallback shop')", [fallbackLocationId, fixture.companyId]);
   await pool.query("insert into user_location_memberships(user_id,location_id,company_id) values($1,$2,$3)", [fixture.otherOfficeId, fallbackLocationId, fixture.companyId]);
-  await page.goto(url.replace(locationId, fallbackLocationId));
-  await page.locator('#commercial-profile-form[aria-busy="false"]').waitFor();
-  assert.equal(await page.getByRole("textbox", { name: "Legal name", exact: true }).inputValue(), "Company Default QA");
+  let releaseLocations;
+  const locationsGate = new Promise(resolve => { releaseLocations = resolve; });
+  let locationsRequested;
+  const locationsRequest = new Promise(resolve => { locationsRequested = resolve; });
+  const delayLocations = async route => { locationsRequested(); await locationsGate; await route.continue(); };
+  await page.route("**/api/admin/locations", delayLocations);
+  try {
+    await page.goto(url.replace(locationId, fallbackLocationId));
+    await locationsRequest;
+    await page.locator('#commercial-profile-form[aria-busy="false"]').waitFor();
+    const legalName = page.getByRole("textbox", { name: "Legal name", exact: true });
+    assert.equal(await legalName.inputValue(), "", "An idle form before locations load is not a loaded profile");
+    const fallbackResponse = page.waitForResponse(response => {
+      const requested = new URL(response.url());
+      return response.request().method() === "GET" && requested.pathname === "/api/customer-documents/profile"
+        && requested.searchParams.get("companyId") === fixture.companyId
+        && requested.searchParams.get("locationId") === fallbackLocationId;
+    });
+    releaseLocations();
+    const loaded = await fallbackResponse;
+    assert.equal(loaded.status(), 200, await loaded.text());
+    assert.equal((await loaded.json()).profile.shopIdentity.legalName, "Company Default QA");
+    await page.waitForFunction(input => input.value === "Company Default QA", await legalName.elementHandle());
+    assert.equal(await legalName.inputValue(), "Company Default QA");
+  } finally {
+    releaseLocations();
+    await page.unroute("**/api/admin/locations", delayLocations);
+  }
   const overrideResponse = page.waitForResponse(r => new URL(r.url()).pathname === "/api/admin/customer-document-profiles" && r.request().method() === "POST");
   await publish.click();
   const overridden = await overrideResponse;

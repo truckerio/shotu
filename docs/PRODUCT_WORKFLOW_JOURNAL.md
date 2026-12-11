@@ -1642,3 +1642,21 @@ checks. FullworkflowrecoveryfinalPASS afterfix; customerportal34integrationPASS
 andapprovalrequired/optional desktop1440/mobile390/320 workflows withestimate/
 invoice/truckreportPDFsPASS. Existingstagingstockbaseline refreshed89tables18828
 rows beforedeployment; source/tablemutationslimitedtoisolatedloopbackfixtures.
+
+2026-12-10 — Release continuation, labor picker and commercialprofile readiness.
+021e708 Railway e760291d SUCCESS; CI48729972414 portal/recovery/Ask passed,
+role suite failed premature companyfallback field read. F-PROFILECI01 deterministic
+heldadminlocations reproduces exactemptyassertion; targeted test synchronizes
+requestedprofile/value before publishing, product remains unchanged.
+Live staging labeleddraft e7b772ca-489d-4826-b2ff-d7ead9d1b590 with DEMO-PM/1hr
+found F-LABORMETA01 strictschema rejecting actualpicker taxCategoryCode; no stock
+or workordercreated. Schema accepts/strips boundedmetadata and retains saved
+catalogtaxauthority. Realserializer RED,145focused/20routes/fullworkflowGREEN;
+staledraftfabrication metadata cannot override ordinaryrepaircatalogtax.
+Independentfrozenreview/fullverify and hostedretest pending. No claims of arbitrary
+Askcoverage; prior gaps retained.
+
+Releasegate: finalfullverifyPASS4451unit/201guardedskips,60units,5backup,13performance,
+structure/syntax/build. PROFILECI normalrolebrowser13DBchecks/all4rolesPASS.
+Independent4sourcefilereviewPASS frozenpatch8174a5ee. LABORMETA fullworkflow
+estimateapproval/optional/recovery/invoiceandvoidPASS. Hostedverificationpending.
