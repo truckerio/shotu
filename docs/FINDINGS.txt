@@ -9,23 +9,6 @@ Fixed history retains the original ID and evidence. Reopen an ID if it returns.
 OPEN FINDINGS
 =============
 
-F-20261210-PROFILECI01 — Commercial-profile browser check sees empty company default
-Status: Awaiting final CI — deterministic test-readiness defect fixed locally
-CI48729972414 on021e708 passed customer portal and workflow recovery, then
-role-filters commercial-profile-setup.browser-checks.js:146 admin check expected
-Company Default QA but read empty. No retry or timeout/assertion changes. Need
-trace whether startup hydration, save/reload or test synchronization; original
-failure alone does not establish product defect. Evidence /tmp/021e708-ci-failed.log.
-Diagnosis: admin locations load asynchronously; no company yet puts form in blocked
-state with aria-busy=false and blank legal name. Test treated idle as loaded.
-Deterministic gate reproduces same empty-vs-Company Default QA assertion RED.
-Harness now holds locations, verifies the intermediate blank, releases, checks
-exact requested company/location profile response200/body and populated value,
-then retains all override identity/version assertions. No productcode, sleeps,
-assertion weakening or timeout increases. Normal fullrole browser GREEN:13guardedDBchecks and allfourroles.
-Logs /tmp/profile-readiness-{red,green}.log; exact failedCIordering not observed.
-
-
 F-20261209-ASKSWITCH01 — Implicit supplier switch intermittently searches locations
 Status: Open — exact model candidate not captured; no speculative patch
 Observed on stagingb464916: after supplier/day report, 'Switch to DEMO Regional
@@ -351,6 +334,27 @@ and wider offline workflow guidance. Unknown workflows still clarify safely.
 
 FIXED HISTORY
 =============
+
+F-20261210-PROFILECI01 — Commercial-profile browser check sees empty company default
+Status: Fixed — normal local and GitHub role-filter browser suites passed
+CI48729972414 on021e708 passed customer portal and workflow recovery, then
+role-filters commercial-profile-setup.browser-checks.js:146 admin check expected
+Company Default QA but read empty. No retry or timeout/assertion changes. Need
+trace whether startup hydration, save/reload or test synchronization; original
+failure alone does not establish product defect. Evidence /tmp/021e708-ci-failed.log.
+Diagnosis: admin locations load asynchronously; no company yet puts form in blocked
+state with aria-busy=false and blank legal name. Test treated idle as loaded.
+Deterministic gate reproduces same empty-vs-Company Default QA assertion RED.
+Harness now holds locations, verifies the intermediate blank, releases, checks
+exact requested company/location profile response200/body and populated value,
+then retains all override identity/version assertions. No productcode, sleeps,
+assertion weakening or timeout increases. Normal fullrole browser GREEN:13guardedDBchecks and allfourroles.
+Logs /tmp/profile-readiness-{red,green}.log; exact failedCIordering not observed.
+CI48733237782 on67f3334 passed the complete role-filters browser step including
+this gated companyfallback scenario. The earlier failure remains retained above;
+no productprofile behavior changed. Overall remainingCIsteps tracked separately.
+
+
 
 F-20261210-LABORMETA01 — Actual labor picker metadata blocks pricing
 Status: Fixed — staging verified on7c40957

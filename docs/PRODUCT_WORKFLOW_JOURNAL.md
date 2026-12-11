@@ -1673,3 +1673,14 @@ F-PORTALCI01 diagnostics normalportalPASS34DBtests/bothapprovalscenarios/8PDFche
 Disposable503fault records path/status/contenttype/timing withoutgrant/query;
 faultremoved. No productbehavior/timeouts/assertionsmodified. NextCI will capture
 exactfailureifrecurs; localpassdoesnotresolveunknownCIcause.
+
+2026-12-10 — Final hostedfollow-up, same sourceartifact on67f3334.
+Railway596b1809SUCCESS exactSHA. FreshAsk apphelpfollowup answeredpart/laborlineentry;
+savedRegional/Dec6report reopened176USD. Desktop1264x1139 andphone391x844fit.
+PDF26validsingleletterpage176USD/Regional; originalreport/run retained. Final89
+inventorytables/18828rows identicalbefore/after;196preexistingprivate/artifactfiles
+unchanged. CI48733237782 portalPDFs, Reports/Ask/recovery/tax/navigation and full
+fourrole/profilebrowsersteps passed; remainingCIstocksteps trackedprivately.
+F-PROFILECI01movedtofixedhistory; recurringPORTALCI01stillopenwithdiagnosticcapture,
+notdeclaredcausallyfixed merelybecause thisrunpassed. ArbitraryAskcoverage and
+implicit supplierswitch gaps remainrecorded. No stockwrites duringhostedchecks.
