@@ -152,13 +152,12 @@ export function RoleRouter({ actor }) {
     request: api,
     workspace,
     onClearLocationError: clearOfficeCreateErrors,
-    onFormPatch: (patch, { resetDraftBaseline } = {}) => {
-      setForm((current) => {
-        const next = { ...current, ...patch };
-        if (resetDraftBaseline) createInitialDatesRef.current = createDraftBaselineFromForm(next);
-        return next;
-      });
-    },
+    onFormPatch: (update, options = {}) => setForm((current) => {
+      const { patch, resetDraftBaseline } = typeof update === "function" ? update(current) : { patch: update, ...options };
+      const next = { ...current, ...patch };
+      if (resetDraftBaseline) createInitialDatesRef.current = createDraftBaselineFromForm(next);
+      return next;
+    }),
     onSelectionPatch: stageOfficeWorkorderAutosave,
   });
   const {

@@ -1623,3 +1623,22 @@ lookup;4directproviderreplayscorrect, actualbadcandidateunknown. Explicitsupplie
 wordingworks. No speculativepatch. F-ASKCOVERAGE01 remains: arbitraryunregistered
 fields/reportscannotbeclaimed; demofamiliesunassigned, exactpartworks. Therefore
 shipping/testscomplete forverifiedflows doesnotmean unrestricted Ask iscomplete.
+
+
+2026-12-10 — Continue Ask release CI; F-20261210-DRAFTLABOR01.
+Final a7CI retrypassed priorportalPDFstep thenworkflowrecovery failed before
+revisionPOST, renderedinvalid laborrate/emptyproduct. Exactunchangedlocalworkflow
+passed. ActualhookbrowsercontrolledloadorderingRED reproduces lostsavedlabor and
+incorrectbaseline reset. Atomic state updater fixes that real race: currentdraft
+selection survives bothorderingcases; newCreate defaults andexplicitlocation
+change preserved.20focusedPASS, fullworkflowPASS, independentfrozenreviewPASS.
+ExactCIeventorderunproven; no fabricatedcausalcertainty/no timeoutweakening.
+Finalcheck/staging/CIpending. ProductAskSWITCH/COVERAGE gaps remainopen; noinventory
+writes or arbitraryAI expansion. Existingprivate/generatedartifacts preserved.
+
+F-DRAFTLABOR01 finalpreflight: fullverify4450unitpass201guardedskip/60units/5backup/
+13performance/syntax/buildPASS. Frozen3sourcefiles reviewedPASS unchanged during
+checks. FullworkflowrecoveryfinalPASS afterfix; customerportal34integrationPASS
+andapprovalrequired/optional desktop1440/mobile390/320 workflows withestimate/
+invoice/truckreportPDFsPASS. Existingstagingstockbaseline refreshed89tables18828
+rows beforedeployment; source/tablemutationslimitedtoisolatedloopbackfixtures.

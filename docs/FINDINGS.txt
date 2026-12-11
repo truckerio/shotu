@@ -1,5 +1,5 @@
 WORKORDER GENERATOR — FINDINGS AND FIXED HISTORY
-Updated: 2026-12-09 America/Los_Angeles
+Updated: 2026-12-10 America/Los_Angeles
 
 Purpose: one durable record of what is wrong, why it matters, the evidence,
 what changed, and what is actually verified. Read rules.md before updating.
@@ -8,6 +8,30 @@ Fixed history retains the original ID and evidence. Reopen an ID if it returns.
 
 OPEN FINDINGS
 =============
+
+F-20261210-DRAFTLABOR01 — Location hydration can erase restored draft labor
+Status: Awaiting staging verification
+CI48478671354 attempt2 failedworkflow-recovery issueDisplayedDraft149/call265:
+page showed Select labor product/Not configured/Estimate labor requires a valid
+selected rate; no revisionsPOST followed, producing12sresponse timeout. Unchanged
+local fullworkflow baseline passed, so no blanket missing-rate claim is justified.
+Controlled actual-hook React/browser regression: resolve location request then
+queue saved draft restoration in same microtask. Loader reads currentFormRef
+before queued restoration renders; cached laborProduct:null patch applies after
+restoration and erases saved product, retaining hours/selection. It also wrongly
+resets the draft baseline. RED /tmp/ask-ci-draft-location-red.log. Opposite ordering
+passes. Exact network ordering of failedCI remains unobserved; this reproduction
+establishes a real race consistent with rendered failure, not proof of that order.
+Fix: location loader supplies a model updater evaluated within RoleRouter's
+functionalsetForm against the actual current form. Existing object/options patches
+and explicit shop changes retain behavior. No pricing/backend/policy changes.
+20focused tests PASS includes both orderings, freshdefault/baseline and explicit
+locationchange. Fullworkflow recovery browserPASS and independent3filereviewPASS;
+fullverify4450pass201guardedskip/60units/syntax/buildPASS; customerportal34DB
+tests andbothapprovalbrowserflows/PDFs1440/390/320PASS. /tmp/ask-ci-draft-location-green.log and
+/tmp/ask-ci-workflow-recovery-{baseline,green,final}.log. No timeout increase or
+assertion weakening. Preserve inventory; use only disposable loopback tests.
+
 
 F-20261209-ASKSWITCH01 — Implicit supplier switch intermittently searches locations
 Status: Open — exact model candidate not captured; no speculative patch

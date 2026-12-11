@@ -89,10 +89,13 @@ export function useCreateLocationController({
       setLocations(model.locations);
       setLocationsState({ error: "", loading: false });
       if (Object.keys(model.patch).length) {
-        callbacksRef.current.onFormPatch(model.patch, {
-          reason: "locations-loaded",
-          resetDraftBaseline: model.resetDraftBaseline,
-        });
+        // Draft restoration may be queued in the same batch as this response.
+        // Resolve defaults against the form when its state update is applied.
+        callbacksRef.current.onFormPatch((current) => createLoadedLocationModel({
+          currentLocationId: current.locationId,
+          currentLaborProduct: current.laborProduct,
+          payload,
+        }), { reason: "locations-loaded" });
       }
       return model;
     } catch (error) {
