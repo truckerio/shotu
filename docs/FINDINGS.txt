@@ -10,6 +10,31 @@ OPEN FINDINGS
 =============
 
 
+F-20261214-ASKDRILL01 — Receipt drill-through drops selected shop and currency
+Status: Fixed locally — regression verified; staging follow-up pending
+Environment: signed-in Admin, desktop1707x1200 and mobile391x844, Dec14.
+QA Stock Release Shop1129, Nov29, supplier QA ONLY1129 has20USD received value.
+Ask grouped by day/supplier without yard produces All selected yards row. Clicking
+its source link omits reportLocation and reportCurrency, opens Reports default
+AZ yard and shows0receipts. Expected: same authorized shop, dates, supplier/part
+and currency. Multi-shop aggregates must not link to a guessed/default single shop.
+Canonical askSourceHref only reads row.yardId, which grouping removes without yard.
+Evidence: CUA run1a39851c-6bbe-4e03-98e7-ecb1d626d9e6, wrongsourceURL+AZscope,
+originalQA URL b6a12381-8a5c-41d3-adc4-193d9eafd9ff retained via browserback.
+Reason: a valid report must lead to matching receipt evidence, not falseempty data.
+Fix/regression agent owns source-link generation/callers and behavioral browser
+click checks. Root owns findings/journal/delivery. No inventory writes.
+Local fix: analytics passes effective authorized locations to canonical source
+link generation. A single-shop row keeps location/currency/day/part/supplier;
+aggregates without a representable single shop omit their link. No extra queries,
+new UI or saved-data rewrites. Unit/browser/DB failing baselines reproduced;
+24targeted tests and58normalAskDB tests pass. Logs /tmp/ask-source-link-{unit-red,
+browser-red,db-red,db-green,final-targeted}.log. Actual browser tests click source
+at1440/390px. Earlier saved snapshots require the report's Refresh action to
+regenerate links; their historical values are not silently recomputed on reads.
+
+
+
 F-20261209-ASKCOVERAGE01 — Ask cannot promise every arbitrary field or calculation
 Status: Open capability boundary — expanded supported coverage verified locally
 The Dec13 build now supports17 record kinds, verified app help, day/week/month
@@ -370,7 +395,7 @@ Shared verification: Ask completion local gate2026-12-13.
 
 
 F-20261213-ASKMODEL01 — Local Ask model unavailable despite valid API key
-Status: Fixed locally — verified2026-12-13; not deployed to staging
+Status: Fixed — staging API verified; browser UI checks pending
 Actual localhost4173 report run b77fa1cb-92b4-4a8c-8445-4a2932c76261 failed with
 generic provider-unavailable guidance. Direct authorized provider diagnosis:
 GET models200; configured/default gpt-5-mini absent from this account; Responses
@@ -388,6 +413,14 @@ Fix verified: original localhost4173 safely reloaded using its original database
 and port, bound127.0.0.1; healthready200. Authenticated help, new17kind estimate
 lookup and actual OpenAI purchase report succeed. The key was valid; only local
 REPORTS_OPENAI_MODEL changed. Staging environment was not changed.
+
+Staging delivery follow-up2026-12-13: commit24484cb deployed successfully.
+Authenticated QA report failed ASK_PROVIDER_CONFIGURATION; provider models200,
+configured gpt-5-mini absent, tested gpt-5.4-mini present. Changed only staging
+junior REPORTS_OPENAI_MODEL to gpt-5.4-mini; no keys or other settings changed.
+Railway01777e19 SUCCESS on same24484cb. Actual reports, implicit supplier
+switch and missing-currency -> USD pass. Purchase, price and selected-workorder
+CSV/PDF exports200; three valid singleletterpagePDFs. Browser sign-in pending.
 
 Shared verification: Ask completion local gate2026-12-13.
 

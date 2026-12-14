@@ -1,4 +1,4 @@
-import { addFraction, divideFraction, fraction, formatMinorUnits, multiplyFraction, parseFinancialDecimal, roundHalfUp } from '../customer-documents/financial-money.js';
+import { addFraction, divideFraction, fraction, formatMinorUnits, multiplyFraction, parseFinancialDecimal, roundHalfUp, isSupportedFinancialCurrency } from '../customer-documents/financial-money.js';
 import { askCalendarActionPeriod, calendarGrains } from './ask-report-operators.js';
 
 function decimal(value) {
@@ -131,8 +131,12 @@ export function askSourceHref(metric,plan={},row={}) {
  if (row.vehicleId && row.vehicle && row.vehicle!=='Unassigned') return `/?${new URLSearchParams({view:'units',adminView:'units',unitSearch:row.vehicle})}`;
  if (metric.startsWith('received_')||metric.startsWith('stock_')) {
   if ((row.partFamilyId || plan.filters?.partFamilyId) && !(row.partId || plan.filters?.partId)) return undefined;
+  const locationId=row.yardId || (plan.locationIds?.length===1 ? plan.locationIds[0] : undefined);
+  if (!locationId) return undefined;
   const params=new URLSearchParams({view:'inventory',adminView:'inventory',inventorySection:'reports',reportView:metric.startsWith('stock_')?'stock':'purchases'});
-  if(row.yardId) params.set('reportLocation',row.yardId);
+  params.set('reportLocation',locationId);
+  const currency=row.currency || (metric==='received_value' && isSupportedFinancialCurrency(row.unit) ? row.unit : plan.currency);
+  if(currency) params.set('reportCurrency',currency);
   const grain=calendarGrains.find(key=>row[key]);
   const period=(grain && askCalendarActionPeriod(grain,row[grain],plan.period)) || plan.period;
   if(period?.from) params.set('reportFrom',period.from);

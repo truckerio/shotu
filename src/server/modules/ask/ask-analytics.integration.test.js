@@ -90,6 +90,19 @@ test('stock and workorder totals reconcile on isolated temporary records', {skip
   assert.equal(receiptValue.tables[0].rows[0].value,'7.82');
   assert.equal(receiptValue.metrics[0].value,'7.82');
   assert.equal(receiptValue.charts.find(chart=>chart.title.includes('by day')).points[0].value,'7.82');
+  // Re-executing a saved definition (Refresh) rebuilds receipt links from current authorized scope.
+  const refreshedReceipts=await executeAskPlan({...base,metric:'received_value',currency:'USD',groupBy:['day','supplier'],filters:{partId:part,supplierId:'10000000-0000-4000-8000-000000000001'}},scope,context,{client,authorizeProductModule:async()=>({})});
+  const refreshedRow=refreshedReceipts.tables[0].rows[0];
+  assert.equal(refreshedRow.yardId,undefined,'Grouping does not invent a yard dimension');
+  const evidenceUrl=new URL(refreshedRow.href,'https://local.test');
+  assert.equal(evidenceUrl.searchParams.get('reportLocation'),yard);
+  assert.equal(evidenceUrl.searchParams.get('reportCurrency'),'USD');
+  assert.equal(evidenceUrl.searchParams.get('reportFrom'),'2026-12-01');
+  assert.equal(evidenceUrl.searchParams.get('reportTo'),'2026-12-01');
+  assert.equal(evidenceUrl.searchParams.get('reportPart'),part);
+  assert.equal(evidenceUrl.searchParams.get('reportSupplier'),'10000000-0000-4000-8000-000000000001');
+  assert.equal(new URL(refreshedReceipts.sources[0].href,'https://local.test').searchParams.get('reportLocation'),yard);
+
   assert.equal((await run('service_plan_count')).tables[0].rows[0].value,'2');
   const service=await executeAskPlan({...base,metric:'service_plan_count',groupBy:['status','day']},scope,context,{client,authorizeProductModule:async()=>({})});
   assert.deepEqual(service.tables[0].rows.map(row=>[row.status,row.value]).sort(),[['open','1'],['resolved','1']]);

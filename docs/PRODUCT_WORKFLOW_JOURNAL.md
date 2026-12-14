@@ -1762,3 +1762,42 @@ deferred, optional for advanced record-keeping users and off by default; no tire
 tracking code or mandatory installation fields are part of this release. Durable
 request FUT-001 recorded in docs/FUTURE_UPDATES.md. Private/generated artifacts
 and local environment files remain excluded from Git. Hosted checks pending.
+
+2026-12-13 — Staging delivery in progress,24484cb.
+Push origin/staging verified exactSHA. Railway5b26f4a8 SUCCESS; existing90stock
+tables/18689rows captured read-only before deployment. Postpush npmverify PASS
+4485unitpass204guardedskips/60units/build; AskDB58PASS no skips. Authenticated
+staging QA help, all-yard estimates8, suppliers2, stockreceipts3 and protected
+selected-workorder service/usage pass. Actual provider report found unavailable
+configuredmodel; keyvalid/models200. Only staging REPORTS_OPENAI_MODEL changed
+to already testedgpt-5.4-mini; replacement01777e19 SUCCESS sameSHA. Report retest
+running. GUI sessionexpired; desktop/mobile hosted rendering still needs signin.
+No inventory, purchase, tire or customerfinancial writes during these checks.
+
+Staging actual-provider retest same24484cb PASS: purchase/supplier/day report,
+implicit supplier switch and exactDEMO-OIL missingcurrency ->USD preserveDec1-31
+and bothshops. CSV/PDF exports200 for purchase/price/workorder, allPDFs single
+letterpage with actual source labels/values (oilprice11.5000USD/gal). Final read-only
+inventory90tables18689rows unchanged. CI49184062151 ask-entry success, rolefilters
+ongoing withoutfailures at inventory-price presentation step. Hosted CUA Signin
+expired; desktop/mobile check remains blocked until user normal sign-in.
+
+2026-12-14 — Signed-in hosted UI checks and bounded follow-up fix.
+User signedAdmin in existing IAB. Accountcompany has main/QAshops but no DEMO
+membership; no permission expansion. Existing QA StockReleaseShop1129 selected.
+Desktop1707x1200 help plannedservice matches actual pane; supplier/day report20USD
+Nov29, detailstable andCSV16/PDF30 downloads pass. Phone391x844 nooverflow, daytap
+filtersNov29, PDF31validdownload; historyreloadrestores same20USDreport. Native
+viewport840x1056 restored. CI49184062151bothjobsSUCCESS on24484cb.
+Additional source-link navigation reproduced F-20261214-ASKDRILL01: Allselectedyards
+link omittedshop/currency andopenedAZyard0receipts. Browserback restored QAAsk URL.
+Bounded fix/regressions/redeployment required; no completion claim until retested.
+
+F-20261214-ASKDRILL01 local fix: effective authorized location IDs passed to
+existing receipt/stock source-link helper; retain selected single-shop/currency/
+day/part/supplier. Multi-yard aggregate without a representable single-shop
+destination has no misleading link. RED unit/browser/DB observed,24targeted
+GREEN (actual sourceclick1440/390), normalAskDB58GREEN no skips. Source5files
+frozen at24484cb before root fullverify/review. Old saved snapshots retain links
+until report Refresh; no extra reads/recalculation or historical-record rewrites.
+Staging deployment/retest pending.

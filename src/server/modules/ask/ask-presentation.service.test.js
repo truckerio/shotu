@@ -96,3 +96,25 @@ test('unit-price chart actions do not discard an unrepresentable stocking-unit d
  assert.equal(report.metrics.length,2);
  assert.ok(report.charts.every(chart=>chart.points.every(point=>point.filter===undefined)));
 });
+
+
+test('receipt and stock evidence links preserve a single selected yard and currency after grouping',async()=>{
+ const {askSourceHref}=await import('./ask-presentation.service.js');
+ const plan={locationIds:['selected-yard'],currency:'USD',period:{from:'2026-11-01',to:'2026-11-30'},filters:{partId:'part',supplierId:'supplier'}};
+ for(const metric of ['received_value','stock_on_hand']) {
+  const url=new URL(askSourceHref(metric,plan,{day:'2026-11-29',unit:'USD'}),'https://local.test');
+  assert.equal(url.searchParams.get('reportLocation'),'selected-yard');
+  assert.equal(url.searchParams.get('reportCurrency'),'USD');
+  assert.equal(url.searchParams.get('reportFrom'),'2026-11-29');
+  assert.equal(url.searchParams.get('reportTo'),'2026-11-29');
+  assert.equal(url.searchParams.get('reportPart'),'part');
+  assert.equal(url.searchParams.get('reportSupplier'),'supplier');
+ }
+ assert.equal(askSourceHref('received_value',{...plan,locationIds:['one','two']},{}),undefined);
+ assert.equal(askSourceHref('stock_on_hand',{},{}),undefined);
+ const rowUrl=new URL(askSourceHref('received_value',{...plan,locationIds:['one','two'],currency:undefined},{yardId:'two',currency:'CAD'}),'https://local.test');
+ assert.equal(rowUrl.searchParams.get('reportLocation'),'two');
+ assert.equal(rowUrl.searchParams.get('reportCurrency'),'CAD');
+ const quantityUrl=new URL(askSourceHref('received_quantity',{locationIds:['one']},{unit:'gal'}),'https://local.test');
+ assert.equal(quantityUrl.searchParams.has('reportCurrency'),false);
+});
