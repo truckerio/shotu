@@ -79,7 +79,7 @@ export async function executeAskFillPlan(plan, scope, context, dependencies = {}
   try { if (!plan.timezone) throw Error(); new Intl.DateTimeFormat('en-US', { timeZone: plan.timezone }); } catch { return unavailable('Choose a valid time zone.'); }
   const filters = plan.filters || {};
   if (typeof filters !== 'object' || Array.isArray(filters) || Object.entries(filters).some(([key,value]) => key==='assetType' ? !['Truck','Trailer','Other'].includes(value) : !['partId','partFamilyId','vehicleId'].includes(key) || typeof value!=='string' || !uuid.test(value))) return unavailable('Choose valid part and vehicle filters.');
-  if (plan.order && plan.order !== 'value_desc') return unavailable('That ordering is unavailable.');
+  if (plan.order && !['value_desc','value_asc'].includes(plan.order)) return unavailable('That ordering is unavailable.');
   const client = dependencies.client;
   if (!client?.query) throw new TypeError('A read transaction client is required');
   const authorized = await authorizeAskFillAccess(scope, context, dependencies);

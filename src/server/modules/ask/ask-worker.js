@@ -19,7 +19,7 @@ export async function processAskRun(run, dependencies) {
     const revoked = error?.code === 'ASK_ACCESS_REVOKED' || error?.statusCode === 403 || error?.statusCode === 404;
     await dependencies.fail(run.id, run.leaseToken, revoked
       ? { code: 'ASK_ACCESS_REVOKED', message: 'Access is no longer available.' }
-      : { code: error?.code || 'ASK_UNAVAILABLE', message: ['ASK_TIME_LIMIT','ASK_RESULT_TOO_LARGE'].includes(error?.code) ? 'This report is too broad or took too long. Narrow the dates or locations and try again.' : 'Ask could not complete this request. Please try again.' });
+      : { code: error?.code || 'ASK_UNAVAILABLE', message: error?.code==='ASK_PROVIDER_CONFIGURATION' ? 'Ask needs an admin to check its setup.' : ['ASK_TIME_LIMIT','ASK_RESULT_TOO_LARGE'].includes(error?.code) ? 'This report is too broad or took too long. Narrow the dates or locations and try again.' : 'Ask could not complete this request. Please try again.' });
   }
 }
 

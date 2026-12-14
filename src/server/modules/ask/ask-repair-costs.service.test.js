@@ -128,6 +128,13 @@ test('migrated repair evidence is tenant-scoped, versioned, reversed, and querie
     const competing = await Promise.allSettled(candidateReviews.map(candidate=>appendWorkorderRepairCost(scope,candidate,{pool})));
     assert.equal(competing.filter(result=>result.status==='fulfilled').length,1);
     assert.equal(competing.find(result=>result.status==='rejected').reason.code,'REPAIR_COST_VERSION_CONFLICT');
+    await pool.query("update operational_workorders set closed_at='2027-01-01T08:30:00Z' where id=$1",[workorderId]);
+    const calendar={period:{from:'2026-12-01',to:'2027-01-02'},timezone:'America/Los_Angeles',groupBy:['month']};
+    const monthlyCost=await executeAskRepairCostPlan({...plan,...calendar,metric:'repair_known_labor_cost'},authorized,null,{client:pool});
+    assert.deepEqual(monthlyCost.tables[0].rows.map(row=>[row.month,row.value]),[['2027-01-01','45.00']]);
+    const monthlyTime=await executeAskRepairCostPlan({...plan,...calendar,metric:'actual_labor_minutes'},authorized,null,{client:pool});
+    assert.deepEqual(monthlyTime.tables[0].rows.map(row=>[row.month,row.value]),[['2026-12-01','90']],'Time keeps work-log dates while cost uses workorder close dates');
+
 
 
   } finally {
@@ -300,4 +307,25 @@ test('repair evidence links point to exact workorders and disclose the bounded s
   assert.deepEqual(report.sources.map(source=>source.href),ids.slice(0,12).map(id=>`/?workorder=${id}&section=parts`));
   assert.equal(report.tables[0].rows[0].href,undefined);
   assert.match(report.notices.join(' '),/12 of 14 contributing workorders/);
+});
+
+test('repair costs and work-log time support calendar buckets without summing incomplete totals', async () => {
+ const authorized={companyId:'company',company:{name:'QA'},locations:[{id:'yard',name:'QA yard'}]};
+ const plan={metric:'repair_total_cost',groupBy:['month','vehicle'],filters:{},period:{from:'2026-12-15',to:'2027-01-02'},timezone:'America/Los_Angeles',currency:'USD'};
+ const records=[
+  {id:'a',asset_id:'truck',vehicle:'Truck',day:'2026-12-31',coverage:{parts:true,labor:true,vendor:true},parts_amount:'10'},
+  {id:'b',asset_id:'truck',vehicle:'Truck',day:'2027-01-01',coverage:null,parts_amount:'20'},
+ ];
+ const report=await executeAskRepairCostPlan(plan,authorized,null,{client:{query:async()=>({rows:records})}});
+ assert.deepEqual(report.tables?.[0].rows.map(row=>[row.month,row.value,row.knownSubtotal]),[['2026-12-01','10.00','10.00'],['2027-01-01',null,'20.00']]);
+ assert.deepEqual(report.charts.find(chart=>chart.title.includes('by month')).points[0].filter.period,{from:'2026-12-15',to:'2026-12-31'});
+ const time=await executeAskRepairCostPlan({...plan,metric:'actual_labor_minutes',groupBy:['week']},authorized,null,{client:{query:async()=>({rows:[{day:'2026-12-06',labor_minutes:'30'},{day:'2026-12-07',labor_minutes:'60'}]})}});
+ assert.deepEqual(time.tables?.[0].rows.map(row=>[row.week,row.value]),[['2026-11-30','30'],['2026-12-07','60']]);
+});
+
+test('missing repair currency identifies a resumable required field without querying costs',async()=>{
+ const plan={metric:'repair_known_parts_cost',groupBy:['yard'],filters:{},period:{from:'2026-12-01',to:'2026-12-31'},timezone:'UTC'};
+ const result=await executeAskRepairCostPlan(plan,{companyId:'company',locations:[]},null,{client:{query:()=>assert.fail('Missing currency cannot query costs')}});
+ assert.equal(result.requiredField,'currency');assert.equal(result.type,'unavailable');
+ assert.equal((await executeAskRepairCostPlan({...plan,currency:'XYZ'},{companyId:'company',locations:[]},null,{})).requiredField,undefined);
 });

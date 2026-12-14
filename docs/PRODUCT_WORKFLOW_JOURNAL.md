@@ -1684,3 +1684,81 @@ fourrole/profilebrowsersteps passed; remainingCIstocksteps trackedprivately.
 F-PROFILECI01movedtofixedhistory; recurringPORTALCI01stillopenwithdiagnosticcapture,
 notdeclaredcausallyfixed merelybecause thisrunpassed. ArbitraryAskcoverage and
 implicit supplierswitch gaps remainrecorded. No stockwrites duringhostedchecks.
+
+
+2026-12-13 — Complete remaining Ask coverage; baseline a0e195e.
+Read findings and inspected canonical report/record/help owners. Localhost4173
+health200, PID5007 preserved; separate browser Ask tab requires sign-in, existing
+Create draft untouched. Authorized existing demo QA account API sign-in succeeded
+without changing credentials or permissions. Local stock baseline90tables/1444rows
+captured read-only. GUI sign-in remains separate; API proof is not UI proof.
+Source and behavioral audits confirm F-ASKHELP01, F-ASKANALYTICS01 and F-ASKRECORDS01.
+Supplier wrong-kind candidate reproduced through real DB; source payload of the
+original staging occurrence is still unknown. New fixed queries reuse canonical
+readers; no arbitrary SQL, stock writes or inferred tire measurements. Three
+bounded agents own analytics, records/help, supplier/detail helper; root owns
+integration, findings, runtime and UI verification. Implementation not yet claimed
+live verified. Existing inventory and private/generated artifacts preserved.
+
+
+2026-12-13 — Implementation preflight (local only; no deployment claim).
+Help/supplier/calendar/pricing/source tests are green. New fixed-source operational
+lookups cover suppliers, estimates, payment events, plans, stock tasks/receipts,
+fills and serial identities. Selected workorder service/usage details come only
+from the canonical protected detail projection and are reauthorized on saved
+history/export. A selected-customer pronoun follow-up lost its UUID in the original
+core route; real duplicate-name fixture RED, narrow fix GREEN. Void estimates,
+void fills, refunds/reversals and blind receiving are explicitly exercised.
+Root created a separate disposable demo DB on local port4174 for fresh UI sessions,
+with a labeled synthetic December timeline of31 canonical PO creation/approval/
+receipts (delivery dates backdated/forward-dated only inside that scratch fixture),
+plus reviewed oil-family assignment in that fixture only. No historical-stock
+balance claim is made from those synthetic dates. Existing4173inventory untouched.
+All source writers now frozen; full normal Ask DB, broader verification, review,
+actual provider and desktop/mobile checks still pending. Source docs show fixing
+until these checks succeed. Local provider keyvalid/modelmissing diagnosed;
+new local model config returned a typed purchase plan successfully.
+
+
+2026-12-13 — Ask completion verified locally (staging unchanged).
+Finalsource34files c5d9da1e... independently reviewed; full npm run verify PASS,
+4485 unit pass/204 guarded database skips,60unit checks and syntax/build PASS.
+Normal npm run test:ask:db58PASS, no skips; real DB isolates pricing/calendar,
+required-currency continuations, all17kind list parsing, eight new source fixtures,
+revoked memberships/modules/history/export, voids/refunds/blind transfers.
+Live CUA on isolated4174 with real OpenAI: month oil99galreceived/15galconsumed,
+dayfilter4gal, cheapest recordedprice10USD/gal, implicit supplier switch750USD,
+protected WO request/diagnosis/work performed/actualusage; desktop CSV/PDF and
+phone391x844 charts/details/history/PDF work. Scoped all-yard estimates and refresh
+retain both shops. Single-workorder mobilePDF one letterpage;32rowmonthPDF two
+content pages. No viewport overflow; temporary viewport reset.
+Actual4173 safely reloaded with original DB/port and local model setting; authenticated
+help, purchase report and estimate list succeeded. Existing Create draft tab untouched.
+Final repeatable-read comparison90stocktables/1444rows exact unchanged;198excluded
+private/generated artifacts hash-identical. Synthetic31day receipts and family
+assignment exist only in disposable QA DB4174. No commit/push/deploy.
+Fixed history records ASKMODEL01/ASKHELP01/ASKANALYTICS01/ASKRECORDS01/ASKSWITCH01
+and live-discovered ASKFOLLOWUP01/ASKRECORDS02. ASKCOVERAGE01 retains the truthful
+boundary: unsupported fields/calculations require registered canonical sources;
+unrecorded tire measurements are unavailable. This is not a staging verification.
+
+2026-12-13 — Requested tire-mileage behavior (design discussion, not implemented).
+User proposes starting each tire's tracked miles at vehicle installation. Source
+inspection finds existing canonical asset mileage observations/freshness/correction
+logic and serialized part lifecycle, but no installation/removal odometer capture
+in serialization owners inspected. Suggested connection: durable tire identity,
+installation interval with dated start/end readings, accumulated completed/current
+interval miles. Rotations preserve life total; removal ends an interval; another
+vehicle starts a new interval. Unknown start readings/prior used-tire life stay
+unknown. Trailer distance needs its own trustworthy source. No current live tire
+installation flow was tested in this discussion; full implementation planning
+requires that live check. No source code, inventory or runtime changes. Corrected
+previous findings bookkeeping placement under the actual FIXED HISTORY heading;
+asserted every finding ID retained.
+
+2026-12-13 — Release scope and future request confirmed.
+User requested commit/push current Ask work to staging then test. Tire mileage is
+deferred, optional for advanced record-keeping users and off by default; no tire
+tracking code or mandatory installation fields are part of this release. Durable
+request FUT-001 recorded in docs/FUTURE_UPDATES.md. Private/generated artifacts
+and local environment files remain excluded from Git. Hosted checks pending.

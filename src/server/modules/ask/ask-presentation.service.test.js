@@ -76,3 +76,23 @@ test('calendar group actions are clamped to their represented period', () => {
   ['month',{from:'2026-03-01',to:'2026-03-12'}],
  ]);
 });
+
+test('ascending price ranking keeps unknown values last and weighted rates preserve SKU and stocking units',async()=>{
+ const {orderAskRows}=await import('./ask-presentation.service.js');
+ const sorted=orderAskRows([{unit:'USD / gal',value:'9'},{unit:'USD / gal',value:null},{unit:'USD / gal',value:'2'}],'value_asc');
+ assert.deepEqual(sorted.map(row=>row.value),['2','9',null]);
+ assert.deepEqual(orderAskRows([{unit:'Unknown currency / gal',value:null},{unit:'USD / gal',value:'2'}],'value_asc').map(row=>row.value),['2',null]);
+ const rows=[{yard:'A',pricePartId:'part',pricePart:'Oil',unit:'USD / gal',value:'2.0000',priceAmount:'2',priceQuantity:'1',unknownCount:'0'},{yard:'B',pricePartId:'part',pricePart:'Oil',unit:'USD / gal',value:'4.0000',priceAmount:'36',priceQuantity:'9',unknownCount:'1'},{yard:'C',pricePartId:'other',pricePart:'Coolant',unit:'USD / gal',value:'1.0000',priceAmount:'10',priceQuantity:'10',unknownCount:'0'}];
+ const merged=aggregateAskRows(rows,[],'received_unit_cost');
+ assert.equal(merged.length,2);assert.equal(merged.find(row=>row.pricePartId==='part').value,'3.8000');
+ const report=presentAskReport({metric:'received_unit_cost',label:'Recorded unit price',rows,groupBy:[]});
+ assert.equal(report.metrics.length,2);assert.equal(report.metrics.find(metric=>metric.label.includes('Oil')).value,'3.8000');
+});
+
+
+test('unit-price chart actions do not discard an unrepresentable stocking-unit distinction',()=>{
+ const base={pricePartId:'p',pricePart:'Oil',part:'Oil',partId:'p',supplier:'Supplier',supplierId:'s',value:'2.0000',priceAmount:'2',priceQuantity:'1',unknownCount:'0'};
+ const report=presentAskReport({metric:'received_unit_cost',label:'Recorded unit price',groupBy:['supplier'],rows:[{...base,unit:'USD / gal'},{...base,unit:'USD / L'}]});
+ assert.equal(report.metrics.length,2);
+ assert.ok(report.charts.every(chart=>chart.points.every(point=>point.filter===undefined)));
+});

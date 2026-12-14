@@ -3,6 +3,8 @@ import { listAskContext } from './ask-access.js';
 import { parseRecordQuery, RECORD_DATE_BASIS } from './ask-record-query.js';
 import { readNativeVehicleHistory, readOdooVehicleHistory, recordSearchScope, recordSources, recordStatusLabel } from './ask-record-sources.js';
 
+import { readAskWorkorderRecordDetails, authorizeAskWorkorderRecordDetails } from './ask-workorder-record-details.js';
+
 const uuid=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const limit=10;
 const isId=value=>typeof value==='string' && uuid.test(value);
@@ -27,13 +29,16 @@ function accessFor(kind,scope,rows,{customerId,vehicleId}={}) {
 async function authorization(access,scope,context,dependencies) {
   const {kind,companyId,ids,customerId,vehicleId}=access || {};
   // Older persisted customer results did not store location metadata.
+  const requested=access?.locationScope==='requested';
+  if(access?.locationScope!==undefined && !requested) throw unavailable();
   const locations=access?.locationIds || (kind==='customer' ? scope.locationIds : null);
   const odoo=kind===odooKind;
   if ((!Object.hasOwn(recordSources,kind) && !odoo) || companyId!==scope.companyId
-    || !validList(ids,limit) || !validList(locations,100) || locations.some(id=>!scope.locationIds.includes(id))
-    || (customerId!==undefined && (!['vehicle','invoice'].includes(kind) || !isId(customerId)))
-    || (vehicleId!==undefined && (!['workorder','inspection',odooKind].includes(kind) || !isId(vehicleId)))
+    || !validList(ids,limit) || !validList(locations,100) || (!requested && locations.some(id=>!scope.locationIds.includes(id)))
+    || (customerId!==undefined && (!['vehicle','invoice','estimate','payment','service_plan'].includes(kind) || !isId(customerId)))
+    || (vehicleId!==undefined && (!['workorder','inspection','service_plan','fill',odooKind].includes(kind) || !isId(vehicleId)))
     || (odoo && !vehicleId)) throw unavailable();
+  if (access.detailModules!==undefined && (kind!=='workorder' || ids.length!==1)) throw unavailable();
   const narrow={companyId,locationIds:locations};
   for (const [relatedKind,relatedId] of [['customer',customerId],['vehicle',vehicleId]]) {
     if (!relatedId) continue;
@@ -48,6 +53,7 @@ async function authorization(access,scope,context,dependencies) {
     : await search(kind,input,context,dependencies);
   const visible=new Set(result.rows.map(row=>row.id));
   if (result.scope.locationIds.length!==locations.length || ids.some(id=>!visible.has(id))) throw unavailable();
+  if (access.detailModules!==undefined) await authorizeAskWorkorderRecordDetails(ids[0],access.detailModules,narrow,context,dependencies);
 }
 
 export async function authorizeAskRecordResult(access,scope,context,dependencies={}) {
@@ -89,7 +95,7 @@ async function resolveRelation(kind,text,selectedId,query,scope,context,dependen
 async function describeScope(query,scope,context,dependencies) {
   const contextLabels=await (dependencies.recordContext || listAskContext)(context,dependencies.pool);
   const companyName=contextLabels.companies.find(company=>company.id===scope.companyId)?.name || null;
-  const locations=['customer','part'].includes(query.kind) ? [] : contextLabels.locations
+  const locations=['customer','part','supplier'].includes(query.kind) ? [] : contextLabels.locations
     .filter(location=>location.companyId===scope.companyId && scope.locationIds.includes(location.id))
     .map(location=>({id:location.id,name:location.name}));
   return {companyId:scope.companyId,companyName,locations,...(query.filters?.period ? {period:query.filters.period,timezone:scope.timezone} : {})};
@@ -102,11 +108,11 @@ function manifest(title,scope,tables,notices,sources) {
 async function render(query,rows,scope,context,selection,related,overflow,dependencies) {
   const source=recordSources[query.kind];
   const {customer,vehicle}=related;
-  const title=customer ? (query.kind==='invoice' ? `Customer invoices for ${customer.name}` : `Units linked to ${customer.name}`)
+  const title=customer ? (query.kind==='vehicle' ? `Units linked to ${customer.name}` : `${source.plural} for ${customer.name}`)
     : vehicle ? `${source.plural} for ${vehicle.unitNo || vehicle.name || 'selected unit'}` : source.plural;
   const projected=rows.map(row=>source.project(row,scope,context));
   const sources=projected.map(row=>({id:row.id,label:row[source.columns[0].id] || source.label,...(row.href?{href:row.href}:{}),...(row.target?{target:row.target}:{})}));
-  const notices=overflow ? [`Showing the first ${limit} matching records. Add a more specific name or number to narrow the results.`] : [];
+  const notices=[...(source.notices || []),...(overflow ? [`Showing the first ${limit} matching records. Add a more specific name or number to narrow the results.`] : [])];
   if (query.filters?.period) {
     const status=query.filters.status;
     const basis=query.kind==='workorder' && ['closed','odoo_entered'].includes(status) ? 'workorder closure date'
@@ -116,15 +122,21 @@ async function render(query,rows,scope,context,selection,related,overflow,depend
   }
   if (query.filters?.status) notices.push(`Current status filter: ${recordStatusLabel(query.filters.status)}.`);
   if (customer && query.kind==='invoice') notices.push('Only invoices explicitly linked to this directory account are included. Older invoices may lack the account link.');
+  if (customer && ['estimate','payment'].includes(query.kind)) notices.push('Only issued documents explicitly linked to this directory account are included. Older documents may lack the account link.');
   if (!projected.length && customer && query.kind==='vehicle') notices.push('The unit directory has no visible customer-to-unit links for this customer in the selected scope.');
+  const detail=query.kind==='workorder' && query.mode==='single' && rows.length===1
+    ? await readAskWorkorderRecordDetails(rows[0].id,scope,context,dependencies) : null;
+  if(detail) notices.push(...detail.notices);
+  const recordAccess=accessFor(query.kind,scope,rows,{customerId:customer?.id,vehicleId:vehicle?.id});
+  if(detail) recordAccess.detailModules=detail.detailModules;
   return {
     type:'record_lookup',
     text:projected.length ? title : customer && query.kind==='vehicle' ? `No linked units found for ${customer.name} in this scope.`
       : `No matching ${source.plural.toLowerCase()} in this scope.`,
-    sources,recordQuery:query,recordAccess:accessFor(query.kind,scope,rows,{customerId:customer?.id,vehicleId:vehicle?.id}),
+    sources,recordQuery:query,recordAccess,
     ...(selection ? {recordSelection:selection} : {}),
     report:manifest(title,await describeScope(query,scope,context,dependencies),
-      [{id:query.kind,title,columns:source.columns,rows:projected}],notices,sources),
+      [{id:query.kind,title,columns:source.columns,rows:projected},...(detail?.tables || [])],notices,sources),
   };
 }
 

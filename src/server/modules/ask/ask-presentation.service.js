@@ -18,8 +18,20 @@ function mean(rows) {
  const count=rows.reduce((sum,row)=>sum+BigInt(row.sampleCount),0n);
  return count===0n?null:formatMinorUnits(roundHalfUp(divideFraction(seconds,fraction(count*3600n)),4),4);
 }
+const priceMetrics = new Set(['received_unit_cost','received_min_unit_cost','received_max_unit_cost']);
 function total(rows,metric) {
- if(metric==='received_value'||metric==='consumed_known_cost'||metric.startsWith('repair_known_')) { const known=rows.filter(row=>row.value!=null); return known.length?exactSum(known.map(row=>row.value)):null; }
+ if (priceMetrics.has(metric)) {
+  const known=rows.filter(row=>row.value!=null);
+  if (!known.length) return null;
+  if (metric==='received_unit_cost') {
+   const amount=known.reduce((sum,row)=>addFraction(sum,decimal(row.priceAmount)),fraction(0n));
+   const quantity=known.reduce((sum,row)=>addFraction(sum,decimal(row.priceQuantity)),fraction(0n));
+   return quantity.numerator>0n ? formatMinorUnits(roundHalfUp(divideFraction(amount,quantity),4),4) : null;
+  }
+  const order=metric==='received_min_unit_cost'?'value_asc':'value_desc';
+  return known.reduce((best,row)=>compareAskValues(row,best,order)<0?row:best).value;
+ }
+ if(metric==='received_value'||metric==='direct_received_value'||metric==='consumed_known_cost'||metric.startsWith('repair_known_')) { const known=rows.filter(row=>row.value!=null); return known.length?exactSum(known.map(row=>row.value)):null; }
  if(rows.some(unknown)) return null;
  if(metric==='workorder_turnaround_hours') return mean(rows);
  return exactSum(rows.map(row=>row.value));
@@ -28,13 +40,17 @@ export function aggregateAskRows(rows,groupBy,metric) {
  const groups=new Map();
  for(const row of rows) {
   const dimensions=groupBy.map(key=>[key,row[`${key}Id`] ?? (key==='customer'?row.id:row[key])]);
-  const key=JSON.stringify([row.currency||row.unit,dimensions]);
+  const key=JSON.stringify([row.currency||row.unit,...(priceMetrics.has(metric)?[row.pricePartId]:[]),dimensions]);
   const group=groups.get(key)||[]; group.push(row); groups.set(key,group);
  }
  return [...groups.entries()].map(([id,items])=>{
   const row={...items[0],id};
   if(!groupBy.includes('yard')) {row.yard='All selected yards';delete row.yardId;}
   row.value=total(items,metric);
+  if (priceMetrics.has(metric)) {
+   row.priceAmount=exactSum(items.filter(item=>item.priceAmount!=null).map(item=>item.priceAmount));
+   row.priceQuantity=exactSum(items.filter(item=>item.priceQuantity!=null).map(item=>item.priceQuantity));
+  }
   row.unknownCount=items.reduce((sum,item)=>sum+BigInt(item.unknownCount||0),0n).toString();
   if(metric==='workorder_turnaround_hours' && items.every(item=>item.weightSum!=null&&item.sampleCount!=null)) {
    row.weightSum=exactSum(items.map(item=>item.weightSum));
@@ -59,16 +75,18 @@ function actionFilter(row,groupBy,unit,money,unitCount,period) {
  return result;
 }
 export function presentAskReport({metric,label,rows,groupBy,money=false,order,period}) {
- const summaries=[]; const charts=[]; const units=new Map();
- for(const row of rows) { const unit=money?row.currency||row.unit:row.unit; const key=unit||'Unknown'; const group=units.get(key)||[]; group.push(row); units.set(key,group); }
+ const summaries=[]; const charts=[]; const units=new Map(); const priceUnits=new Map();
+ for(const row of rows) { const unit=money?row.currency||row.unit:row.unit; const key=priceMetrics.has(metric)?JSON.stringify([unit,row.pricePartId]):unit||'Unknown'; const group=units.get(key)||[]; group.push(row); units.set(key,group); if(priceMetrics.has(metric)) {const seen=priceUnits.get(row.pricePartId)||new Set();seen.add(unit);priceUnits.set(row.pricePartId,seen);} }
  const distinctJobs=metric==='consumed_jobs' && (
   groupBy.some(key=>calendarGrains.includes(key) || key==='part' || key==='partFamily') ||
   (groupBy.includes('yard') && new Set(rows.map(row=>row.yardId)).size>1)
  );
- for(const [unit,unitRows] of units) {
+ for(const [unitKey,unitRows] of units) {
+  const unit=(money?unitRows[0].currency||unitRows[0].unit:unitRows[0].unit)||'Unknown';
+  const displayLabel=priceMetrics.has(metric)?`${label} · ${unitRows[0].pricePart}`:label;
   const meta=money?{currency:unit==='Unknown'?undefined:unit}:{unit};
-  if (!distinctJobs) summaries.push({id:`${metric}:${unit}`,label,value:total(unitRows,metric),unknownCount:unitRows.reduce((sum,row)=>sum+BigInt(row.unknownCount||0),0n).toString(),...meta});
-  const axes=[...calendarGrains,'yard','part','partFamily','vehicle'].filter(axis=>groupBy.includes(axis));
+  if (!distinctJobs) summaries.push({id:`${metric}:${unitKey}`,label:displayLabel,value:total(unitRows,metric),unknownCount:unitRows.reduce((sum,row)=>sum+BigInt(row.unknownCount||0),0n).toString(),...meta});
+  const axes=[...calendarGrains,'yard','part','partFamily','vehicle',...(priceMetrics.has(metric)?['supplier']:[])].filter(axis=>groupBy.includes(axis));
   for(const axis of axes) {
    const other=groupBy.filter(key=>key!=='yard'&&key!==axis);
    const series=new Map();
@@ -84,8 +102,8 @@ export function presentAskReport({metric,label,rows,groupBy,money=false,order,pe
     for(const row of entry.rows) { const id=row[`${axis}Id`]||row[axis]||'Unknown'; const bucket=buckets.get(id)||{label:row[axis]||'Unknown',rows:[]}; bucket.rows.push(row); buckets.set(id,bucket); }
     if(distinctJobs && [...buckets.values()].some(bucket=>bucket.rows.length>1)) continue;
     const timeAxis=calendarGrains.includes(axis);
-    const points=[...buckets.entries()].map(([id,bucket])=>({key:String(id),label:bucket.label,value:total(bucket.rows,metric),...(timeAxis?{grain:axis}:{}),...((filter=>filter?{filter}:{})(actionFilter(bucket.rows[0],groupBy,unit,money,units.size,period))),...(bucket.rows.some(row=>Number(row.unknownCount||0)>0)?{valueStatus:'partial'}:{})})).sort((a,b)=>order==='value_desc'&&!timeAxis?compareAskValues(a,b):a.label.localeCompare(b.label));
-    charts.push({id:`${metric}:${unit}:${axis}:${key}`,kind:'bar',title:`${label} by ${axis==='partFamily'?'part family':axis}${entry.suffix?` · ${entry.suffix}`:''}`,...meta,points});
+    const points=[...buckets.entries()].map(([id,bucket])=>({key:String(id),label:bucket.label,value:total(bucket.rows,metric),...(timeAxis?{grain:axis}:{}),...((filter=>filter?{filter}:{})(actionFilter(bucket.rows[0],groupBy,unit,money,priceMetrics.has(metric)?priceUnits.get(unitRows[0].pricePartId).size:units.size,period))),...(bucket.rows.some(row=>Number(row.unknownCount||0)>0)?{valueStatus:'partial'}:{})})).sort((a,b)=>['value_desc','value_asc'].includes(order)&&!timeAxis?compareAskValues(a,b,order):a.label.localeCompare(b.label));
+    charts.push({id:`${metric}:${unitKey}:${axis}:${key}`,kind:'bar',title:`${displayLabel} by ${axis==='partFamily'?'part family':axis}${entry.suffix?` · ${entry.suffix}`:''}`,...meta,points});
    }
   }
  }
@@ -97,16 +115,17 @@ export function useAskRowBudget(dependencies, count) {
  budget.remainingRows-=count; return true;
 }
 
-export function compareAskValues(a,b) {
+export function compareAskValues(a,b,order='value_desc') {
  if(a.value==null) return b.value==null?0:1;
  if(b.value==null) return -1;
  const left=decimal(a.value),right=decimal(b.value);
  const diff=left.numerator*right.denominator-right.numerator*left.denominator;
- return diff>0n?-1:diff<0n?1:0;
+ const direction=order==='value_asc'?-1:1;
+ return diff>0n?-direction:diff<0n?direction:0;
 }
 export function orderAskRows(rows,order) {
- if (order!=='value_desc') return rows;
- return [...rows].sort((a,b)=>String(a.currency||a.unit||'').localeCompare(String(b.currency||b.unit||'')) || compareAskValues(a,b));
+ if (!['value_desc','value_asc'].includes(order)) return rows;
+ return [...rows].sort((a,b)=>(a.value==null || b.value==null) ? compareAskValues(a,b,order) : String(a.currency||a.unit||'').localeCompare(String(b.currency||b.unit||'')) || compareAskValues(a,b,order));
 }
 export function askSourceHref(metric,plan={},row={}) {
  if (row.vehicleId && row.vehicle && row.vehicle!=='Unassigned') return `/?${new URLSearchParams({view:'units',adminView:'units',unitSearch:row.vehicle})}`;

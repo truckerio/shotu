@@ -1,5 +1,5 @@
 WORKORDER GENERATOR — FINDINGS AND FIXED HISTORY
-Updated: 2026-12-10 America/Los_Angeles
+Updated: 2026-12-13 America/Los_Angeles
 
 Purpose: one durable record of what is wrong, why it matters, the evidence,
 what changed, and what is actually verified. Read rules.md before updating.
@@ -9,43 +9,23 @@ Fixed history retains the original ID and evidence. Reopen an ID if it returns.
 OPEN FINDINGS
 =============
 
-F-20261209-ASKSWITCH01 — Implicit supplier switch intermittently searches locations
-Status: Open — exact model candidate not captured; no speculative patch
-Observed on stagingb464916: after supplier/day report, 'Switch to DEMO Regional
-Truck Supply and keep the same date.' returned 'No matching location was found
-in the selected scope.' Run8a065c45 retains valid prior supplier/date/location.
-Four standalone real-provider replays instead returned supplier-only search and
-could not reproduce failed location text. It is not proven to be a UUID echo.
-Explicit 'Switch supplier to DEMO Regional Truck Supply and keep the same date.'
-works176USD, then clear supplierfilter works2174USD. Existing keep-selection fix
-passes fourconsecutive desktop/phone repetitions. No values were fabricated.
-Reason: context-aware supplier switching should understand a previously shown
-supplier without requiring the extra word. Next: capture actual unresolved
-candidate/intent safely at canonical boundary, reproduce model/source mismatch,
-then add regression and minimal shared reference handling; do not trust arbitrary
-model IDs or silently widen location scope. Automated regression for this exact
-unobserved candidate remains incomplete. Evidence in private release task and
-/tmp/ask-switch-{actual-run,provider-diagnostic,provider-variants}.json.
 
-
-
-
-
-F-20261209-ASKCOVERAGE01 — Ask does not cover arbitrary fields or every report yet
-Status: Open — product capability gap, not permission to invent source data
-User expectation: questions/reports over all authorized software data. Current
-registered metric/dimension layer and nine record kinds cover purchases, stock,
-usage, fills, repair costs/time, invoices/payments, workorders, inspections, plans
-and histories; app help is curated. Arbitrary formulas/fields outside those sources
-are not implemented. Live f21a41e tire mileage/tread request explains unavailable
-built-in measures; no fabricated measurements returned. Generic engine-oil report
-cannot run in demo because no parts have reviewed family assignment. Exact
-DEMO-OIL succeeds20galreceived/5galconsumed. Do not classify an unavailable family
-as zero use, assign business parts during tests, or call Ask capable of any report.
-Next: map requested questions to verified semantic tools/saved data and catalog
-family configuration; keep authorization, sources and completeness visible.
-
-
+F-20261209-ASKCOVERAGE01 — Ask cannot promise every arbitrary field or calculation
+Status: Open capability boundary — expanded supported coverage verified locally
+The Dec13 build now supports17 record kinds, verified app help, day/week/month
+reports, recorded unit prices and separate direct receipt evidence. Reviewed
+family reports work when catalog mappings exist; unclassified business parts are
+not silently classified. New fixed-source fields are still registered explicitly.
+Ask does not execute arbitrary model-generated SQL or formulas, and cannot report
+measurements that the software has not recorded (for example tire tread depth or
+install odometers). Missing costs remain unknown; no delivered-price recommendation
+is established from a PO unit price alone. Original staged coverage findings remain
+dated evidence. Live unsupported tire requests return unavailable/clarification
+without fabricated values; provider wording can vary. No claim of unlimited Ask
+coverage, actual tire measurement capture, or staging delivery is made.
+Next: extend the canonical source/metric contract when a concrete unavailable
+question and its authorized source fields are identified; missing source data
+requires capture before a report can be truthful.
 
 F-20261208-PORTALCI01 — Final CI times out waiting for customer estimate PDF
 Status: Open — intermittent CI failure, no product defect established
@@ -334,6 +314,176 @@ and wider offline workflow guidance. Unknown workflows still clarify safely.
 
 FIXED HISTORY
 =============
+
+Ask completion local gate — 2026-12-13
+Source HEAD a0e195e plus uncommitted Ask diff. Independent34file source review
+PASS; fingerprint c5d9da1e... unchanged before/after. npm run verify PASS:
+4485 unit pass/204 guarded DB skips,60 units, backup/performance/syntax/build.
+npm run test:ask:db58/58, no skips. Logs /tmp/ask-completion-final-verify.log,
+/tmp/ask-full-normal-final.log. Desktop/mobile actual-provider checks recorded
+in PRODUCT_WORKFLOW_JOURNAL.md. Existing90stocktables/1444rows and198excluded
+artifact hashes unchanged. No commits, pushes, deployments or business stockwrites.
+
+
+F-20261213-ASKFOLLOWUP01 — Currency clarification lost the pending price question
+Status: Fixed locally — verified2026-12-13; not deployed to staging
+After a Dec3 oil report, a full-month exact DEMO-OIL cheapest-unit-price request
+asked for a currency. Replying USD used the earlier day report and produced an
+unrelated DEF-family answer. The unavailable price result had not retained its
+pending plan. Expected: retain resolved part, requested dates and shops; accept a
+currency then reauthorize and execute that plan, never trust model identifiers.
+Evidence: browser QA Dec13, private api/UI task evidence and currency regression.
+Existing business inventory was not used or modified.
+
+Fix verified: a resolved pending plan and required currency field survive the
+clarification. USD resumes without another model interpretation; invalid codes
+repeat the question. Same mechanism covers prices, repair and usage costs.
+Real DB RED/GREEN /tmp/ask-currency-clarification-{red,green}.log and
+/tmp/ask-required-currency-{red,green}.log. Live desktop missing-currency -> USD
+returned DEMO-OIL 10.0000 USD/gal with Dec1-31 and both shops retained.
+
+Shared verification: Ask completion local gate2026-12-13.
+
+
+F-20261213-ASKRECORDS02 — Explicit all-yard lists and generic record nouns lost intent
+Status: Fixed locally — verified2026-12-13; not deployed to staging
+Show all estimates in every yard retained Chino scope. Separate authenticated
+API sweep found simple list requests treating estimates/planned services/stock
+receipts as identity text, returning false empty results; invoice payment records
+was classified as customer invoices. Expected: deterministic simple list intent,
+explicit authorized shop scope honored and rechecked on history/export. No request
+must silently widen shops, substitute invoices for payments, or infer missing data.
+Evidence: private api-sweep.json and CUA mobile estimate list, Dec13 local QA.
+Regression scope includes revoked/unauthorized locations and unchanged selected
+shop for queries that do not request expansion.
+
+Fix verified: simple Show/List all requests deterministically parse all17
+registered record nouns. Actual supplier2/estimate8/task1/receipt10/serial4 fixture
+results confirmed via real local API; other kinds legitimately empty in UI fixture
+and positive in database regressions. Explicit every-yard/named-shop scope is
+stored and reauthorized on history, refresh and export; generic requests preserve
+selected scope. Quoted names stay literal. RED/GREEN logs /tmp/ask-record-all17-
+{red,green}.log, /tmp/ask-record-all8-{red,green}.log and location scope tests.
+Mobile391x844 all-yard estimates and refresh retained both shops.
+
+Shared verification: Ask completion local gate2026-12-13.
+
+
+F-20261213-ASKMODEL01 — Local Ask model unavailable despite valid API key
+Status: Fixed locally — verified2026-12-13; not deployed to staging
+Actual localhost4173 report run b77fa1cb-92b4-4a8c-8445-4a2932c76261 failed with
+generic provider-unavailable guidance. Direct authorized provider diagnosis:
+GET models200; configured/default gpt-5-mini absent from this account; Responses
+returns404 model_not_found. This is not an invalid-key response. Account lists
+gpt-5.4-mini; official model documentation confirms Responses/structured outputs
+and existing low reasoning support. Only local REPORTS_OPENAI_MODEL set to that
+available model; secrets and other settings preserved, no global default change.
+Fresh direct interpretAsk succeeds with valid typed purchase plan. Provider
+regressions distinguish safe setup errors from transient429/5xx and do not expose
+provider messages/credentials. Worker gives admin-setup guidance, RED/GREEN3tests.
+Files/logs /tmp/ask-provider-configuration-{red,green}.log and
+/tmp/ask-model-worker-{red,green}.log. New runtime and full app checks pending.
+
+Fix verified: original localhost4173 safely reloaded using its original database
+and port, bound127.0.0.1; healthready200. Authenticated help, new17kind estimate
+lookup and actual OpenAI purchase report succeed. The key was valid; only local
+REPORTS_OPENAI_MODEL changed. Staging environment was not changed.
+
+Shared verification: Ask completion local gate2026-12-13.
+
+
+F-20261213-ASKHELP01 — Specific help requests routed to the wrong workflow
+Status: Fixed locally — verified2026-12-13; not deployed to staging
+Baseline a0e195e: planned service from a workorder returned parts entry, invoice
+payment returned invoice preparation, cancelling a plan returned creation guidance.
+Pure answerAppHelp reproductions and RED tests identify broad-topic precedence.
+Specific workflow/action guidance must win over broad or mismatched model topics.
+Existing controls supply instructions; settings remain Admin-only, module and
+company roles rechecked. New help topics cover verified PO/receiving/returns/
+removal/batch costs/compatibility/portal/integration controls. Local focused
+25 tests passed; live UI, final review and wider checks pending.
+Evidence /tmp/ask-help-completion-red.log, /tmp/ask-help-classified-red.log,
+/tmp/ask-help-completion-focused.log. No inventory/settings changes.
+
+Fix verified:25 focused help tests plus full normal verification. Live planned
+service and invoice-payment answers point to the actual panes/actions; API cancel
+plan guidance correct. Office ZIP-tax guidance correctly requires Admin. Existing
+Add part, tax settings, inventory and UI controls were not modified.
+
+Shared verification: Ask completion local gate2026-12-13.
+
+
+F-20261213-ASKANALYTICS01 — Calendar, price comparison and receipt-source gaps
+Status: Fixed locally — verified2026-12-13; not deployed to staging
+Provider exposes week/month but finance and repair readers rejected those grains.
+No unit-price metric or ascending ranking represented cheapest supplier/yard.
+Non-PO direct stock receipt evidence was absent from Ask, while PO-linked direct
+receipts already enter posted PO receipt reports. Expected: canonical date
+buckets, same-SKU/UOM/currency weighted/min/max known unit prices; separate
+non-PO stock-received metrics, no claims of supplier spend or delivered savings.
+Missing costs remain unknown. Opening stock/transfers/returns stay excluded.
+No tire tread/install odometer source exists; do not fabricate tire-life measures.
+
+Fix verified: weighted/min/max recorded PO unit prices, ascending ranking,
+separate non-PO physical receipts, and finance/repair day/week/month buckets reuse
+canonical readers. Pricing source family/currency filtering happens before cap;
+5100 unrelated-row regression and tenant/UOM/currency/unknown cases passed.
+Normal Ask DB58/58 covers affected sources. Live synthetic month across two shops
+shows99gal received/15gal consumed; price comparison10.0000 USD/gal cheapest,
+with no delivered-cost/savings claim. Chartday click filtered4gal; mobile chart tap,
+details and PDF/CSV verified. No tire measurement source was invented.
+
+Shared verification: Ask completion local gate2026-12-13.
+
+
+F-20261213-ASKRECORDS01 — Recorded operational identities missing from Ask
+Status: Fixed locally — verified2026-12-13; not deployed to staging
+Only nine record kinds were queryable. Estimates, payment events, supplier
+identities, planned services, stock tasks/receipts, explicit fills and serialized
+parts need protected fixed-source lookup and links through existing UI destinations.
+Single workorder details must read canonical protected modules; never expose raw
+summary fields hidden by module policy. Cached detail/export must recheck module
+visibility. Root prototype is unverified until normal guarded DB regressions and
+independent review pass. Evidence /tmp/ask-ops-records-red.log and query GREEN
+30 tests /tmp/ask-ops-query-green.log; full integration still pending.
+
+Fix verified:17 record kinds including eight new fixed-source lookups. Protected
+selected-workorder service and actual parts usage reauthorize each exposed module
+on saved history/export. Duplicate customer-name followups retain selected UUID;
+refund/reversal and void records stay separate/labeled; blind destination scope
+hides source details. Real DB14 operational checks plus full Ask58/58 pass.
+Live selected WO-000001 shows request/diagnosis/work performed and2.5gal actual
+DEMO-OIL usage; mobile PDF singleletterpage includes recorded service/usage.
+
+Shared verification: Ask completion local gate2026-12-13.
+
+
+F-20261209-ASKSWITCH01 — Implicit supplier switch intermittently searches locations
+Status: Fixed locally — verified2026-12-13; not deployed to staging
+Observed on stagingb464916: after supplier/day report, 'Switch to DEMO Regional
+Truck Supply and keep the same date.' returned 'No matching location was found
+in the selected scope.' Run8a065c45 retains valid prior supplier/date/location.
+Four standalone real-provider replays instead returned supplier-only search and
+could not reproduce failed location text. It is not proven to be a UUID echo.
+Explicit 'Switch supplier to DEMO Regional Truck Supply and keep the same date.'
+works176USD, then clear supplierfilter works2174USD. Existing keep-selection fix
+passes fourconsecutive desktop/phone repetitions. No values were fabricated.
+Reason: context-aware supplier switching should understand a previously shown
+supplier without requiring the extra word. Next: capture actual unresolved
+candidate/intent safely at canonical boundary, reproduce model/source mismatch,
+then add regression and minimal shared reference handling; do not trust arbitrary
+model IDs or silently widen location scope. Automated regression for this exact
+unobserved candidate remains incomplete. Evidence in private release task and
+/tmp/ask-switch-{actual-run,provider-diagnostic,provider-variants}.json.
+
+Fix verified: narrow contextual switch handling canonically resolves the named
+supplier rather than trusting model entity kind or IDs; named-shop collisions ask
+for clarification. Real DB wrong-kind candidate regression and tenant/scope cases
+pass. Live implicit switch retained full Dec1-31/bothshop scope and returned750USD
+Regional purchases in synthetic month. Original staging candidate remains
+unobserved; this does not claim its precise historical provider payload is known.
+
+Shared verification: Ask completion local gate2026-12-13.
 
 F-20261210-PROFILECI01 — Commercial-profile browser check sees empty company default
 Status: Fixed — normal local and GitHub role-filter browser suites passed

@@ -31,3 +31,14 @@ test('revoked owner never invokes interpretation or publishes a result', async (
   assert.equal(failure[1], 'lease');
   assert.equal(failure[2].code, 'ASK_ACCESS_REVOKED');
 });
+
+
+test('provider setup failures give actionable safe guidance without exposing provider secrets', async () => {
+  let failure;
+  await processAskRun({id:'run',leaseToken:'lease',ownerId:'owner'}, {
+    currentContext:async()=>({actor:{id:'owner'}}),authorize:async()=>{},
+    interpret:async()=>{throw Object.assign(new Error('private provider details and key must not be shown'),{code:'ASK_PROVIDER_CONFIGURATION'});},
+    finish:async()=>assert.fail('unexpected result'),fail:async(...args)=>{failure=args[2];},
+  });
+  assert.deepEqual(failure,{code:'ASK_PROVIDER_CONFIGURATION',message:'Ask needs an admin to check its setup.'});
+});

@@ -2,19 +2,26 @@ import { z } from 'zod';
 import { PURCHASE_ORDER_STATUSES } from '../inventory/inventory-purchasing.schemas.js';
 import { reportAskServiceInternals } from '../reports/reports-ask.service.js';
 
-export const RECORD_KINDS = ['customer','vehicle','workorder','inspection','purchase','part','invoice','supplier_invoice','vehicle_history'];
+export const RECORD_KINDS = ['customer','vehicle','workorder','inspection','purchase','part','invoice','supplier_invoice','vehicle_history','supplier','estimate','payment','service_plan','stock_task','receipt','fill','serialized_unit'];
 export const RECORD_STATUSES = [...new Set([
   'open','active','accepted','in_progress','mechanic_done','closed','odoo_entered','cancelled',
   'requested','assigned','completed','needs_action','not_completed','pending_approval',
-  'processing','needs_review','failed','reviewed',...PURCHASE_ORDER_STATUSES,
+  'pending','processing','needs_review','failed','reviewed','inactive','linked','resolved','inspection','repair','in_transit','recount','approved','released','scrapped','posted','reversed','receipt','refund','reversal','confirmed','voided','installed','removed','returned','in_stock','issued','void',...PURCHASE_ORDER_STATUSES,
 ])];
 export const RECORD_STATUS_BY_KIND = {
+  supplier:['active','inactive'],estimate:['issued','voided'],
+  service_plan:['open','linked','resolved','cancelled'],
+  stock_task:['inspection','repair','in_transit','received','awaiting_approval','recount','approved','released','scrapped','cancelled'],
+  receipt:['posted','reversed'],payment:['receipt','refund','reversal'],fill:['confirmed','voided','needs_review'],
+  serialized_unit:['pending','in_stock','issued','installed','removed','returned','scrapped','void'],
   workorder:['open','active','accepted','in_progress','mechanic_done','closed','odoo_entered','cancelled'],
   inspection:['requested','assigned','in_progress','completed','cancelled','needs_action','not_completed'],
   purchase:PURCHASE_ORDER_STATUSES,
   supplier_invoice:['processing','completed','needs_review','failed','reviewed'],
 };
 export const RECORD_DATE_BASIS = {
+  estimate:'Estimate issue date',payment:'Payment occurrence date',service_plan:'Plan creation date',
+  stock_task:'Stock task creation date',receipt:'Stock receipt posting date',fill:'Fill occurrence date',serialized_unit:'Serial creation date',
   workorder:'Workorder creation date',inspection:'Inspection request date',purchase:'Order creation date',
   invoice:'Invoice issue date',supplier_invoice:'Intake creation date',vehicle_history:'Recorded completion date',
 };
@@ -38,9 +45,21 @@ export const recordQuerySchema = z.object({
 }).strict();
 
 const aliases = {
+  supplier:'supplier',vendor:'supplier',estimate:'estimate',payment:'payment',plannedservice:'service_plan',serviceplan:'service_plan',stocktask:'stock_task',stockreceipt:'receipt',fillentry:'fill',serializedunit:'serialized_unit',
   customer:'customer', vehicle:'vehicle', unit:'vehicle', truck:'vehicle', trailer:'vehicle',
   workorder:'workorder', job:'workorder', inspection:'inspection',
   purchaseorder:'purchase', po:'purchase', part:'part', invoice:'invoice', customerinvoice:'invoice', supplierinvoice:'supplier_invoice',vendorinvoice:'supplier_invoice',
+};
+
+const recordListNouns={
+  customers:'customer',vehicles:'vehicle',units:'vehicle',trucks:'vehicle',trailers:'vehicle',
+  workorders:'workorder','work orders':'workorder',jobs:'workorder',inspections:'inspection',
+  'purchase orders':'purchase',pos:'purchase',parts:'part',invoices:'invoice','customer invoices':'invoice',
+  'supplier invoices':'supplier_invoice','vendor invoices':'supplier_invoice',
+  'service histories':'vehicle_history','repair histories':'vehicle_history','vehicle histories':'vehicle_history',
+  suppliers:'supplier',vendors:'supplier',estimates:'estimate',payments:'payment','invoice payment':'payment','invoice payments':'payment',
+  'planned services':'service_plan','service plans':'service_plan','stock tasks':'stock_task','stock receipts':'receipt',
+  'fill entries':'fill','fluid fill':'fill','fluid fills':'fill','serialized units':'serialized_unit',
 };
 
 function literal(value) {
@@ -84,6 +103,13 @@ function hasUnparsedIdentityModifiers(identity) {
 export function explicitRecordQuery(question,{now=new Date(),timezone='UTC'}={}) {
   const value=String(question || '').trim().replace(/[?.]$/u,'');
   if (hasReportQualifiers(value)) return null;
+  const listOnly=value.match(/^(?:show(?: me)?|list) (?:all )?(.+?)(?: records)?$/i);
+  const listNoun=listOnly?.[1].toLowerCase();
+  if(listNoun && Object.hasOwn(recordListNouns,listNoun)) {
+    return parseRecordQuery({kind:recordListNouns[listNoun],query:'',mode:'list',customer:null,
+      unitType:listNoun==='trucks'?'Truck':listNoun==='trailers'?'Trailer':null});
+  }
+
   const owned=value.match(/^(?:(?:show|list|find)(?: me)? |which |what )?(vehicles|units|trucks|trailers)\s+(?:are\s+)?(?:for|owned by|belong(?:ing)? to)\s+(?:customer\s+)?(.+)$/i) ||
     value.match(/^(?:which|what)\s+(vehicles|units|trucks|trailers)\s+does\s+(.+?)\s+(?:own|have)$/i);
   if (owned) {
@@ -102,14 +128,15 @@ export function explicitRecordQuery(question,{now=new Date(),timezone='UTC'}={})
     const unit=/^(?:its|it|this|that)(?:\s+(?:vehicle|unit|truck|trailer))?$/i.test(target) ? null : target;
     return parseRecordQuery({kind:'vehicle_history',query:'',mode:'list',customer:null,filters:{status:null,period:null,unit}});
   }
-  const detailed=value.match(/^(?:(?:show(?: me)?|list|find) (?:the )?)?(?:(open|active|closed with discrepancy|closed|completed|requested|assigned|in progress|cancelled|draft|ordered|received|reviewed|partially received|pending approval|awaiting approval|needs review) )?(work ?orders|inspections|purchase orders|(?:customer |supplier |vendor )?invoices)(?:\s+(.*))?$/i) ||
+  const detailed=value.match(/^(?:(?:show(?: me)?|list|find) (?:the )?)?(?:(open|active|inactive|issued|voided|confirmed|posted|reversed|linked|resolved|inspection|repair|in transit|recount|approved|released|scrapped|refund|reversal|closed with discrepancy|closed|completed|requested|assigned|in progress|cancelled|draft|ordered|received|reviewed|partially received|pending approval|awaiting approval|needs review) )?(work ?orders|inspections|purchase orders|suppliers|estimates|payments|planned services|service plans|stock tasks|stock receipts|fill entries|serialized units|(?:customer |supplier |vendor )?invoices)(?:\s+(.*))?$/i) ||
     value.match(/^(?:show(?: me)?|list|find) (customer) (.+?) invoices(?: (last week|this week|last month|this month|this year))?$/i);
   if (detailed) {
     if (detailed[1]?.toLowerCase()==='customer') {
       if (hasUnparsedIdentityModifiers(detailed[2])) return null;
       return parseRecordQuery({kind:'invoice',query:'',mode:'list',customer:literal(detailed[2]),filters:{status:null,period:periodFor(detailed[3]?.toLowerCase(),now,timezone),unit:null}});
     }
-    const kind=aliases[detailed[2].replace(/\s/g,'').toLowerCase().slice(0,-1)];
+    const noun=detailed[2].replace(/\s/g,'').toLowerCase();
+    const kind=aliases[noun==='fillentries'?'fillentry':noun.slice(0,-1)];
     let suffix=detailed[3] || '';
     const purchaseTail=kind==='purchase' ? suffix.match(/^(pending approval|awaiting approval|closed with discrepancy)(?:\s+|$)/i) : null;
     const rawStatus=(detailed[1] || purchaseTail?.[1])?.toLowerCase().replaceAll(' ','_') || null;
@@ -128,10 +155,10 @@ export function explicitRecordQuery(question,{now=new Date(),timezone='UTC'}={})
   }
   const directQuestion=value.match(/^(?:what(?:'s| is) (?:the )?(?:current )?status of|who owns)\s+(?:the\s+)?(work\s*order|job|inspection|purchase\s*order|po|unit|vehicle|truck|trailer)\s+(?:#)?(.+)$/i);
   if (directQuestion) return explicitRecordQuery('find '+directQuestion[1]+' '+directQuestion[2]);
-  const match=value.match(/^(find|search for|look up|show(?: me)?|open|list)\s+(?:the\s+)?(customer|vehicle|unit|truck|trailer|work\s*order|job|inspection|purchase\s*order|po|part|(?:customer\s+|supplier\s+|vendor\s+)?invoice)(s?)\b(?:\s+(?:number\s+|#)?(.+))?$/i);
+  const match=value.match(/^(find|search for|look up|show(?: me)?|open|list)\s+(?:the\s+)?(customer|vehicle|unit|truck|trailer|work\s*order|job|inspection|purchase\s*order|po|part|supplier(?!\s+invoice)|vendor(?!\s+invoice)|estimate|payment|planned\s+service|service\s+plan|stock\s+task|stock\s+receipt|fill\s+entr(?:y|ie)|serialized\s+unit|(?:customer\s+|supplier\s+|vendor\s+)?invoice)(s?)\b(?:\s+(?:number\s+|#)?(.+))?$/i);
   if (!match || hasUnparsedIdentityModifiers(match[4])
     || /^(?:cost(?:s| of)?|spend(?:ing)?|usage|quantit(?:y|ies)|history)\b/i.test(unquotedText(match[4]))) return null;
-  const kind=aliases[match[2].replace(/\s/g,'').toLowerCase()];
+  const kind=aliases[match[2].replace(/\s/g,'').toLowerCase().replace(/^fillentrie$/,'fillentry')];
   const mode=match[3] || /^list$/i.test(match[1]) ? 'list' : 'single';
   const unitType=/^truck$/i.test(match[2]) ? 'Truck' : /^trailer$/i.test(match[2]) ? 'Trailer' : null;
   return parseRecordQuery({kind,query:literal(match[4] || ''),mode,customer:null,unitType});
@@ -141,9 +168,9 @@ export function parseRecordQuery(value) {
   const parsed=recordQuerySchema.safeParse(value);
   if (!parsed.success) return null;
   const {kind,customer,unitType,filters}=parsed.data;
-  if (customer && !['vehicle','invoice'].includes(kind)) return null;
-  if (unitType && !['vehicle','vehicle_history','inspection','workorder'].includes(kind)) return null;
-  if (filters?.unit && !['vehicle_history','inspection','workorder'].includes(kind)) return null;
+  if (customer && !['vehicle','invoice','estimate','payment','service_plan'].includes(kind)) return null;
+  if (unitType && !['vehicle','vehicle_history','inspection','workorder','service_plan','fill'].includes(kind)) return null;
+  if (filters?.unit && !['vehicle_history','inspection','workorder','service_plan','fill'].includes(kind)) return null;
   if (filters?.period && !Object.hasOwn(RECORD_DATE_BASIS,kind)) return null;
   const status=kind==='purchase' && filters?.status==='pending_approval' ? 'awaiting_approval' : filters?.status;
   if (status && !RECORD_STATUS_BY_KIND[kind]?.includes(status)) return null;

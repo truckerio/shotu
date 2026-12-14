@@ -73,3 +73,103 @@ test('comparison questions and unknown processes still reach the typed interpret
   assert.equal(result.text,'Which shops should I use?',text);
  }
 });
+
+test('planned service help uses the planning pane instead of adding a labor line', () => {
+  const result = answerAppHelp('How do I add planned service from a workorder?');
+  assert.equal(result.type, 'answer');
+  assert.match(result.text, /Upcoming work.*Plan service/);
+  assert.doesNotMatch(result.text, /line-entry picker/);
+});
+
+test('payment help wins over the generic workorder invoice topic', () => {
+  const result = answerAppHelp('How do I record a payment on a workorder invoice?');
+  assert.equal(result.type, 'answer');
+  assert.match(result.text, /payment panel.*amount and method/i);
+  assert.doesNotMatch(result.text, /preparing the customer invoice/);
+});
+
+test('canceling a planned service explains its actual action', () => {
+  const result = answerAppHelp('How do I cancel a planned service?');
+  assert.equal(result.type, 'answer');
+  assert.match(result.text, /Options.*Cancel plan.*reason/);
+  assert.doesNotMatch(result.text, /configure the service plan and its interval/);
+});
+
+test('verified purchasing, part lifecycle and configuration help names existing controls', () => {
+  const cases = [
+    ['How do I create a purchase order?', /New purchase order.*Add line.*Save draft/],
+    ['How do I record a direct purchase receipt?', /Add inventory.*Receive stock/],
+    ['How do I return a part to stock?', /Tasks.*Removed-part custody.*Receive part.*bin/],
+    ['How do I repair a removed tire?', /Inventory Tasks.*Start repair.*Complete repair/],
+    ['How do I remove a tire from a truck?', /Installed parts.*Remove part.*reason/],
+    ['How do I change a part price for a batch?', /Batches.*Edit cost.*Save cost/],
+    ['How do I set part compatibility?', /Vehicle compatibility.*configurations/],
+    ['How do I create a customer portal link?', /Customer link.*Include truck report.*Copy link/],
+    ['How do I configure Samsara?', /Integrations.*Samsara.*Connect.*Test connection.*Sync now/],
+    ['Where do I change tax settings?', /ZIP code.*Find tax settings.*Use this setup/],
+    ['How do I configure the tax provider?', /no tax-provider credential editor.*deployment administrator/i],
+  ];
+  for (const [question, expected] of cases) {
+    const result = answerAppHelp(question);
+    assert.equal(result?.type, 'answer', question);
+    assert.match(result.text, expected, question);
+    assert.ok(result.sources.some(source => source.href?.startsWith('/?')), question);
+  }
+});
+
+test('settings help stays restricted to the effective company administrator', async () => {
+  const { answerScopedAppHelp } = await import('./ask-help.service.js');
+  const scope = { companyId, locationIds: [locationId] };
+  const questions = ['How do I configure Samsara?', 'How do I configure the tax provider?', 'Where do I change tax settings?'];
+  for (const text of questions) {
+    const denied = await answerScopedAppHelp(text, scope, context);
+    assert.equal(denied.type, 'unavailable', text);
+    assert.match(denied.text, /Admin access/, text);
+    assert.deepEqual(denied.sources, [], text);
+    const misclassified = await answerScopedAppHelp(text, scope, context, { classified: true, topic: 'workorder_parts' });
+    assert.equal(misclassified.type, 'unavailable', text);
+    assert.deepEqual(misclassified.sources, [], text);
+    const admin = { ...context, actor: { id: 'admin', role: 'admin' }, companyRoles: new Map([[companyId, 'admin']]) };
+    const allowed = await answerScopedAppHelp(text, scope, admin);
+    assert.equal(allowed.type, 'answer', text);
+  }
+  const misleadingActor = { ...context, actor: { id: 'admin', role: 'admin' } };
+  assert.equal((await answerScopedAppHelp(questions[0], scope, misleadingActor)).type, 'unavailable');
+});
+
+test('expanded stock help does not expose office workflows to a mechanic', async () => {
+  const { answerScopedAppHelp } = await import('./ask-help.service.js');
+  const mechanic = { ...context, actor: { id: 'mechanic', role: 'mechanic' }, companyRoles: new Map([[companyId, 'mechanic']]) };
+  for (const text of ['How do I create a purchase order?', 'How do I record a direct purchase receipt?', 'How do I remove a tire from a truck?', 'How do I change a part price for a batch?', 'How do I create a customer portal link?']) {
+    const denied = await answerScopedAppHelp(text, { companyId, locationIds: [locationId] }, mechanic);
+    assert.equal(denied.type, 'unavailable', text);
+    assert.deepEqual(denied.sources, [], text);
+  }
+});
+
+test('an explicit workflow action takes precedence over a broader provider topic', () => {
+  const cancel = answerAppHelp('How do I cancel a planned service?', { classified: true, topic: 'workorder_parts' });
+  assert.match(cancel.text, /Cancel plan/);
+  const payment = answerAppHelp('How do I record a payment on a workorder invoice?', { classified: true, topic: 'workorder_invoice' });
+  assert.match(payment.text, /Record payment/);
+});
+
+test('service-plan instructions require workorder editing access in the selected shops', async () => {
+  const { answerScopedAppHelp } = await import('./ask-help.service.js');
+  const result = await answerScopedAppHelp('How do I cancel a planned service?', { companyId, locationIds: [locationId] }, context, {}, {
+    resolveHelpModuleScope: async (_company, requirement) => {
+      assert.deepEqual(requirement, { moduleKey: 'workorders', capability: 'write' });
+      return { locationIds: [] };
+    },
+  });
+  assert.equal(result.type, 'unavailable');
+  assert.match(result.text, /editing access to Workorders/);
+  assert.deepEqual(result.sources, []);
+});
+
+
+test('expanded workflow topics do not claim quantities or grouped reports are instructions', () => {
+  for (const question of ['How many tires were removed last month?', 'How much did batch prices change by shop?', 'How many direct receipts did each yard post?', 'Show returned parts by yard']) {
+    assert.equal(answerAppHelp(question), null, question);
+  }
+});

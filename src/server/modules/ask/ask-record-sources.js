@@ -1,3 +1,4 @@
+import { operationalRecordSources } from './ask-operational-record-sources.js';
 import { effectiveCompanyContext } from '../../auth/company-role.js';
 import { searchCustomerDirectory } from '../customers/customer-directory.service.js';
 import { searchScopedUnitIdentities } from '../vehicles/units-directory.service.js';
@@ -62,6 +63,7 @@ async function parts(input,context,dependencies) {
 }
 
 export const recordSources = Object.freeze({
+  ...operationalRecordSources,
   customer:{
     label:'customer',plural:'Customers',columns:[field('name','Customer'),field('address','Address')],
     search:(input,context,dependencies)=>searchCustomerDirectory(context,input,dependencies.customerDirectory),

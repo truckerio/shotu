@@ -118,3 +118,10 @@ test('fill reader reconciles real SQL at local midnight, across vehicles/units a
     assert.deepEqual(mixed.metrics.map(metric => [metric.unit, metric.value]), [['gal', '5.003'], ['l', '7']]);
   } finally { await client.query('rollback'); await client.end(); }
 });
+
+test('least-used vehicle fill ranking supports ascending values and stable ties',async()=>{
+ const records=[{vehicle_id:asset,group_vehicle:'High',unit:'fills',value:'3'},{vehicle_id:part,group_vehicle:'First tied',unit:'fills',value:'1'},{vehicle_id:yard,group_vehicle:'Second tied',unit:'fills',value:'1'}];
+ const result=await executeAskFillPlan({...plan,metric:'fill_events',groupBy:['vehicle'],order:'value_asc'},{},{},deps(records));
+ assert.deepEqual(result.tables?.[0].rows.map(row=>row.vehicle),['First tied','Second tied','High']);
+ assert.deepEqual(result.charts[0].points.map(point=>point.label),['First tied','Second tied','High']);
+});

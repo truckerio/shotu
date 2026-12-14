@@ -2,9 +2,9 @@ import { COST_CTES } from '../inventory/inventory-usage-analytics.service.js';
 import { currencyMinorDigits, formatMinorUnits, isSupportedFinancialCurrency } from '../customer-documents/financial-money.js';
 import { decimalMinorUnits } from '../customer-payments/customer-payment-summary.js';
 import { orderAskRows, presentAskReport, useAskRowBudget } from './ask-presentation.service.js';
-import { askAssetTypeFilter } from './ask-report-operators.js';
+import { askAssetTypeFilter, askCalendarBucket, calendarGrains } from './ask-report-operators.js';
 
-const dimensions = Object.freeze(['yard','day','vehicle']);
+const dimensions = Object.freeze(['yard',...calendarGrains,'vehicle']);
 const source = 'Closed workorders, actual part allocations, work-log time and reviewed repair cost evidence';
 export const ASK_REPAIR_CAPABILITIES = Object.freeze({
   repair_cost_coverage: {label:'Repair cost and coverage',source,dimensions},
@@ -115,8 +115,9 @@ function reportRows(records, plan, digits) {
   const groups = new Map();
   const timed = plan.metric==='actual_labor_minutes';
   for (const row of records) {
-    const ids = {yard:row.yardId,day:row.day,vehicle:row.asset_id};
-    const labels = {yard:row.yard,day:row.day,vehicle:row.vehicle};
+    const dates=Object.fromEntries(calendarGrains.map(grain=>[grain,askCalendarBucket(row.day,grain)]));
+    const ids = {yard:row.yardId,...dates,vehicle:row.asset_id};
+    const labels = {yard:row.yard,...dates,vehicle:row.vehicle};
     const key = JSON.stringify(plan.groupBy.map(dim=>ids[dim]));
     const group = groups.get(key) || {
       id:key,dimensions:Object.fromEntries(plan.groupBy.flatMap(dim=>[[dim,labels[dim]],[`${dim}Id`,ids[dim]]])),
@@ -171,9 +172,11 @@ export async function executeAskRepairCostPlan(plan, authorized, context, depend
   const assetType = plan.filters?.assetType ?? null;
   const vehicleId = plan.filters?.vehicleId || null;
   if (!capability) return unavailable('That repair cost measure is unavailable.');
+  if (!timed && !plan.currency) return {...unavailable('Choose a currency for the repair costs.'),requiredField:'currency'};
   if (!timed && !isSupportedFinancialCurrency(plan.currency)) return unavailable('Choose a supported currency for the repair costs.');
   if (!Array.isArray(plan.groupBy) || new Set(plan.groupBy).size!==plan.groupBy.length
       || plan.groupBy.some(key=>!dimensions.includes(key))
+      || plan.groupBy.filter(key=>calendarGrains.includes(key)).length>1
       || Object.keys(plan.filters || {}).some(key=>!['assetType','vehicleId'].includes(key))
       || (assetType!==null && !['Truck','Trailer','Other'].includes(assetType))) {
     return unavailable('Choose a supported repair grouping or vehicle filter.');
@@ -213,7 +216,7 @@ export async function executeAskRepairCostPlan(plan, authorized, context, depend
     title:capability.label,
     scope:{companyId:authorized.companyId,companyName:authorized.company.name,locations:authorized.locations,period:plan.period,timezone:plan.timezone,
       ...(timed?{}:{currency:plan.currency}),...(assetType?{assetType}:{})},
-    ...presentAskReport({metric:plan.metric,label:capability.label,rows,groupBy:plan.groupBy,money:!timed,order:plan.order}),
+    ...presentAskReport({metric:plan.metric,label:capability.label,rows,groupBy:plan.groupBy,money:!timed,order:plan.order,period:plan.period}),
     tables:[{id:plan.metric,title:capability.label,columns,rows:orderAskRows(rows,plan.order)}],
     notices:[...(assetType ? [`Vehicle type: ${assetType}. Results use the registered vehicle type.`] : []),
       ...(workorders.size>evidenceLimit ? [`Showing evidence links for ${evidenceLimit} of ${workorders.size} contributing workorders.`] : []),...(timed ? ['Current time entries use their work-log dates and the current workorder yard. Open jobs can have recorded time. Missing time entries remain outside this report.'] : [

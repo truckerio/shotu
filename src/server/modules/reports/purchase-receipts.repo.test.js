@@ -33,3 +33,16 @@ test("detects overflow with one sentinel row and never silently truncates", asyn
   assert.equal(result.overflow, true);
   assert.deepEqual(result.rows, rows.slice(0, 2));
 });
+
+
+test("internal family and unknown-currency filters are bounded and intersect exact part and currency",async()=>{
+ let query;const client={query:async(text,values)=>{query={text,values};return {rows:[]};}};
+ await readPurchaseReceiptRows(client,definition,scope,{catalogPartIds:[],includeUnknownCurrency:true});
+ assert.deepEqual(query.values[11],[],'Empty reviewed membership is an empty set, never all catalog parts');
+ assert.equal(query.values[12],true);
+ assert.match(query.text,/\$12::uuid\[\] is null or coalesce\(receipt_line.catalog_part_id,purchase_line.catalog_part_id\)=any\(\$12::uuid\[\]\)/);
+ assert.match(query.text,/receipt_line.currency=\$8 or \(\$13::boolean and receipt_line.currency is null\)/);
+ for(const options of [{catalogPartIds:['not-an-id']},{catalogPartIds:Array(1001).fill(scope.companyId)},{includeUnknownCurrency:'yes'}]) await assert.rejects(readPurchaseReceiptRows({query:()=>assert.fail('invalid option cannot query')},definition,scope,options),TypeError);
+ await readPurchaseReceiptRows(client,definition,scope);
+ assert.equal(query.values[11],null);assert.equal(query.values[12],false,'Existing Reports retain strict selected-currency behavior');
+});

@@ -137,3 +137,8 @@ test('repair plans require current source access before reading amounts or reope
  await assert.rejects(executeAskPlan(repair,scope,context,{client:c}),error=>error.statusCode===403);
  await assert.rejects(authorizeAskPlanAccess(repair,scope,context,{client:c}),error=>error.statusCode===403);
 });
+
+test('missing actual usage cost currency identifies the same resumable required field',async()=>{
+ const result=await executeAskPlan({...plan,metric:'consumed_known_cost',groupBy:[]},scope,context,{client:{query:()=>assert.fail('Missing currency cannot query cost rows')}});
+ assert.equal(result.requiredField,'currency');assert.equal(result.type,'unavailable');
+});

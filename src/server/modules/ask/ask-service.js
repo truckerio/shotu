@@ -1,7 +1,7 @@
 import { authorizeProductModule } from '../access/product-module-access.service.js';
 import { listProductModuleAccessRules } from '../../db/repositories/product-module-access.repo.js';
 import { withReportReadTransaction } from '../reports/reports.service.js';
-import { authorizeAskScope, authorizeAskPlanAccess, resolveAskEntities, executeAskPlan } from './ask-analytics.service.js';
+import { ASK_CAPABILITIES, authorizeAskScope, authorizeAskPlanAccess, resolveAskEntities, executeAskPlan } from './ask-analytics.service.js';
 import { authorizeAskAccess, currentAskContext, listAskContext } from './ask-access.js';
 import { requireCurrentChoiceAuthorization } from './ask-choice-access.js';
 import { parseReportAction, deriveReportAction } from './ask-actions.js';
@@ -11,6 +11,8 @@ import { lookupAskRecords, authorizeAskRecordResult, parseRecordAction } from '.
 import { explicitRecordQuery, hasReportQualifiers, parseRecordQuery } from './ask-record-query.js';
 import { interpretAsk } from './ask-provider.js';
 import * as repo from '../../db/repositories/ask.repo.js';
+import { reportEntitySwitchDirective, implicitSwitchKind } from './ask-entity-switch.js';
+import { isSupportedFinancialCurrency } from '../customer-documents/financial-money.js';
 
 function budgetClient(client,milliseconds) {
   const deadline=Date.now()+milliseconds;
@@ -118,10 +120,59 @@ export async function authorizeConversation(row,context,{financial=false,plans=[
   const distinctLookups=new Map(recordLookups.map(lookup=>[JSON.stringify(lookup),lookup]));
   for (const lookup of distinctLookups.values()) await authorizeAskRecordResult(lookup,scope,context,dependencies);
 }
+async function recordLocationRequest(text,scope,context,dependencies) {
+  const all=/\b(?:all|every|each)\s+(?:shops?|yards?|locations?)\b/i;
+  const instruction=text.replace(/"[^"\n]*"|“[^”\n]*”|‘[^’\n]*’/g,value=>' '.repeat(value.length));
+  if(!all.test(instruction) && !/\b(?:at|in)\s+/i.test(text)) return {scope,text};
+  const locations=(await (dependencies.recordContext || listAskContext)(context,dependencies.pool)).locations.filter(item=>item.companyId===scope.companyId);
+  let cleaned=text;
+  let requested=[];
+  if(all.test(instruction)) {
+    requested=locations;
+    const phrase=instruction.match(/\s+(?:(?:in|at|across|from)\s+)?(?:all|every|each)\s+(?:shops?|yards?|locations?)\b/i);
+    cleaned=(text.slice(0,phrase.index)+text.slice(phrase.index+phrase[0].length)).replace(/^(show(?: me)?|list|find)\s+all\s+/i,'$1 ');
+  } else {
+    const normal=value=>value.trim().replace(/[.!?]+$/,'').toLocaleLowerCase('en-US');
+    const match=text.match(/\s+(?:at|in)\s+(.+?)[.!?]?$/i);
+    if(match) requested=locations.filter(item=>normal(item.name)===normal(match[1]));
+    if(requested.length===1) cleaned=text.slice(0,match.index);
+    else requested=[];
+  }
+  return requested.length ? {scope:{...scope,locationIds:requested.map(item=>item.id)},text:cleaned,requested:true} : {scope,text};
+}
+async function lookupRequestedRecords(query,request,context,dependencies,selection) {
+  const result=await lookupAskRecords(query,request.scope,context,dependencies,selection);
+  if(request.requested) for(const access of recordAuthorization(result)) access.locationScope='requested';
+  return result;
+}
+function savedRecordScope(access,scope) {
+  return access?.locationScope==='requested' ? {...scope,locationIds:access.locationIds} : scope;
+}
+
+function currencyClarification(plan,originalQuestion,text,exchanges=[]) {
+  return {type:'clarification',text,sources:[],requiresFinancial:true,
+    pending:{requiredField:'currency',accessPlan:plan},clarificationContext:{originalQuestion,
+      exchanges:[...exchanges,{question:text,answer:null}].slice(-3)}};
+}
+
 export async function executeAskQuestion(run,context,dependencies={}) {
   const scope={companyId:run.companyId,locationIds:run.locationIds,timezone:run.timezone || 'UTC'};
-  const prior=run.input_context?.priorPlan || null;
   const latest=run.input_context?.latest || null;
+  const currencyPlan=latest?.type==='clarification' && latest.pending?.requiredField==='currency' ? latest.pending.accessPlan : null;
+  const prior=currencyPlan || run.input_context?.priorPlan || null;
+  const currencyAnswer=currencyPlan && !run.choiceId && /^(?:(?:use|in)\s+)?([a-z]{3})(?:\s+please)?[.!]?$/i.exec(run.text.trim());
+  if(currencyAnswer) {
+    await authorizeConversation(run,context,{...dependencies,financial:true,plans:[currencyPlan]});
+    const currency=currencyAnswer[1].toUpperCase();
+    if(!isSupportedFinancialCurrency(currency)) return currencyClarification(currencyPlan,latest.clarificationContext?.originalQuestion || run.text,'Choose a supported currency code, such as USD.',latest.clarificationContext?.exchanges || []);
+    const plan={...currencyPlan,currency};
+    return withReportReadTransaction(dependencies,async rawClient=>{
+      const client=budgetClient(rawClient,45000);
+      const reportScope=await authorizeAskScope({companyId:run.companyId,locationIds:plan.locationIds},context,{client});
+      const report=await executeAskPlan(plan,reportScope,context,{client});
+      return report.type==='unavailable' ? report : {type:'report',text:report.title || 'Report ready.',sources:report.sources || [],plan,report};
+    });
+  }
   const recordAction=parseRecordAction(run.choiceId);
   if (/^record-(?:choice|refresh):/i.test(run.choiceId || '') && !recordAction) {
     return {type:'unavailable',text:'That record action is no longer available. Please ask again.',sources:[]};
@@ -135,7 +186,7 @@ export async function executeAskQuestion(run,context,dependencies={}) {
     const saved=source.result.recordQuery;
     const query=parseRecordQuery(saved) || (saved?.kind==='customer' && parseRecordQuery({...saved,mode:'list',customer:null}));
     if (!query) return {type:'unavailable',text:'That record lookup is no longer available.',sources:[]};
-    return lookupAskRecords(query,scope,context,dependencies,source.result.recordSelection);
+    return lookupRequestedRecords(query,{scope:savedRecordScope(source.result.recordAccess,scope),requested:source.result.recordAccess?.locationScope==='requested'},context,dependencies,source.result.recordSelection);
   }
   if (recordAction?.type==='record-choice') {
     const pending=latest?.recordPending;
@@ -143,7 +194,7 @@ export async function executeAskQuestion(run,context,dependencies={}) {
       return {type:'unavailable',text:'That record choice is no longer available. Please ask again.',sources:[]};
     }
     await authorizeAskRecordResult(latest.recordAccess,scope,context,dependencies);
-    return lookupAskRecords(pending.query,scope,context,dependencies,{stage:pending.stage,id:recordAction.id,customerId:pending.customerId,vehicleId:pending.vehicleId});
+    return lookupRequestedRecords(pending.query,{scope:savedRecordScope(latest.recordAccess,scope),requested:latest.recordAccess?.locationScope==='requested'},context,dependencies,{stage:pending.stage,id:recordAction.id,customerId:pending.customerId,vehicleId:pending.vehicleId});
   }
   if (/^(?:report|refresh):/i.test(run.choiceId || '')) {
     const action=parseReportAction(run.choiceId);
@@ -158,7 +209,8 @@ export async function executeAskQuestion(run,context,dependencies={}) {
       return report.type==='unavailable' ? report : {type:'report',text:report.title || 'Report ready.',sources:report.sources || [],plan,report};
     });
   }
-  const directRecord=explicitRecordQuery(run.text,{timezone:scope.timezone,now:dependencies.now?.() || new Date()});
+  const recordRequest=/^(?:show(?: me)?|list|find|open|look up|search for)\b/i.test(run.text) ? await recordLocationRequest(run.text,scope,context,dependencies) : {scope,text:run.text};
+  const directRecord=explicitRecordQuery(recordRequest.text,{timezone:scope.timezone,now:dependencies.now?.() || new Date()});
   const pendingClarification=latest?.type==='clarification' && latest.clarificationContext && !run.choiceId;
   if (!run.choiceId) {
     if (run.context?.kind==='workorder' && /^(?:open|show(?: me)?|find) (?:this|the current) work ?order[?.]?$/i.test(run.text.trim())) {
@@ -180,7 +232,7 @@ export async function executeAskQuestion(run,context,dependencies={}) {
         const job=await authorizeContextRecord({kind:'workorder',id:run.context.id},scope,context,dependencies);
         vehicleId=job.assetId || job.asset?.id || null;
       }
-      return lookupAskRecords(directRecord,scope,context,dependencies,vehicleId?{stage:'vehicle',id:vehicleId}:null);
+      return lookupRequestedRecords(directRecord,recordRequest,context,dependencies,vehicleId?{stage:'vehicle',id:vehicleId}:null);
     }
     if (!pendingClarification && !hasReportQualifiers(run.text)) {
       const contextual=await answerWorkorderContext(run,context,dependencies);
@@ -209,7 +261,7 @@ export async function executeAskQuestion(run,context,dependencies={}) {
     if(exchanges.length && exchanges.at(-1).answer===null) exchanges.at(-1).answer=run.text.slice(0,2000);
     clarificationContext={originalQuestion:String(saved.originalQuestion || '').slice(0,2000),exchanges};
   }
-  let previousRecord,previousSelection;
+  let previousRecord,previousSelection,previousRecordAccessError;
   if (latest?.recordAccess) {
     try {
       for (const access of recordAuthorization(latest)) await authorizeAskRecordResult(access,scope,context,dependencies);
@@ -217,6 +269,7 @@ export async function executeAskQuestion(run,context,dependencies={}) {
       previousSelection=latest.recordSelection;
     } catch(error) {
       if (![403,404].includes(error?.statusCode)) throw error;
+      previousRecordAccessError=error;
     }
   }
   if (!previousRecord && run.context?.kind==='workorder' && /\b(?:this|current) work ?order\b/i.test(run.text)) {
@@ -242,17 +295,22 @@ export async function executeAskQuestion(run,context,dependencies={}) {
     const {intent,...record}=interpretation;
     const query=parseRecordQuery(record);
     if (!query) return {type:'unavailable',text:'That record type does not support the requested filter. Try its record name or number, a supported status, or a valid date range.',sources:[]};
-    const sameCustomer=['vehicle','invoice'].includes(query.kind) && query.customer && query.customer===previousRecord?.customer;
+    const customerRelated=['vehicle','invoice','estimate','payment','service_plan'].includes(query.kind);
+    const customerPronoun=/\b(their|(?:this|that) customer|its)\b/i.test(run.text);
+    if(previousRecordAccessError && customerRelated && !query.customer && customerPronoun && latest?.recordQuery?.kind==='customer') throw previousRecordAccessError;
+    const directCustomer=customerRelated && previousRecord?.kind==='customer' && previousSelection?.stage==='record'
+      && ((!query.customer && customerPronoun) || query.customer===previousRecord.query);
+    const sameCustomer=customerRelated && query.customer && query.customer===previousRecord?.customer;
     const pronoun=/\b(it|(?:this|that) (?:customer|unit|record|work ?order|inspection|invoice|order|part)|its)\b/i.test(run.text);
     const sameUnit=previousRecord?.filters?.unit && query.filters?.unit===previousRecord.filters.unit;
-    const relatedUnit=['vehicle_history','inspection','workorder'].includes(query.kind)
+    const relatedUnit=['vehicle_history','inspection','workorder','service_plan','fill'].includes(query.kind)
       && previousSelection && (sameUnit || (!query.filters?.unit && pronoun))
       && (previousSelection.stage==='vehicle' || (previousSelection.stage==='record' && previousRecord?.kind==='vehicle'));
-    const retained=relatedUnit ? {stage:'vehicle',id:previousSelection.id}
+    const retained=directCustomer ? {stage:'customer',id:previousSelection.id} : relatedUnit ? {stage:'vehicle',id:previousSelection.id}
       : previousSelection?.stage==='customer' && sameCustomer ? previousSelection
       : previousSelection?.stage==='record' && previousRecord?.kind===query.kind && !query.query && pronoun ? previousSelection : null;
-    const resolvedQuery=retained?.stage==='record' && !query.query ? {...query,query:previousRecord.query} : query;
-    return lookupAskRecords(resolvedQuery,scope,context,dependencies,retained);
+    const resolvedQuery=directCustomer ? {...query,customer:previousRecord.query} : retained?.stage==='record' && !query.query ? {...query,query:previousRecord.query} : query;
+    return lookupRequestedRecords(resolvedQuery,await recordLocationRequest(run.text,scope,context,dependencies),context,dependencies,retained);
   }
   if (priorAccessError) throw priorAccessError;
   const selections={...(choice?.pending?.selections || {})};
@@ -266,10 +324,11 @@ export async function executeAskQuestion(run,context,dependencies={}) {
   if(interpretation.clarification) return {type:'clarification',text:interpretation.clarification,sources:[],clarificationContext:{originalQuestion:clarificationContext?.originalQuestion || run.text.slice(0,2000),exchanges:[...(clarificationContext?.exchanges || []),{question:interpretation.clarification,answer:null}].slice(-3)}};
   // A direct answer to the location clarification supersedes the failed lookup.
   const question=run.text.trim();
+  const switchDirective=!choice && reportEntitySwitchDirective(question,authorizedPrior,ASK_CAPABILITIES);
   const useCurrentScope=pendingClarification && [missingEntityQuestion('location'),mixedLocationQuestion].includes(latest.text)
     && useCurrentLocationDirective.test(question);
-  const period=!choice && authorizedPrior?.period && keepReportPeriod.test(question) ? authorizedPrior.period : interpretation.period;
-  const reportRequest=reportRequestState(run.text,clarificationContext,choice);
+  const period=!choice && authorizedPrior?.period && (switchDirective || keepReportPeriod.test(question)) ? authorizedPrior.period : interpretation.period;
+  const reportRequest={...reportRequestState(run.text,clarificationContext,choice),...(switchDirective?{expandLocations:false}:{})};
   // Only an unambiguous retention request overrides model supplier searches.
   // The supplier ID still comes exclusively from the reauthorized saved plan.
   const keepPriorSupplier=authorizedPrior?.filters?.supplierId && !reportRequest.clearFilters.includes('supplierId')
@@ -286,7 +345,7 @@ export async function executeAskQuestion(run,context,dependencies={}) {
     return wording.includes(`"${name}"`) || wording.includes(`“${name}”`) || wording.replace(/[.!?]$/,'').endsWith(`switch to ${name}`);
   });
   const namedLocations=entitySearch.filter(search=>search.kind==='location');
-  let hasMixedScope=!choice && currentLocationMention.test(question) && namedLocations.length>0;
+  let hasMixedScope=!choice && !switchDirective && currentLocationMention.test(question) && namedLocations.length>0;
   if (useCurrentScope) {
     const current=locationMention(question);
     const original=locationMention(reportRequest.originalQuestion);
@@ -303,7 +362,25 @@ export async function executeAskQuestion(run,context,dependencies={}) {
   return withReportReadTransaction(dependencies,async rawClient=>{
     const client=budgetClient(rawClient,45000);
     const narrowed=authorizedPrior?.locationIds;
-    const authorizedLocations=(await listAskContext(context,dependencies.pool)).locations.filter(location=>location.companyId===run.companyId).map(location=>location.id);
+    const currentLocations=(await listAskContext(context,dependencies.pool)).locations.filter(location=>location.companyId===run.companyId);
+    const authorizedLocations=currentLocations.map(location=>location.id);
+    let switchResolution;
+    if (switchDirective) {
+      let kind=switchDirective.kind;
+      if (!kind) {
+        const retained=Array.isArray(narrowed) && narrowed.length && narrowed.every(id=>authorizedLocations.includes(id)) ? narrowed : run.locationIds;
+        const retainedScope=await authorizeAskScope({companyId:run.companyId,locationIds:retained},context,{client});
+        [switchResolution]=await resolveAskEntities([{kind:'supplier',text:switchDirective.text}],retainedScope,{client,context});
+        kind=implicitSwitchKind(switchDirective,switchResolution,currentLocations);
+        if (!kind) {
+          const prompt='Does that name refer to a supplier or a shop? Specify supplier or shop.';
+          return {type:'clarification',text:prompt,sources:[],clarificationContext:{originalQuestion:reportRequest.originalQuestion,
+            exchanges:[...(clarificationContext?.exchanges || []),{question:prompt,answer:null}].slice(-3)}};
+        }
+        if (kind==='location') switchResolution=null;
+      }
+      entitySearch=[{kind,text:switchDirective.text}];
+    }
     const changingLocation=entitySearch.some(search=>search.kind==='location');
     // The choice has already reauthorized every shop used by the original
     // lookup. A later grant must not silently expand a pending lookup.
@@ -316,7 +393,7 @@ export async function executeAskQuestion(run,context,dependencies={}) {
       for (const location of scope.locations) await authorizeProductModule(context,{companyId:scope.companyId,locationId:location.id,moduleKey:'workorders'},'read',{listRules:params=>listProductModuleAccessRules(params,{query:client.query.bind(client)})});
     }
     const lookupLocationIds=[...scope.locationIds];
-    const resolutions=await resolveAskEntities(entitySearch,scope,{client,context});
+    const resolutions=switchResolution ? [switchResolution] : await resolveAskEntities(entitySearch,scope,{client,context});
     for (const [index,resolution] of resolutions.entries()) {
       if (resolution.kind!=='location' || resolution.choices.length) continue;
       const name=resolution.text.trim().replace(/^(?:this|that)\s+/i,'');
@@ -357,6 +434,7 @@ export async function executeAskQuestion(run,context,dependencies={}) {
     Object.assign(filters,resolved.filters);
     const plan={...(interpretation.metrics.length===1 ? {metric:interpretation.metrics[0]} : {metrics:interpretation.metrics}),groupBy:interpretation.groupBy,filters,locationIds:scope.locationIds,...(comparisonPeriod?{comparisonPeriod}:{}),...(interpretation.order ? {order:interpretation.order} : {}),period,timezone:run.timezone || 'UTC',...((interpretation.currency || authorizedPrior?.currency || run.currency) ? {currency:interpretation.currency || authorizedPrior?.currency || run.currency} : {})};
     const report=await executeAskPlan(plan,scope,context,{client});
+    if(report.requiredField==='currency') return currencyClarification(plan,reportRequest.originalQuestion,report.text,clarificationContext?.exchanges || []);
     if(report.type==='unavailable') return report;
     return {type:'report',text:report.title || 'Report ready.',sources:report.sources || [],plan,report};
   });

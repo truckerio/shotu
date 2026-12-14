@@ -29,6 +29,15 @@ export function askCalendarDimensions(timestamp) {
   }));
 }
 
+export function askCalendarBucket(day, grain) {
+  if (!isAskDay(day) || !calendarGrains.includes(grain)) return null;
+  if (grain === 'day') return day;
+  if (grain === 'month') return `${day.slice(0, 7)}-01`;
+  const date = new Date(`${day}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() - ((date.getUTCDay() + 6) % 7));
+  return date.toISOString().slice(0, 10);
+}
+
 export function askCalendarActionPeriod(grain, start, scope) {
   if (!isAskDay(start)) return undefined;
   if (grain === 'day' && !scope) return {from:start,to:start};

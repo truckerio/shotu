@@ -13,7 +13,8 @@ const BASE_SELECT = `select
   location.id as location_id,location.name as location_name,
   coalesce(receipt_line.catalog_part_id,purchase_line.catalog_part_id) as catalog_part_id,purchase_line.part_number,purchase_line.description,
   coalesce(catalog.manufacturer,'') as manufacturer,
-  receipt_line.currency,receipt_line.unit_cost,receipt_line.line_total,receipt_line.cost_source
+  receipt_line.currency,receipt_line.unit_cost,receipt_line.line_total,receipt_line.cost_source,
+  receipt_line.uom_code as receipt_uom_code
 from inventory_purchase_delivery_lines delivery_line
 join inventory_purchase_deliveries delivery
   on delivery.company_id=delivery_line.company_id and delivery.id=delivery_line.delivery_id
@@ -32,7 +33,9 @@ left join parts_catalog catalog
   and catalog.id=coalesce(receipt_line.catalog_part_id,purchase_line.catalog_part_id)
 left join user_profiles purchaser on purchaser.id=purchase.created_by`;
 
-export async function readPurchaseReceiptRows(client, definition, scope, { maximumRows = 5000 } = {}) {
+export async function readPurchaseReceiptRows(client, definition, scope, { maximumRows = 5000, catalogPartIds = null, includeUnknownCurrency = false } = {}) {
+  if (catalogPartIds !== null && (!Array.isArray(catalogPartIds) || catalogPartIds.length > 1000 || catalogPartIds.some(id => !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)))) throw new TypeError("Use at most 1,000 valid catalog part IDs.");
+  if (typeof includeUnknownCurrency !== "boolean") throw new TypeError("Unknown-currency inclusion must be explicit.");
   const filters = definition.filters || {};
   const values = [scope.companyId, scope.locationIds, definition.period.from, definition.period.to, definition.timezone,
     filters.supplierId || null, filters.catalogPartId || null, filters.currency || null,
@@ -45,10 +48,11 @@ where delivery.company_id=$1 and delivery.location_id=any($2::uuid[])
   and delivery.received_at < (($4::date + 1)::timestamp at time zone $5)
   and ($6::uuid is null or purchase.supplier_id=$6)
   and ($7::uuid is null or coalesce(receipt_line.catalog_part_id,purchase_line.catalog_part_id)=$7)
-  and ($8::text is null or receipt_line.currency=$8)
+  and ($8::text is null or receipt_line.currency=$8 or ($13::boolean and receipt_line.currency is null))
+  and ($12::uuid[] is null or coalesce(receipt_line.catalog_part_id,purchase_line.catalog_part_id)=any($12::uuid[]))
   and ($9::numeric is null or not $11::boolean or receipt_line.unit_cost >= $9::numeric)
 order by delivery.received_at desc,delivery_line.id desc
-limit $10`, [...values, expensive]);
+limit $10`, [...values, expensive, catalogPartIds, includeUnknownCurrency]);
   return { rows: result.rows.slice(0, maximumRows), overflow: result.rows.length > maximumRows };
 }
 

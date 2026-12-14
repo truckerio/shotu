@@ -72,7 +72,33 @@ test('SQL respects invoice revisions, document payments, currencies and unknown 
   assert.deepEqual(byVehicle.tables[0].rows.map(row=>[row.vehicleId,row.value]),[[yard,'25.00']]);
   const oldVehicle=await executeAskFinancialPlan({...issuedVehicle,metric:'invoice_charges',filters:{vehicleId:co}},scope,{},deps);
   assert.deepEqual(oldVehicle.tables[0].rows,[]);
+  await client.query("update customer_document_revisions set issued_at=$2 where id=$1",[ids[4],'2027-01-01T07:30:00Z']);
+  await client.query("update customer_document_revisions set issued_at=$2 where id=$1",[ids[5],'2027-01-01T08:30:00Z']);
+  await client.query("insert into customer_invoice_payment_events values($1,$2,'receipt',7,'2027-01-02')",[co,ids[0]]);
+  const calendar={...plan,currency:'USD',timezone:'America/Los_Angeles',period:{from:'2026-12-01',to:'2027-01-02'},groupBy:['month']};
+  const monthly=await executeAskFinancialPlan({...calendar,metric:'invoice_charges'},scope,{},deps);
+  assert.deepEqual(monthly.tables[0].rows.map(row=>[row.month,row.value]),[['2026-12-01','120.00'],['2027-01-01','50.00']]);
+  const weekly=await executeAskFinancialPlan({...calendar,metric:'invoice_charges',groupBy:['week']},scope,{},deps);
+  assert.deepEqual(weekly.tables[0].rows.map(row=>[row.week,row.value]),[['2026-12-28','170.00']]);
+  const paymentMonths=await executeAskFinancialPlan({...calendar,metric:'payment_collected'},scope,{},deps);
+  assert.deepEqual(paymentMonths.tables[0].rows.map(row=>[row.month,row.value]),[['2026-12-01','25.00'],['2027-01-01','7.00']],'Payments group by their recorded dates, independent of invoice issue dates');
+
 
 
  } finally { await client.query('rollback'); await client.end(); }
+});
+
+test('financial reports group local invoice and payment days into calendar weeks and months', async () => {
+ const records=[
+  {id:'a',currency:'USD',total_amount:'10',confirmed:true,day:'2026-12-06'},
+  {id:'b',currency:'USD',total_amount:'20',confirmed:true,day:'2026-12-07'},
+  {id:'c',currency:'USD',total_amount:'30',confirmed:true,day:'2027-01-01'},
+ ];
+ const weekly=await executeAskFinancialPlan({...plan,metric:'invoice_charges',groupBy:['week']},scope,{},stub(records));
+ assert.deepEqual(weekly.tables?.[0].rows.map(row=>[row.week,row.value]),[['2026-11-30','10.00'],['2026-12-07','20.00'],['2026-12-28','30.00']]);
+ const monthly=await executeAskFinancialPlan({...plan,metric:'invoice_charges',groupBy:['month'],period:{from:'2026-12-01',to:'2027-01-01'}},scope,{},stub(records));
+ assert.deepEqual(monthly.tables?.[0].rows.map(row=>[row.month,row.value]),[['2026-12-01','30.00'],['2027-01-01','30.00']]);
+ assert.deepEqual(monthly.charts[0].points[1].filter.period,{from:'2027-01-01',to:'2027-01-01'});
+ const mixed=await executeAskFinancialPlan({...plan,groupBy:['week','month']},scope,{},stub(records));
+ assert.equal(mixed.type,'unavailable');
 });

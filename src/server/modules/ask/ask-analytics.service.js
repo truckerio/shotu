@@ -1,5 +1,6 @@
 import { presentAskReport, useAskRowBudget, askSourceHref, orderAskRows, aggregateAskRows } from './ask-presentation.service.js';
 import { currencyMinorDigits, isSupportedFinancialCurrency } from '../customer-documents/financial-money.js';
+import { ASK_PURCHASE_PRICING_CAPABILITIES, executeAskPurchasePricingPlan } from './ask-purchase-pricing.service.js';
 import { executeAskFinancialPlan } from './ask-financial.service.js';
 import { ASK_FILL_CAPABILITIES, askFillSourceHref, authorizeAskFillAccess, executeAskFillPlan, readAskFillConsumptionRows } from './ask-fills.service.js';
 import { ASK_REPAIR_CAPABILITIES, executeAskRepairCostPlan } from './ask-repair-costs.service.js';
@@ -15,9 +16,9 @@ import { partFamilySql, resolveAskPartFamilyEntities, resolveAskPartFamilyParts 
 
 // Each metric is a fixed query over the canonical source; model text never becomes SQL.
 export const ASK_CAPABILITIES = Object.freeze({
-  invoice_charges: { label: 'Issued invoice charges', source: 'Customer documents', dimensions: ['yard','customer','day','vehicle'] },
-  payment_collected: { label: 'Payments collected', source: 'Customer payment events', dimensions: ['yard','customer','day','vehicle'] },
-  outstanding_balance: { label: 'Outstanding invoice balance', source: 'Customer documents and payment events', dimensions: ['yard','customer','day','vehicle'] },
+  invoice_charges: { label: 'Issued invoice charges', source: 'Customer documents', dimensions: ['yard','customer',...calendarGrains,'vehicle'] },
+  payment_collected: { label: 'Payments collected', source: 'Customer payment events', dimensions: ['yard','customer',...calendarGrains,'vehicle'] },
+  outstanding_balance: { label: 'Outstanding invoice balance', source: 'Customer documents and payment events', dimensions: ['yard','customer',...calendarGrains,'vehicle'] },
   received_quantity: { label: 'Received purchase quantity', source: 'Posted purchase-order deliveries', dimensions: ['yard','part','partFamily',...calendarGrains,'supplier'] },
   received_value: { label: 'Known received purchase value', source: 'Posted purchase-order deliveries', dimensions: ['yard','part','partFamily',...calendarGrains,'supplier'] },
   stock_on_hand: { label: 'Current usable stock', source: 'Local inventory stock snapshot', dimensions: ['yard','part','partFamily'] },
@@ -30,6 +31,7 @@ export const ASK_CAPABILITIES = Object.freeze({
   consumed_quantity: { label: 'Actual consumed quantity', source: 'Recorded workorder usage and standalone physical fills', dimensions: ['yard','part','partFamily',...calendarGrains,'vehicle'] },
   consumed_jobs: { label: 'Jobs with actual part usage', source: 'Recorded actual part usage', dimensions: ['yard','part','partFamily',...calendarGrains,'vehicle'] },
   consumed_known_cost: { label: 'Known actual part cost', source: 'Recorded workorder usage and standalone fill cost allocations', dimensions: ['yard','part','partFamily',...calendarGrains,'vehicle'] },
+  ...ASK_PURCHASE_PRICING_CAPABILITIES,
   ...ASK_FILL_CAPABILITIES,
   ...ASK_REPAIR_CAPABILITIES,
   ...ASK_HISTORY_CAPABILITIES,
@@ -73,7 +75,7 @@ function validateOperators(plan,metric) {
 function validate(plan) {
   const capability=Object.hasOwn(ASK_CAPABILITIES,plan?.metric) ? ASK_CAPABILITIES[plan.metric] : null;
   if (!capability) return 'That measure is not available from a verified source. Ask about recorded purchases, usage, fills, repairs, invoices or inspections.';
-  if (plan.order && plan.order!=='value_desc') return 'That ordering is not supported.';
+  if (plan.order && !['value_desc','value_asc'].includes(plan.order)) return 'That ordering is not supported.';
   if (!Array.isArray(plan.groupBy) || new Set(plan.groupBy).size!==plan.groupBy.length || plan.groupBy.some(x=>!capability.dimensions.includes(x))) return 'That grouping is not supported for this metric.';
   if (!isAskPeriod(plan.period)) return 'Choose a valid date range.';
   try { if (typeof plan.timezone !== 'string' || !plan.timezone) throw new Error('missing'); new Intl.DateTimeFormat('en-US',{timeZone:plan.timezone}); } catch { return 'Choose a valid time zone.'; }
@@ -256,6 +258,10 @@ export async function executeAskPlan(plan,scope,context,dependencies={}) {
    const reportChange=!Object.hasOwn(ASK_HISTORY_CAPABILITIES,plan.metric);
    return compareAskReports(current,baseline,plan,{reportChange});
  }
+ if (Object.hasOwn(ASK_PURCHASE_PRICING_CAPABILITIES,plan.metric)) {
+   const authorized=await authorizeAskPlanAccess(plan,scope,context,dependencies);
+   return executeAskPurchasePricingPlan(plan,authorized,context,dependencies);
+ }
  if (['invoice_charges','payment_collected','outstanding_balance'].includes(plan?.metric)) return executeAskFinancialPlan(plan,scope,context,dependencies);
  if (Object.hasOwn(ASK_FILL_CAPABILITIES,plan?.metric)) return executeAskFillPlan(plan,scope,context,dependencies);
  if (Object.hasOwn(ASK_REPAIR_CAPABILITIES,plan?.metric)) {
@@ -266,6 +272,7 @@ export async function executeAskPlan(plan,scope,context,dependencies={}) {
    const authorized=await authorizeAskPlanAccess(plan,scope,context,dependencies);
    return executeAskHistoryPlan(plan,authorized,context,dependencies);
  }
+ if (plan.metric==='consumed_known_cost' && !plan.currency) return {...unavailable('Choose a currency for known cost.'),requiredField:'currency'};
  const error=validate(plan); if(error) return unavailable(error);
  const client=dependencies.client; if(!client?.query) throw new TypeError('A read transaction client is required');
  const authorized=await authorizeAskPlanAccess(plan,scope,context,dependencies);

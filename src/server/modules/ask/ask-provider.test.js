@@ -59,3 +59,21 @@ test('structured report operators accept comparison, period grouping, asset type
  await assert.rejects(interpret({...report,comparisonPeriod:{from:'2026-11-28',to:'2026-12-01'}}),{code:'ASK_PROVIDER_INVALID'});
  await assert.rejects(interpret({...report,assetType:'unknown'}),{code:'ASK_PROVIDER_INVALID'});
 });
+
+
+test('structured pricing reports accept ascending supplier comparisons without trusting identifiers', async()=>{
+ const report={type:'report',metrics:['received_unit_cost'],groupBy:['supplier'],entitySearch:[{kind:'part',text:'OIL'}],period:{from:'2026-12-01',to:'2026-12-31'},comparisonPeriod:null,assetType:null,currency:'USD',order:'value_asc',clarification:null};
+ const interpret=output=>interpretAsk({question:'Which supplier sold OIL cheapest?'},{env:{OPENAI_API_KEY:'test'},fetchImpl:async()=>new Response(JSON.stringify({output_text:JSON.stringify({intent:output})}))});
+ assert.equal((await interpret(report)).order,'value_asc');
+ await assert.rejects(interpret({...report,order:'raw_sql'}),{code:'ASK_PROVIDER_INVALID'});
+});
+
+test('provider setup errors stay distinct from transient failures without exposing provider details',async()=>{
+ const interpret=(status,code)=>interpretAsk({question:'Show purchases'},{env:{OPENAI_API_KEY:'private-test-key'},fetchImpl:async()=>new Response(JSON.stringify({error:{code,message:'private-provider-detail'}}),{status})});
+ for(const [status,code] of [[401,'invalid_api_key'],[403,'permission_denied'],[404,'model_not_found'],[400,'invalid_api_key']]) await assert.rejects(interpret(status,code),error=>error.code==='ASK_PROVIDER_CONFIGURATION' && !/private-provider-detail|private-test-key/.test(error.message) && !error.statusCode);
+ for(const status of [429,500,503]) await assert.rejects(interpret(status,'server_error'),error=>error.code==='ASK_PROVIDER_UNAVAILABLE');
+ let sent;
+ const output={intent:{type:'help',topic:'ask_capabilities'}};
+ await interpretAsk({question:'What can Ask do?'},{env:{OPENAI_API_KEY:'private-test-key',OPENAI_MODEL:'fallback',REPORTS_OPENAI_MODEL:'qa-configured-model'},fetchImpl:async(_url,request)=>{sent=JSON.parse(request.body);return new Response(JSON.stringify({output_text:JSON.stringify(output)}));}});
+ assert.equal(sent.model,'qa-configured-model');
+});

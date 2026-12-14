@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { explicitRecordQuery } from './ask-record-query.js';
+import { explicitRecordQuery, parseRecordQuery, RECORD_STATUS_BY_KIND, RECORD_KINDS } from './ask-record-query.js';
 import { executeAskQuestion } from './ask-service.js';
 
 const companyId='11111111-1111-4111-8111-111111111111';
@@ -265,4 +265,52 @@ test('explicit permissions-aware workflow instructions still avoid the provider'
  });
  assert.equal(result.type,'answer');
  assert.match(result.text,/Open Inspections/);
+});
+
+
+test('operational record kinds retain exact identities, dates and unit relations',()=>{
+ const cases=[['List suppliers','supplier'],['Find estimate EST-123','estimate'],['List payments','payment'],
+  ['List planned services','service_plan'],['List stock tasks','stock_task'],['List stock receipts','receipt'],
+  ['List fill entries','fill'],['Find serialized unit ABC12345','serialized_unit']];
+ for(const [question,kind] of cases){
+  const query=explicitRecordQuery(question);
+  assert.equal(query?.kind,kind,question);
+ }
+});
+
+
+test('every declared operational status is accepted only for its record kind',()=>{
+ for(const kind of ['supplier','estimate','payment','service_plan','stock_task','receipt','fill','serialized_unit']) {
+  for(const status of RECORD_STATUS_BY_KIND[kind]) {
+   assert.ok(parseRecordQuery({kind,query:'',mode:'list',customer:null,filters:{status,period:null,unit:null}}),`${kind}: ${status}`);
+  }
+ }
+ assert.equal(parseRecordQuery({kind:'payment',query:'',mode:'list',customer:null,filters:{status:'installed',period:null,unit:null}}),null);
+});
+
+test('plain all-record list requests never search for their own type nouns',()=>{
+ for(const [text,kind] of [
+  ['Show all estimates.','estimate'],['Show all planned services.','service_plan'],
+  ['Show all stock receipts.','receipt'],['Show all fill entries.','fill'],
+  ['Show all fluid fill records.','fill'],['Show all invoice payment records.','payment'],
+ ]) {
+  const query=explicitRecordQuery(text);
+  assert.equal(query?.kind,kind,text);
+  assert.equal(query.query,'',text);
+  assert.equal(query.mode,'list',text);
+ }
+ assert.equal(explicitRecordQuery('Find estimate "All estimates"').query,'All estimates');
+ assert.equal(explicitRecordQuery('Find customer "All Fleet"').query,'All Fleet');
+});
+
+
+test('all supported record nouns have deterministic empty-identity list routes',()=>{
+ const cases=[['customers','customer'],['vehicles','vehicle'],['workorders','workorder'],['inspections','inspection'],['purchase orders','purchase'],['parts','part'],['invoices','invoice'],['supplier invoices','supplier_invoice'],['service histories','vehicle_history'],['suppliers','supplier'],['estimates','estimate'],['payments','payment'],['planned services','service_plan'],['stock tasks','stock_task'],['stock receipts','receipt'],['fill entries','fill'],['serialized units','serialized_unit']];
+ assert.deepEqual(new Set(cases.map(([,kind])=>kind)),new Set(RECORD_KINDS));
+ for(const [noun,kind] of cases) for(const prefix of ['Show all','List all','Show me all','Show']) {
+  const text=`${prefix} ${noun}.`;
+  const query=explicitRecordQuery(text);
+  assert.equal(query?.kind,kind,text);
+  assert.equal(query.query,'',text);assert.equal(query.mode,'list',text);
+ }
 });
