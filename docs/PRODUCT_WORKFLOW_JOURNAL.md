@@ -1801,3 +1801,21 @@ GREEN (actual sourceclick1440/390), normalAskDB58GREEN no skips. Source5files
 frozen at24484cb before root fullverify/review. Old saved snapshots retain links
 until report Refresh; no extra reads/recalculation or historical-record rewrites.
 Staging deployment/retest pending.
+
+2026-12-14 — Hosted Ask completion and DRILL01 verified on9585c19.
+Railway84e8d0da SUCCESS exactSHA. Refreshed same original savedQA report, retained
+Nov29/supplier/USD20, then source link opensmatching QA StockReleaseShop1129
+with20USD/1receipt. Actual phone391x844tapPASS; desktop keyboard activationPASS,
+automatedpointer1440/390PASS. Enlarged IABdesktop pointer was unreliable; no
+product pointer defect inferred. Previous desktop help/report/details/CSV16/PDF30,
+phone daytap/historyrestore/PDF31 andupdatedPDF32(singleletterpage20USD) pass.
+Phoneviewport391x844nooverflow; override reset. No stock/financial writes.
+Root fullverify4489unitpass204guardedDBskips,60units/backup/performance/syntax/build
+PASS; normalAskDB58PASS no skips; targeted24PASS; independentreviewPASS. Original
+24484cb CI49184062151bothjobsPASS. CI9585c19 run49364507779 tracked separately;
+final docs-only release does not alter tested application code. Existing hosted
+90stocktables18689rows/local90tables1444rows exactunchanged,198excludedartifact
+hashes preserved. Tire mileage remains deferred/offbydefault FUT-001 in
+docs/FUTURE_UPDATES.md. Earlier savedreports need report Refresh for corrected
+links; no historical values silently changed on reads. Final parity/deployment/CI
+evidence retained in private ask-staging-delivery-20261213 task.

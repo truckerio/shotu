@@ -1,5 +1,5 @@
 WORKORDER GENERATOR — FINDINGS AND FIXED HISTORY
-Updated: 2026-12-13 America/Los_Angeles
+Updated: 2026-12-14 America/Los_Angeles
 
 Purpose: one durable record of what is wrong, why it matters, the evidence,
 what changed, and what is actually verified. Read rules.md before updating.
@@ -8,31 +8,6 @@ Fixed history retains the original ID and evidence. Reopen an ID if it returns.
 
 OPEN FINDINGS
 =============
-
-
-F-20261214-ASKDRILL01 — Receipt drill-through drops selected shop and currency
-Status: Fixed locally — regression verified; staging follow-up pending
-Environment: signed-in Admin, desktop1707x1200 and mobile391x844, Dec14.
-QA Stock Release Shop1129, Nov29, supplier QA ONLY1129 has20USD received value.
-Ask grouped by day/supplier without yard produces All selected yards row. Clicking
-its source link omits reportLocation and reportCurrency, opens Reports default
-AZ yard and shows0receipts. Expected: same authorized shop, dates, supplier/part
-and currency. Multi-shop aggregates must not link to a guessed/default single shop.
-Canonical askSourceHref only reads row.yardId, which grouping removes without yard.
-Evidence: CUA run1a39851c-6bbe-4e03-98e7-ecb1d626d9e6, wrongsourceURL+AZscope,
-originalQA URL b6a12381-8a5c-41d3-adc4-193d9eafd9ff retained via browserback.
-Reason: a valid report must lead to matching receipt evidence, not falseempty data.
-Fix/regression agent owns source-link generation/callers and behavioral browser
-click checks. Root owns findings/journal/delivery. No inventory writes.
-Local fix: analytics passes effective authorized locations to canonical source
-link generation. A single-shop row keeps location/currency/day/part/supplier;
-aggregates without a representable single shop omit their link. No extra queries,
-new UI or saved-data rewrites. Unit/browser/DB failing baselines reproduced;
-24targeted tests and58normalAskDB tests pass. Logs /tmp/ask-source-link-{unit-red,
-browser-red,db-red,db-green,final-targeted}.log. Actual browser tests click source
-at1440/390px. Earlier saved snapshots require the report's Refresh action to
-regenerate links; their historical values are not silently recomputed on reads.
-
 
 
 F-20261209-ASKCOVERAGE01 — Ask cannot promise every arbitrary field or calculation
@@ -48,6 +23,7 @@ is established from a PO unit price alone. Original staged coverage findings rem
 dated evidence. Live unsupported tire requests return unavailable/clarification
 without fabricated values; provider wording can vary. No claim of unlimited Ask
 coverage, actual tire measurement capture, or staging delivery is made.
+Tire mileage is deferred as optional advanced tracking: docs/FUTURE_UPDATES.md FUT-001.
 Next: extend the canonical source/metric contract when a concrete unavailable
 question and its authorized source fields are identified; missing source data
 requires capture before a report can be truthful.
@@ -340,6 +316,45 @@ and wider offline workflow guidance. Unknown workflows still clarify safely.
 FIXED HISTORY
 =============
 
+F-20261214-ASKDRILL01 — Receipt drill-through drops selected shop and currency
+Status: Fixed — staging9585c19 verified2026-12-14
+Environment: signed-in Admin, desktop1707x1200 and mobile391x844, Dec14.
+QA Stock Release Shop1129, Nov29, supplier QA ONLY1129 has20USD received value.
+Ask grouped by day/supplier without yard produces All selected yards row. Clicking
+its source link omits reportLocation and reportCurrency, opens Reports default
+AZ yard and shows0receipts. Expected: same authorized shop, dates, supplier/part
+and currency. Multi-shop aggregates must not link to a guessed/default single shop.
+Canonical askSourceHref only reads row.yardId, which grouping removes without yard.
+Evidence: CUA run1a39851c-6bbe-4e03-98e7-ecb1d626d9e6, wrongsourceURL+AZscope,
+originalQA URL b6a12381-8a5c-41d3-adc4-193d9eafd9ff retained via browserback.
+Reason: a valid report must lead to matching receipt evidence, not falseempty data.
+Fix/regression agent owns source-link generation/callers and behavioral browser
+click checks. Root owns findings/journal/delivery. No inventory writes.
+Local fix: analytics passes effective authorized locations to canonical source
+link generation. A single-shop row keeps location/currency/day/part/supplier;
+aggregates without a representable single shop omit their link. No extra queries,
+new UI or saved-data rewrites. Unit/browser/DB failing baselines reproduced;
+24targeted tests and58normalAskDB tests pass. Logs /tmp/ask-source-link-{unit-red,
+browser-red,db-red,db-green,final-targeted}.log. Actual browser tests click source
+at1440/390px. Earlier saved snapshots require the report's Refresh action to
+regenerate links; their historical values are not silently recomputed on reads.
+
+Hosted verification: Railway84e8d0da SUCCESS exact9585c19. Refreshed original saved
+report1a39851c... to50d675af...; same20USD, Nov29 andsupplier. Generated source now
+contains QAshop b6a12381..., USD andsameperiod/supplier. Desktop keyboard activation
+and actual phone391x844tap open Reports QA StockReleaseShop1129/Nov29/USD,
+20USD and1receipt instead ofAZempty. Automated actual pointer clicks1440/390 pass.
+Desktop IAB enlarged viewport pointer was unreliable; keyboard confirmed target,
+phone native tap succeeded. No product pointer defect inferred from that tooling.
+Mobile PDF32 one valid letterpage20USD; historyreload/details/daytap/CSV/PDF
+verified in release. Root npmverify4489pass204guardedskips/60units/syntax/build;
+normalAskDB58/58 no skips,24targeted tests. Independent7file reviewPASS; no added
+source queries or UI fields. Old snapshots require report Refresh, not page reload.
+Final hosted90stocktables/18689rows andlocal90tables/1444rows exact unchanged;
+198excluded baseline artifacts unchanged. CI code release monitored separately.
+
+
+
 Ask completion local gate — 2026-12-13
 Source HEAD a0e195e plus uncommitted Ask diff. Independent34file source review
 PASS; fingerprint c5d9da1e... unchanged before/after. npm run verify PASS:
@@ -395,7 +410,7 @@ Shared verification: Ask completion local gate2026-12-13.
 
 
 F-20261213-ASKMODEL01 — Local Ask model unavailable despite valid API key
-Status: Fixed — staging API verified; browser UI checks pending
+Status: Fixed — staging API and browser verified2026-12-14
 Actual localhost4173 report run b77fa1cb-92b4-4a8c-8445-4a2932c76261 failed with
 generic provider-unavailable guidance. Direct authorized provider diagnosis:
 GET models200; configured/default gpt-5-mini absent from this account; Responses
