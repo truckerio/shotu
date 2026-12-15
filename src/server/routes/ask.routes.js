@@ -1,3 +1,4 @@
+import { handleAskSharedReportsApi } from './ask-shared-reports.routes.js';
 import { handleAskPinsApi } from './ask-pins.routes.js';
 import { authorizePinnedRun } from '../modules/ask/ask-pins.service.js';
 import { z, ZodError } from 'zod';
@@ -16,6 +17,7 @@ const cv=r=>({id:r.id,title:r.title,companyId:r.company_id,locationIds:r.locatio
 const run=r=>({id:r.id,conversationId:r.conversation_id,status:r.status,progress:r.progress,result:r.result,error:r.error,createdAt:r.created_at,completedAt:r.completed_at});
 const msg=r=>({id:r.id,role:r.role,text:r.body,runId:r.run_id,createdAt:r.created_at,result:r.result});
 export async function handleAskApi(req,res,url,helpers,dependencies={}) {
+ if(await handleAskSharedReportsApi(req,res,url,helpers,dependencies)) return true;
  if(await handleAskPinsApi(req,res,url,helpers,dependencies)) return true;
  const path=url.pathname; const contextPath=path==='/api/ask/context' && req.method==='GET'; const base=path==='/api/ask/conversations';
  const cm=path.match(/^\/api\/ask\/conversations\/([0-9a-f-]+)(?:\/(messages))?$/i);

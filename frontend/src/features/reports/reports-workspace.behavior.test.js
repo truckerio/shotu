@@ -488,6 +488,7 @@ for(const width of [1440,390]) test(`Supplier doughnut and legend filter receipt
     await page.goto(`${base}/?reportLocation=second&reportFrom=2026-11-01&reportTo=2026-11-29`);
     const ring=page.locator('.reports-supplier-doughnut');await ring.waitFor();
     await ring.getByRole('button',{name:'Supplier A',exact:true}).click();
+    await page.getByRole('button',{name:'View receipts'}).click();
     await page.getByRole('button',{name:'Clear supplier filter: Supplier A',exact:true}).waitFor();
     assert.equal(requests.at(-1).body.filters.supplierId,'supplier-a');
     assert.equal(requests.at(-1).body.period.from,'2026-11-01');
@@ -522,6 +523,7 @@ test("expensive supplier selection keeps receipts above the selected minimum", a
   try{
     await page.goto(`${base}/?reportLocation=second&reportView=expensive&reportMin=100&reportCurrency=USD&reportFrom=2026-11-01&reportTo=2026-11-29`);
     await page.locator(".reports-supplier-legend").getByRole("button",{name:"Supplier A",exact:true}).click();
+    await page.getByRole('button',{name:'View receipts'}).click();
     await page.getByRole("button",{name:"Clear supplier filter: Supplier A",exact:true}).waitFor();
     await page.getByRole("link",{name:"QA receipt",exact:true}).waitFor();
     assert.equal(new URL(page.url()).searchParams.get("reportView"),"expensive");
@@ -547,6 +549,7 @@ test('Ask inherits selected Reports scope and filters in the conversation reques
     await page.getByRole('tab', { name: 'Ask', exact: true }).click();
     await page.getByLabel('Your question').fill('Show purchases');
     await page.getByRole('button', { name: 'Ask', exact: true }).click();
+    await page.getByRole('button', {name:'Use my question'}).click();
     await page.waitForFunction(() => document.querySelector('.ask-composer button')?.disabled === true);
     assert.deepEqual(created.locationIds, ['second']);
     assert.deepEqual(created.period, { from: '2026-10-01', to: '2026-10-31' });

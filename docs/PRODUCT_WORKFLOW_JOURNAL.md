@@ -1965,3 +1965,75 @@ CI49607615590failedoldReportsUIexportlinkcount(line689);newmenuregressionkeeps
 APIstatus/bytes/date/valueandscopetests,addsCSVexactrunhref. Isolatedsource
 archiveof8eplusonlytestfixpassesfullReportsAPI/browserandindependentreview.
 Followuptest/docscommitwillnotincludeotherchat'slaterchart/pricingchanges.
+
+2026-12-15 — Point previews in Ask, pinned reports and Reports (F-20261215-CHARTPREVIEW01)
+Requested: hover or focus for context, preview on first tap, explicit details and
+motion with a reduced-motion path across current charts. Local replay had shown
+date and value only. A tap sent an Ask message. New browser regression confirmed
+the failure at 320, 390 and 1440px before implementation.
+Local verification: shared timeline, compact sparkline, category bars, supplier
+ring and legend, and stock usage/cost. Previous/next on timelines. Source links
+and exact lists remain direct. Counts come from scoped data. Missing metadata
+on old snapshots is omitted. Incomplete supplier totals suppress percentages.
+Signed-in disposable PostgreSQL and Chromium with a fixture Ask interpreter,
+production UI build, real report execution and export. Both 1440 and 390px
+showed USD 45.48 / one posted receipt in Reports and 2.000 ea / one receipt in
+Ask. npm run test:reports:browser passed after retesting rapid close/reopen.
+Inventory digest unchanged. Separate Playwright touch and keyboard checks pass,
+including supplier action focus, partial/unknown and original action indices.
+npm run test:unit 4545 pass, 205 guarded skips, zero failures. npm run test:ask:db
+59 pass. No physical phone, production model, staging or deployed verification.
+
+### December 15, 2026 — Shared Ask report planning
+
+- Observed on staging: the QA Ask report offers CSV/PDF through Export. Back to conversation keeps the same chat and restores focus to View report. On localhost:4175, the existing pinned report offered the same two export formats.
+- Source review: Ask runs and pins are owner-scoped. The existing customer document email flow reuses the app's SMTP mailer, and its grants are specific to customer documents. Report sharing needs its own authorization over the shared report and its sources.
+- Requested design: replace the Back label with an accessible arrow, and use a compact animated Share control for Export, Email and Copy link. The sender chooses Can view or Can edit for named collaborators. Editors can use Ask to propose and apply changes to the same saved report. Microsoft sign-in and Excel handoff are integration options. This is a plan, and collaborative access and email delivery have not been tested.
+
+### December 15, 2026 — Shared Ask reports built and tested locally
+
+- The Share menu offers CSV/PDF, email, and a link for teammates with access. The sender can grant Can view or Can edit, update access, or remove it. The Back arrow keeps the same conversation and restores focus. Shared links survive sign-in.
+- Shared reports use a report definition and version history. Ask runs a preview and an editor explicitly applies it. A stale preview cannot overwrite a teammate's edit. Current company, shop and metric permissions apply independently of the sharing role. If a refresh fails after a save, the saved version is acknowledged and the view offers reload.
+- `npm run test:reports:browser` passed using two signed-in QA accounts in a new disposable PostgreSQL database and Chromium at 1440px and 390px. Covered sign-in from a link, role change, Ask apply, version history, PDF/CSV downloads and revocation. The inventory digest matched before and after. Existing local inventory snapshots across three databases also matched.
+- `npm run test:ask:db` passed 60 tests, including two concurrent Apply requests, permission revocation, restore and retry after refresh failure. Migration 236 replayed twice. QA used fixture model and mail responses. No staged deployment. Microsoft and Excel are tracked in FUT-002.
+- Repeated the authenticated browser and database checks after adding per-account generation limits, with passing results. `npm run check` and `npm run test:units` also passed. The combined repository suite had two invoice overview timeouts that passed when rerun in the full Ask report layout file. The suite finding remains open as F-20261215-REPORTSUITE01.
+
+## 2026-12-15 — Compact report overview and Ask focus (F-20261215-REPORTFIT01)
+
+Requested a shorter chart, visible breakdowns, helpful purchase context and
+questions during creation. Baseline signed-in local QA T9E9LA exercised Ask,
+Reports and export. Wide fixture reproduced a 1086px plot. Browser tests
+now cap the plot at 640px and check highlights and open rows at 1920 and
+390px. A broad purchase request asks for a focus and preserves the original
+question and shop filters. Explicit measures proceed directly. PO creator is
+the recorded order author, not evidence of who decided to buy.
+
+Local QA u6YST7 passed signed-in API, new conversation, focus choice, outage
+retry, purchase highlights inside the pane at 1440 and 390, chart navigation,
+CSV/PDF, access negatives and inventory preservation. Disposable DB, Chromium
+emulation and deterministic intent service. Tested the frozen redesign apart
+from concurrent sharing changes. No live model, hosted or physical-phone proof.
+
+## 2026-12-15 — Report-wide questions and highlights (F-20261215-REPORTALL01)
+
+Requested relevant questions and a visible overview on all reports. Local
+baseline ran 43 Ask/Reports browser checks. The added chart-free customer case
+reproduced the missing highlights at desktop and phone widths. The new focus
+flow asks for the subject, then the relevant measure when needed, and permits
+sending the original question. Specific requests bypass the focus prompt.
+Highlights read the selected report and its authorized scope. Price history,
+expensive items and stock use their own source facts. Previously saved snapshots
+do not gain newly collected server metadata until regenerated.
+
+CBE5OM local signed-in Chromium and disposable PostgreSQL passed Reports, Ask,
+share permissions, download, receipt drilldown and stock checks with unchanged
+inventory digest. Intent interpretation was deterministic. Desktop and phone
+fixtures checked the 30 grouped measures and chart-free balances. The fixture
+matrix verifies visible highlights, not every possible combination of real
+labels, filters or measures in a single viewport. Rows remain scrollable.
+
+2026-12-15 local report verification follow-up. Separate npm run test:unit
+runs timed out on pinned PDF retry or phone chart restore. Both interactions
+passed a focused rerun (3/3) and the same discovered suite with Node
+--test-concurrency=3 (4568 pass, 206 skipped, 1 unrelated workorder service
+preset focus failure). See REPORTPDFWAIT01, REPORTPHONEWAIT01 and PRESETFOCUS01.

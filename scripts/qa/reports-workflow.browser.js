@@ -49,7 +49,7 @@ const ai = httpServer(async (req, res) => {
   if (!askOnline) return res.writeHead(503).end("offline");
   const question = JSON.parse(input.input?.[1]?.content || "{}").question || "";
   const answer = input.text?.format?.name === "ask_plan" ? {
-    metrics: ["received_quantity"], groupBy: [], entitySearch: [],
+    metrics: [question.includes("purchase value") ? "received_value" : "received_quantity"], groupBy: ["day"], entitySearch: [],
     period: JSON.parse(input.input?.[1]?.content || "{}").period,
     currency: null, clarification: null, order: null,
   } : question.includes("clarify")
@@ -148,9 +148,37 @@ async function account(id, label) {
   ]);
   return { username, password };
 }
-async function login(ctx, credentials) {
+async function checkChartPreviews(page, container, name) {
+  const chart = page.locator(container).locator(".reports-chart").first();
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 850 });
+    const overview = page.locator(name === "ask" ? ".ask-report" : ".reports-result").first();
+    await overview.locator(".report-highlights").getByText("Most purchased part", { exact: true }).first().waitFor({ timeout: 4000 });
+    await page.mouse.move(1, 1);
+    await page.keyboard.press("Escape");
+    await overview.evaluate(node => {
+      const scroller = node.closest(".ask-report-pane, .reports-tab-content");
+      if (scroller) scroller.scrollTop = 0;
+    });
+    await page.screenshot({ path: join(artifacts, `${name}-overview-${width}.png`), animations: "disabled" });
+    assert.ok((await chart.locator(".reports-time-chart").boundingBox()).width <= 640);
+    const slider = chart.getByRole("slider");
+    await slider.press("End");
+    await slider.press("Enter");
+    const preview = chart.locator(".chart-preview");
+    await preview.waitFor();
+    assert.match(await preview.innerText(), /posted receipt/);
+    await preview.scrollIntoViewIfNeeded();
+    await chart.screenshot({ path: join(artifacts, `${name}-preview-${width}.png`), animations: "disabled" });
+    await preview.getByRole("button", { name: "Close preview" }).click();
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+}
+
+async function login(ctx, credentials, url = base) {
   const p = await ctx.newPage();
-  await p.goto(base);
+  await p.goto(url);
   await p
     .getByLabel("Username or email", { exact: true })
     .fill(credentials.username);
@@ -575,6 +603,7 @@ try {
   await page
     .getByRole("heading", { name: "Received purchase value over time", exact: true })
     .waitFor();
+  await checkChartPreviews(page, ".reports-charts", "reports");
   await page.getByText("View exact values", { exact: true }).click();
   const [monthlyResponse] = await Promise.all([
     page.waitForResponse((response) => {
@@ -679,23 +708,92 @@ try {
   assert.equal(result.report.scope.companyId, f.companyId);
   assert.equal(result.report.metrics.find(metric => metric.unit === "ea").value, "2.000");
   await page.getByRole("button", { name: "View report", exact: true }).click();
-  await page.locator(".ask-report").getByText("2.000 ea", { exact: true }).waitFor();
+  await page.locator(".ask-report .ask-metrics").getByText("2.000 ea", { exact: true }).waitFor();
+  await checkChartPreviews(page, ".ask-report", "ask");
   for (const format of ["csv", "pdf"]) {
     const exported = await office.request.get(`${base}/api/ask/runs/${runId}/export?format=${format}`);
     assert.equal(exported.status(), 200, await exported.text());
     const bytes = Buffer.from(await exported.body());
     if (format === "csv") { assert.match(bytes.toString("utf8"), /2\.000/); assert.match(bytes.toString("utf8"), /2026-01-01/); }
     else assert.match(bytes.subarray(0, 5).toString("ascii"), /^%PDF-/);
-    await page.locator(".ask-report").getByRole("button", { name: "Export report", exact: true }).click();
+    await page.locator(".ask-report").getByRole("button", { name: "Share report", exact: true }).click();
     const item = page.getByRole("menuitem", { name: `Export ${format.toUpperCase()}`, exact: true });
     assert.equal(await item.isVisible(), true);
     if (format === "csv") assert.equal(await item.getAttribute("href"), `/api/ask/runs/${runId}/export?format=csv`);
     await item.press("Escape");
   }
   await page.screenshot({ path: join(artifacts, "ask.png"), fullPage: false });
+  const shareOwner = await office.newPage();
+  await shareOwner.goto(page.url());
+  await shareOwner.getByRole("navigation", { name: "Conversation history" }).getByRole("button", { name: /How do approvals work for estimates/i }).click();
+  await shareOwner.getByRole("button", {name:"View report",exact:true}).first().click();
+  // Two real sessions share one live report on desktop and phone. SMTP is
+  // deliberately bypassed by choosing Grant access only for these QA accounts.
+  const inventoryBeforeShare = await digest(f.companyId);
+  await shareOwner.getByRole("button", { name: "Share report", exact: true }).click();
+  await shareOwner.getByRole("menuitem", { name: "Email", exact: true }).click();
+  const shareDialog = shareOwner.getByRole("dialog", { name: "Share report", exact: true });
+  const teammateEmail = `${users.admin.username}@example.test`;
+  await shareDialog.getByLabel("Teammate email").fill(teammateEmail);
+  await shareDialog.getByRole("button", { name: "Grant access only" }).click();
+  await shareDialog.getByText(/Access granted/).waitFor();
+  await shareOwner.screenshot({ path: join(artifacts, "shared-report-access-desktop.png") });
+  const shareLink = await shareDialog.getByLabel("Report link").inputValue();
+  assert.equal(new URL(shareLink).origin, base);
+  const sharedId = new URL(shareLink).searchParams.get("reportShared");
+  const sharedPath = `/api/ask/shared-reports/${sharedId}`;
+  const sharedPhone = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const adminPage = await login(sharedPhone, users.admin, shareLink);
+  await adminPage.locator(".ask-report .ask-metrics").getByText("2.000 ea", {exact:true}).waitFor();
+  assert.equal(await adminPage.getByRole("textbox", { name: "Ask to edit this report" }).count(), 0);
+  assert.equal((await post(admin, sharedPath + "/preview", { question: "Group by day", version: 1 })).status(), 403);
+  assert.ok(await adminPage.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+
+  await shareDialog.getByRole("button", { name: /Access for/ }).click();
+  const updatedAccess = shareOwner.waitForResponse(response => response.url().endsWith(sharedPath + "/access") && response.request().method()==="POST");
+  await shareOwner.getByRole("option", { name: "Can edit", exact: true }).click();
+  assert.equal((await updatedAccess).status(), 200);
+  await adminPage.reload();
+  const editor = adminPage.getByRole("textbox", { name: "Ask to edit this report" });
+  await editor.fill("Group this report by day");
+  await adminPage.getByRole("button", { name: "Preview changes", exact: true }).click();
+  const proposal = adminPage.getByRole("dialog", { name: "Preview changes", exact: true });
+  await proposal.locator(".ask-report").waitFor();
+  await adminPage.screenshot({ path: join(artifacts, "shared-report-preview-phone.png") });
+  const applyResult = adminPage.waitForResponse(response => response.url().endsWith(sharedPath+"/apply"));
+  await proposal.getByRole("button", { name: "Apply changes" }).click();
+  assert.equal((await applyResult).status(), 200);
+  const sharedOwnerResult = await office.request.get(base+sharedPath);
+  assert.equal(sharedOwnerResult.status(), 200);
+  const sharedOwnerView = await sharedOwnerResult.json();
+  assert.equal(sharedOwnerView.shared.version, 2);
+  assert.ok(sharedOwnerView.report.tables[0].rows[0].day, "The editor’s grouping is visible to the owner");
+  for (const format of ["CSV", "PDF"]) {
+    await adminPage.getByRole("button", { name: "Share report", exact: true }).click();
+    const download = adminPage.waitForEvent("download", {timeout: 45000});
+    await adminPage.getByRole("menuitem", { name: `Export ${format}`, exact: true }).click();
+    const file = await download;
+    const bytes = await readFile(await file.path());
+    if (format === "PDF") assert.match(bytes.subarray(0, 5).toString(), /^%PDF-/);
+    else assert.match(bytes.toString(), /2\.000/);
+  }
+  await adminPage.getByRole("button", { name: "Version history", exact: true }).click();
+  await adminPage.getByRole("dialog", { name: "Version history", exact: true }).getByText("Current", {exact:true}).waitFor();
+  await adminPage.keyboard.press("Escape");
+
+  await shareDialog.getByRole("button", { name: `Remove access for ${teammateEmail}` }).click();
+  await shareDialog.getByRole("button", { name: `Remove access for ${teammateEmail}` }).waitFor({state:"hidden"});
+  const deniedShared = await sharedPhone.request.get(base+sharedPath);
+  assert.equal(deniedShared.status(), 404);
+  assert.equal(await digest(f.companyId), inventoryBeforeShare, "Sharing and applying report edits preserve inventory");
+  await shareOwner.keyboard.press("Escape");
+  console.log("PASS shared report desktop/mobile sign-in, view/edit, Ask apply, CSV/PDF and revocation; inventory digest matches");
+  await shareOwner.close();
+
   askOnline = false;
-  await page.getByRole("textbox", { name: "Your question", exact: true }).fill("Show received purchase quantity again");
+  await page.getByRole("textbox", { name: "Your question", exact: true }).fill("Show purchases");
   await page.locator(".ask-composer").getByRole("button", { name: "Ask", exact: true }).click();
+  await page.getByRole("button", {name:"Spend by date", exact:true}).click();
   const failed = page.getByRole("status").filter({ hasText: "Ask could not complete this request" });
   await failed.waitFor({ timeout: 30000 });
   const manualDuringOutage = await post(office, "/api/office/reports/run", d);
@@ -709,6 +807,19 @@ try {
   await failed.getByRole("button", { name: "Retry", exact: true }).click();
   await failed.waitFor({ state: "hidden", timeout: 30000 });
   await page.waitForFunction(() => [...document.querySelectorAll(".ask-message button")].filter(button => button.textContent.trim() === "View report").length === 2, null, { timeout: 30000 });
+  await page.getByRole("button", { name: "View report", exact: true }).last().click();
+  const facts = page.locator(".ask-report .report-highlights");
+  await facts.getByText(/Largest PO/).first().waitFor({timeout:5000});
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({width, height:850});
+    await page.screenshot({path:join(artifacts, `purchase-${width}.png`), animations:"disabled"});
+    const fit = await facts.evaluate(node => ({
+      bottom: node.getBoundingClientRect().bottom,
+      limit: Math.min(innerHeight, node.closest(".ask-report-pane").getBoundingClientRect().bottom),
+    }));
+    assert.ok(fit.bottom <= fit.limit + 1, JSON.stringify(fit));
+  }
+  await page.setViewportSize({width:1440,height:900});
   await page.getByRole("button", { name: "New conversation", exact: true }).click();
   await page.locator(".ask-history-rail").getByRole("navigation", { name: "Conversation history" }).waitFor();
   assert.equal(await page.getByRole("button", { name: "History", exact: true }).count(), 0, "Desktop history stays visible without a drawer button.");
@@ -764,6 +875,7 @@ try {
     await page.screenshot({ path: join(artifacts, `stock-${viewport.width}.png`), fullPage: false });
   }
   await usageChart.getByRole("button").filter({ hasText: stockUsage.partNumbers.topUsedId }).click();
+  await usageChart.getByRole("button", {name: "View workorders"}).click();
   const usageEvidence = page.getByRole("grid", { name: "Recorded usage workorders", exact: true });
   await usageEvidence.getByRole("link", { name: evidence.items[0].workorderSerial, exact: true }).waitFor();
   assert.equal(await usageEvidence.getByRole("row").count(), 26, "Contributing usage is paginated rather than silently truncated");

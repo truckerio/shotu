@@ -124,10 +124,7 @@
 .reports-detail-title > .button { margin-left:auto; }
 .reports-line-interaction { position:relative; touch-action:pan-y; min-height:44px; border-radius:6px; }
 .reports-line-interaction:focus-visible { outline:2px solid var(--report-blue); outline-offset:3px; }
-.reports-chart-tooltip { position:absolute; top:0; transform:translateX(-50%); pointer-events:none; z-index:8; background:#fff; border:1px solid var(--report-line); border-radius:10px; box-shadow:0 4px 16px #0002; padding:8px 12px; font-size:13px; max-width:calc(100% - 24px); width:max-content; }
-.reports-chart-tooltip strong,.reports-chart-tooltip small { display:block; }
 .reports-line-interaction.reports-sparkline { width:120px; color:var(--report-blue); }
-.reports-sparkline .reports-chart-tooltip { left:auto; right:0; top:100%; transform:none; max-width:min(260px,80vw); }
 .reports-chart.is-single-period .reports-time-chart { max-height:120px; }
 @media(max-width:760px) { .reports-line-interaction.reports-sparkline { width:96px; } }
 
@@ -138,7 +135,6 @@
 .reports-supplier-slice.is-active { stroke-width:34; }
 .reports-supplier-slice:focus-visible { outline:none; stroke-width:36; filter:brightness(.8); }
 .reports-supplier-ring-label { fill:var(--report-muted); font:10px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; }
-.reports-supplier-tooltip { left:50%; top:20%; z-index:8; }
 .reports-supplier-legend-row > div { flex-wrap:wrap; gap:0 12px; }
 .reports-supplier-legend-row button { align-items:center; gap:8px; min-width:0; max-width:100%; }
 .reports-supplier-key { width:8px; height:8px; border-radius:50%; background:var(--supplier-color); flex-shrink:0; }
@@ -175,4 +171,73 @@
   .inventory-workspace:has(.reports-workspace--ask) .inventory-section-surface { overflow: hidden; }
   .inventory-section-surface > .reports-workspace--ask { overflow: hidden; }
   .inventory-section-surface > .reports-workspace--ask > .reports-tab-content { flex: 1 1 auto; }
+}
+
+/* Hover is outside scroll clips. A selected point expands in the chart flow. */
+.chart-preview {
+  box-sizing:border-box; grid-column:1/-1; min-width:0; max-width:100%;
+  display:flex; align-items:center; justify-content:space-between; gap:8px 16px; flex-wrap:wrap;
+  padding:12px 14px; margin:8px 0; border:1px solid #e8e8ed; border-radius:12px;
+  background:white; color:#1d1d1f; font:13px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+  overflow-wrap:anywhere; font-variant-numeric:tabular-nums;
+}
+.chart-preview.is-floating {
+  position:fixed; z-index:1000; margin:0; width:max-content; max-width:min(280px,100vw - 16px);
+  max-height:calc(100dvh - 16px); overflow:auto; box-shadow:0 5px 24px #0002;
+}
+.chart-preview [role=tooltip] { min-width:0; color:#62626a; }
+.chart-preview [role=tooltip] strong { display:block; color:#1d1d1f; font-size:20px; font-weight:600; letter-spacing:-.45px; }
+.chart-preview [role=tooltip] small { display:block; font-size:13px; }
+.chart-preview .chart-preview-note { color:#8a5000; }
+.chart-preview-controls { display:flex; gap:4px; flex-wrap:wrap; align-items:center; }
+.chart-preview .chart-preview-controls :is(button,a) {
+  display:inline-flex; align-items:center; justify-content:center; min-height:44px; min-width:44px;
+  max-width:100%; padding:6px 10px; border:0; border-radius:8px; background:#f5f5f7;
+  font:inherit; color:#06c; cursor:pointer; text-decoration:none; text-align:center;
+}
+.chart-preview .chart-preview-controls button[aria-label] { font-size:22px; }
+.chart-preview .chart-preview-controls button:disabled { opacity:.45; cursor:default; }
+.reports-chart li > .chart-bar-row {
+  display:grid; grid-template-columns:minmax(0,1fr) auto; gap:5px 10px; width:100%;
+  min-height:44px; align-content:center; padding:4px; border-radius:6px;
+}
+.chart-bar-row strong { color:var(--report-ink); }
+.chart-bar-row .reports-bar { grid-column:1/-1; }
+.chart-bar-row[aria-describedby],.reports-supplier-legend button[aria-describedby] { background:#0071e30d; }
+.reports-line-interaction { cursor:pointer; }
+.chart-preview :focus-visible,.reports-chart :focus-visible { outline:2px solid #0066cc; outline-offset:2px; }
+@media(prefers-reduced-motion:no-preference) {
+  .reports-chart { animation:report-appear 160ms ease-out; }
+  .chart-preview { animation:report-reveal 180ms ease-out; }
+  .chart-preview.is-floating { animation:report-reveal 120ms ease-out; }
+  .reports-time-chart rect,.reports-sparkline rect { transition:opacity 90ms; }
+  .reports-time-chart circle { transition:r 90ms; }
+  .reports-point-values[open] ol,.reports-supplier-remainder:not([hidden]),.reports-records:has(.reports-detail-title button) .reports-table { animation:report-reveal 180ms ease-out; }
+}
+@keyframes report-appear { from {opacity:0} }
+@keyframes report-reveal { from { opacity:0; transform:translateY(4px) } }
+.chart-preview[data-closing] { pointer-events:none; animation:report-close 140ms ease-in forwards; }
+.chart-preview.is-floating[data-closing] { animation-duration:90ms; }
+@keyframes report-close { to { opacity:0; transform:translateY(4px) } }
+@media(prefers-reduced-motion:reduce) {
+  .chart-preview[data-closing] { animation:none; }
+}
+
+/* Keep the hit area and plot at the same scale, including in wide saved reports. */
+.reports-chart .reports-line-interaction { max-width:640px; margin-inline:auto; container-type:inline-size; }
+.reports-chart .reports-time-chart text { font-size:clamp(14px, calc(40px - 4.4cqw), 26px); }
+.report-highlights { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr)); gap:10px 18px; margin:0; min-width:0; font-variant-numeric:tabular-nums; }
+.report-highlights > div { min-width:0; overflow-wrap:anywhere; }
+.report-highlights dt { color:var(--report-muted); font-size:12px; line-height:1.4; }
+.report-highlights dd { display:flex; flex-wrap:wrap; gap:2px 8px; margin:3px 0 0; font-size:14px; line-height:1.35; font-weight:500; }
+.report-highlights strong { color:var(--report-blue); font-weight:600; }
+.reports-result { gap:16px; }
+.reports-result .reports-summary-grid { padding-block:0 12px; gap:12px; }
+.reports-result .reports-summary-grid article { gap:4px; }
+.reports-result .reports-summary-grid .reports-primary-value strong { font-size:clamp(24px,2.3vw,34px); }
+.reports-result .reports-charts { gap:18px; }
+.reports-result .reports-chart header { margin-bottom:8px; }
+@media(max-width:600px) {
+  .report-highlights { grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+  .report-highlights dd { font-size:13px; }
 }

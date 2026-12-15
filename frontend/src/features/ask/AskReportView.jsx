@@ -1,3 +1,5 @@
+import { reportMeasures } from "../reports/report-insights.js";
+import { ReportHighlights } from "../reports/ReportHighlights.jsx";
 import { useEffect, useRef, useState } from "react";
 import { askChartKind } from "../../../../shared/ask-chart.js";
 import { ReportToolbar } from "./ReportToolbar.jsx";
@@ -85,8 +87,8 @@ function RecordSource({ item, label, runId }) {
   const href = navigation?.href || item.href;
   return href?.startsWith("/") && !href.startsWith("//") ? <a href={href}>{label}</a> : label;
 }
-export function Sources({ sources = [], runId }) {
-  return sources.length ? <details className="ask-sources"><summary>Sources ({sources.length})</summary><ul>{sources.map((source, i) => <li key={source.id || i}><RecordSource item={source} label={source.label} runId={runId} /></li>)}</ul></details> : null;
+export function Sources({ sources = [], runId, expanded = false }) {
+  return sources.length ? <details className="ask-sources" open={expanded}><summary>Sources ({sources.length})</summary><ul>{sources.map((source, i) => <li key={source.id || i}><RecordSource item={source} label={source.label} runId={runId} /></li>)}</ul></details> : null;
 }
 
 const evidenceMetrics = new Set(["odoo_service_order_count", "odoo_listed_part_quantity", "fill_events", "fill_quantity"]);
@@ -103,9 +105,9 @@ function splitCohort(label, scope) {
   return { name: label };
 }
 
-function ManifestTable({ table, currency, runId }) {
+function ManifestTable({ table, currency, runId, heading }) {
   return <section className="ask-table">
-    <h3>{table.title}</h3>
+    <h3>{heading || table.title}</h3>
     <OperationalDataTable ariaLabel={table.title} columns={table.columns.map((column, index) => ({ ...column, isRowHeader: index === 0 }))}>
       {table.rows.map((row, index) => <OperationalDataRow id={row.id || `row-${index}`} key={row.id || index}>
         {table.columns.map((column, columnIndex) => <OperationalDataCell key={column.id} label={column.label}>
@@ -119,37 +121,32 @@ function ManifestTable({ table, currency, runId }) {
   </section>;
 }
 
-function ReportDisclosure({ label, caption, children }) {
-  return <details className="ask-report-disclosure">
-    <summary>{label}{caption ? <> <small>{caption}</small></> : null}</summary>
-    <div className="ask-disclosure-content">{children}</div>
-  </details>;
-}
-
-export function Manifest({ report, runId, onFollowup, busy, historical, headingRef, recordLookup, onPin, pinned, pinBusy, onEdit }) {
+export function Manifest({ report, runId, onFollowup, busy, historical, headingRef, recordLookup, onPin, pinned, pinBusy, onEdit, canShare, shared, exportUrl }) {
+  const exportHref = format => exportUrl ? exportUrl(format) : `/api/ask/runs/${encodeURIComponent(runId)}/export?format=${format}`;
+  const pdfEndpoint = runId || exportUrl ? exportHref("pdf") : null;
   const [pdfState, setPdfState] = useState(null);
   const pdfRequest = useRef(null);
   useEffect(() => () => {
     pdfRequest.current?.controller.abort();
     pdfRequest.current = null;
-  }, [runId]);
-  const pdfPending = pdfState?.runId === runId && pdfState.pending;
-  const pdfError = pdfState?.runId === runId ? pdfState.error : "";
+  }, [pdfEndpoint]);
+  const pdfPending = pdfState?.endpoint === pdfEndpoint && pdfState.pending;
+  const pdfError = pdfState?.endpoint === pdfEndpoint ? pdfState.error : "";
   const downloadPdf = async () => {
-    if (pdfRequest.current?.runId === runId) return;
+    if (pdfRequest.current?.endpoint === pdfEndpoint) return;
     pdfRequest.current?.controller.abort();
-    const pending = { runId, controller: new AbortController() };
+    const pending = { endpoint: pdfEndpoint, controller: new AbortController() };
     pdfRequest.current = pending;
-    setPdfState({ runId, pending: true, error: "" });
+    setPdfState({ endpoint: pdfEndpoint, pending: true, error: "" });
     try {
       await downloadCustomerDocument(undefined, {
-        endpoint: `/api/ask/runs/${encodeURIComponent(runId)}/export?format=pdf`,
+        endpoint: pdfEndpoint,
         method: "GET",
         fetchImpl: (endpoint, options) => fetch(endpoint, { ...options, signal: pending.controller.signal }),
       });
-      if (pdfRequest.current === pending) setPdfState({ runId, pending: false, error: "" });
+      if (pdfRequest.current === pending) setPdfState({ endpoint: pdfEndpoint, pending: false, error: "" });
     } catch (failure) {
-      if (pdfRequest.current === pending && !pending.controller.signal.aborted) setPdfState({ runId, pending: false, error: failure.message || "The PDF could not be downloaded." });
+      if (pdfRequest.current === pending && !pending.controller.signal.aborted) setPdfState({ endpoint: pdfEndpoint, pending: false, error: failure.message || "The PDF could not be downloaded." });
     } finally {
       if (pdfRequest.current === pending) pdfRequest.current = null;
     }
@@ -167,7 +164,6 @@ export function Manifest({ report, runId, onFollowup, busy, historical, headingR
   const visibleNotes = recordLookup || evidenceNotes;
   const locations = scope.locations?.map(location => location.name).join(", ");
   const scopeLine = [recordLookup && scope.companyName, locations, dateRange(scope.period)].filter(Boolean).join(" · ");
-  const rowCount = tables.reduce((count, table) => count + table.rows.length, 0);
   const partial = !recordLookup && (report.comparisonCoverage === "partial" || metrics.some(incompleteValue)
     || charts.some(chart => (chart.points || []).some(incompleteValue))
     || tables.some(table => table.rows.some(incompleteValue)));
@@ -205,9 +201,11 @@ export function Manifest({ report, runId, onFollowup, busy, historical, headingR
     const heading = name.startsWith(prefix) ? `By ${name.slice(prefix.length)}` : name;
     const canFollowUp = Boolean(onFollowup) && !recordLookup && !historical && !busy && runId
       && points.every(point => point.filter && typeof point.filter === "object" && Object.keys(point.filter).length);
-    return <ReportChart key={chart.id} chart={{
+    return <ReportChart key={`${runId}:${chart.id}`} chart={{
       ...chart,
       kind,
+      actionLabel: "Ask about this value",
+      additive: !partial && ["received_value", "received_quantity", "workorder_count", "inspection_count", "actual_labor_minutes"].includes(metric),
       title: cohort ? `${heading} · ${cohort}` : heading,
       points: points.map((point, pointIndex) => ({
         ...point,
@@ -218,11 +216,11 @@ export function Manifest({ report, runId, onFollowup, busy, historical, headingR
     }} onPointAction={canFollowUp ? (_, point) =>
       onFollowup(point.grain ? `Show ${point.label}` : `Only ${point.label}`, `report:${runId}:${chartIndex}:${point.askPointIndex}`) : undefined} />;
   });
-  const tableViews = tables.map(table => <ManifestTable key={table.id} table={table} currency={scope.currency} runId={runId} />);
+  const tableViews = tables.map(table => <ManifestTable key={table.id} table={table} heading={!recordLookup && tables.length === 1 && table.title === title ? "Breakdown" : undefined} currency={scope.currency} runId={runId} />);
 
   return <section className="ask-report" aria-label={recordLookup ? "Results" : "Report"}>
     <header><div><h2 ref={headingRef} tabIndex={-1}>{title}</h2>{scopeLine ? <p>{scopeLine}</p> : null}</div>
-      {runId ? <ReportToolbar runId={runId} busy={busy} onPin={onPin} pinned={pinned} pinBusy={pinBusy} onEdit={onEdit} pdfPending={pdfPending} onPdf={downloadPdf} /> : null}</header>
+      {pdfEndpoint ? <ReportToolbar runId={runId} csvHref={exportHref("csv")} canShare={canShare} shared={shared} busy={busy} onPin={onPin} pinned={pinned} pinBusy={pinBusy} onEdit={onEdit} pdfPending={pdfPending} onPdf={downloadPdf} /> : null}</header>
     {pdfError ? <p className="ask-error" role="alert">{pdfError} Select PDF to try again.</p> : null}
     {scope.comparisonPeriod || scope.assetType || scope.family ? <div className="ask-report-filters" role="group" aria-label="Report filters">
       {scope.comparisonPeriod ? <span>Comparison {dateRange(scope.comparisonPeriod)}</span> : null}
@@ -234,22 +232,22 @@ export function Manifest({ report, runId, onFollowup, busy, historical, headingR
     {metrics.length ? <dl className="ask-metrics">{metrics.map(metric => {
       const { name, cohort } = splitCohort(metric.label, scope);
       return <div key={metric.id}>
-        <dt>{cohort && name === metricTitle ? <span className="ask-visually-hidden">{name} · </span> : name}
+        <dt>{!cohort && name === title && reportMeasures[report.definition?.metric] ? reportMeasures[report.definition.metric][1] : cohort && name === metricTitle ? <span className="ask-visually-hidden">{name} · </span> : name}
           {cohort ? `${name === metricTitle ? "" : " · "}${cohort}` : null}</dt>
         <dd>{display(metric.value, metric.currency, metric.unit)}</dd>
       </div>;
     })}</dl> : null}
-    {chartViews[primaryChartIndex]}
-    {recordLookup ? tableViews : null}
-    {visibleNotes && notices.length ? <aside className="ask-report-coverage" aria-label="Data coverage">{notices.map((notice, index) => <p className="ask-notice" key={index}>{notice}</p>)}</aside> : null}
-    <div className="ask-report-support">
-      {charts.length > 1 ? <ReportDisclosure label="More charts">{chartViews.filter((_, index) => index !== primaryChartIndex)}</ReportDisclosure> : null}
-      {!recordLookup && tables.length ? <ReportDisclosure label="View details" caption={`${rowCount.toLocaleString()} ${rowCount === 1 ? "row" : "rows"}`}>{tableViews}</ReportDisclosure> : null}
-      <Sources sources={report.sources} runId={runId} />
-      {reportFacts.length || (!visibleNotes && notices.length) ? <ReportDisclosure label="About this report" caption={!visibleNotes && notices.length ? "Data notes" : undefined}>
-        {reportFacts.length ? <dl className="ask-report-facts">{reportFacts.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl> : null}
-        {!visibleNotes ? notices.map((notice, index) => <p className="ask-notice" key={index}>{notice}</p>) : null}
-      </ReportDisclosure> : null}
+    <div className="ask-overview">
+      {chartViews[primaryChartIndex]}
+      {!recordLookup && <ReportHighlights report={report} chart={charts[primaryChartIndex]} purchases={report.purchaseHighlights} />}
     </div>
+    {charts.length > 1 && <div className="ask-breakdowns">{chartViews.filter((_, index) => index !== primaryChartIndex)}</div>}
+    {visibleNotes && notices.length ? <aside className="ask-report-coverage" aria-label="Data coverage">{notices.map((notice, index) => <p className="ask-notice" key={index}>{notice}</p>)}</aside> : null}
+    {tableViews}
+    <footer className="ask-report-support">
+      {!visibleNotes && notices.map((notice, index) => <p className="ask-notice" key={index}>{notice}</p>)}
+      {!!reportFacts.length && <dl className="ask-report-facts">{reportFacts.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>}
+      <Sources expanded={!recordLookup} sources={report.sources} runId={runId} />
+    </footer>
   </section>;
 }

@@ -9,6 +9,55 @@ Fixed history retains the original ID and evidence. Reopen an ID if it returns.
 OPEN FINDINGS
 =============
 
+F-20261215-REPORTSCREEN01 — First screen loses key report content
+Status: Open, 2026-12-15 signed-in local Chromium, disposable DB sCDDb2.
+2026-12-15 clarification. First-screen fit applies to desktop and large
+screens only. Phone measurements below are descriptive. Vertical scrolling
+is expected on phones and does not count as a failure.
+Separate from the capped SVG fix REPORTFIT01. Native summary and charts fit
+7/7 at 1440x900, 5/7 at 1366x768, 0/7 at 390x844 and 375x667. Purchase
+charts start at y797 on 390. Across 102 part groups, the three Ask price
+measures repeat metrics and highlights per part. First average price chart
+starts y5572 at 1440. In Reports > Ask only 21/30 full highlights fit at
+375x667. Explanations of partial results can follow long tables. See journal
+and Viewport-audit.html. Next verify bounded highlights, primary visual and
+missing data reasons in the app shell with high cardinality before closing.
+
+F-20261215-ASKFOCUSSCREEN01 — Report choices clipped and incomplete
+Status: Open, same local run. In Reports > Ask at 375x667 none of the 25 broad
+requests showed a fully visible suggested button before internal scrolling.
+The standalone assistant fit all 25. At 390 the generic picker clipped categories.
+The focus picker offers archive queries to Office even though the analytics
+executor restricts Odoo to company admins. Invoice and inventory choices lack
+overdue and low-stock options. Broad natural language such as What did we
+purchase last month? bypasses local guidance. No live model result inferred.
+Next check available choices against role and data capability, and verify
+that scrolling reaches each choice and the composer does not obstruct taps.
+Initial phone visibility alone does not establish inaccessible choices.
+
+F-20261215-REPORTPHONEWAIT01 — Intermittent mobile chart restore timeout
+Status: Open test reliability concern, local Chromium 2026-12-15. In one npm run
+test:unit run reports-workspace.browser.test.js at 390px timed out waiting for
+Show full period after View receipts. Passed twice earlier, in the focused
+keyboard and PDF retry run (3/3) and with test concurrency 3. Trace minimization
+and focus timing under load before concluding there is a product issue.
+
+F-20261215-PRESETFOCUS01 — Workorder service preset focus after Apply
+Status: Open, local Chromium 2026-12-15. service-preset-selector.browser.test.js
+line 105 saw null instead of Service preset for active element aria-label after
+the two parts appeared. Reproduced with test concurrency 3 and isolated node
+--test filtering for preset selector is directly available. Passed in a prior
+full run. Inspect focus restoration timing in the workorder editor separately.
+No change to that component in this report task.
+
+F-20261215-REPORTPDFWAIT01 — Intermittent pinned PDF retry menu timeout
+Status: Open test reliability concern, local Chromium 2026-12-15. Two npm run
+test:unit runs concurrent with other browser checks timed out at pinned-reports.browser.test.js
+after successful download while waiting for Export PDF to be visible again.
+The 40-test focused run and a standalone full-suite rerun passed this interaction.
+No failed production export confirmed. Capture a Playwright trace under parallel
+load before changing the menu or retry test. No timeout or assertion was relaxed.
+
 F-20261209-ASKCOVERAGE01 — Ask cannot promise every arbitrary field or calculation
 Status: Open capability boundary — expanded supported coverage verified locally
 The Dec13 build now supports17 record kinds, verified app help, day/week/month
@@ -314,6 +363,91 @@ and wider offline workflow guidance. Unknown workflows still clarify safely.
 
 FIXED HISTORY
 =============
+
+F-20261215-REPORTALL01 — Non-purchase reports lacked contextual focus and prominent detail
+2026-12-15, local Chromium and disposable PostgreSQL. Original guided questions
+covered four families and generic chart maxima could not explain reports with
+customer/status tables only. Invoice overview fixture failed at 1440 and 390.
+DB tests failed without workorder close counts, stock records and distinct invoice
+evidence. Expensive items test failed without full-scope unit cost leaders.
+New report-specific questions and summaries use the existing authorized results.
+Metrics keep comparison sides, currencies and measurement units distinct. Unknown
+costs remain incomplete. Aggregate queries carry activity counts and source facts.
+Native stock shows task, exception and receipt coverage above the charts.
+Behavior checks: ask-report-layout.browser.test.js, report-focus.test.js,
+ask-report-insights.test.js, report-insights.test.js, inventory-reports.behavior.test.js,
+ask-analytics.integration.test.js, ask-financial.service.test.js and reports.service.test.js.
+Status: Fixed locally. 40 focused tests pass, all 30 measures covered by fixtures at
+1440 and 390. npm run test:ask:db passed 61, npm run test:reports:browser passed
+on CBE5OM including shares and inventory integrity. No staging or device claim.
+
+F-20261215-REPORTSHARE01 — Private Ask report links cannot support team edits
+Status: Fixed locally in the shared report workflow. Hosting not verified.
+The signed-in staging baseline showed only CSV/PDF. Existing Ask runs require
+the creator, so sharing that URL cannot open a report for another account.
+Named report roles now overlay existing company, yard and data permissions.
+Read-only report queries, versioned Ask preview/apply and owner revocation are
+covered by the real-route DB suite (60 passed) and disposable desktop/phone
+Reports browser workflow. The new DB case exposed a 400 for the supported
+legacy company identifier before the route adopted the existing UUID format.
+The review also caught an inaccurate error after a committed edit if refresh
+failed. A regression now confirms the saved revision and safe reload behavior.
+Inventory digests unchanged. SMTP and model interactions used QA fixtures.
+Shared report model previews, invitations and exports use the existing
+per-account generation limit. The focused limit test reproduces the missing
+route coverage and passes with the policy in place.
+
+F-20261215-REPORTFIT01 — Ask report charts grew with the entire pane and hid key details
+2026-12-15 local Chromium, disposable PostgreSQL and QA fixtures. The unbounded
+640×184 SVG grew to 1086×312 at 1920px. Secondary charts, notes and rows
+required disclosure actions, and broad purchase questions skipped focus choice.
+The initial four regressions failed on the wide chart, missing phone facts,
+immediate send and absent full-scope highlights. See ask-report-layout.browser.test.js
+and reports.service.test.js. Capped plot and hit area together. Ask and pinned
+reports show breakdowns and comparison charts immediately. Purchase highlights
+rank usable posted receipts across matching rows before pagination, by currency
+and unit, with known PO values and documented PO creator. Missing costs stay
+excluded. Ask omits highlights above 5,000 receipt lines with a coverage note.
+Saved historical results retain their original data. Long tables still scroll.
+Status: Fixed locally. npm run test:unit 4551 passed, 205 guarded skips. npm run
+test:ask:db 59 passed. npm run test:reports:browser passed, local QA build
+u6YST7 with deterministic intent answers, real authenticated API and database.
+Tested the redesign snapshot separately from concurrent report sharing changes.
+No staging or physical-device claim.
+
+F-20261215-REPORTSUITE01 — Reports browser results differ between full and focused runs
+Status: Open. Local Chromium, December 15, 2026.
+The combined repository run at concurrency 4 passed 4,558 tests with 206
+skips. Both invoice overview tests timed out waiting for the North Fleet
+highlight at 1,440 and 390 pixels. A focused rerun passed both, and the full
+Ask report layout file passed all 17 tests. The cause of the combined-run
+failure remains unconfirmed. Earlier full runs had different browser timeouts,
+which also passed on focused reruns. This is separate from the authenticated
+shared report workflow result.
+The staging candidate gives each invoice test its own conversation response and
+waits for the exact report heading, customer highlight and successful Ask POST.
+Both widths passed in the candidate's full unit run. That run exposed a separate
+pinned PDF retry race and a missing migration in the disposable test database.
+The PDF test now waits for the retry request, menu exit and export completion
+before opening the menu again. The release gate reruns against a migrated
+disposable database.
+
+F-20261215-CHARTPREVIEW01 — Chart inspection immediately opened records or sent Ask actions
+Status: Fixed locally on 2026-12-15. No hosted deployment or physical device claim.
+Baseline: saved QA Ask December dates showed a fixed date/value card. First tap
+sent a message. Category bars lacked previews. Supplier actions navigated on tap.
+This prevented comparing points on touch and provided no receipt context.
+Change: shared ChartPreview, exact comparisons and authorized point metadata.
+First activation selects a point, explicit controls drill. Exact lists retain
+direct actions. Supplier focus and immediate reopening during close now work.
+RED: node --test --test-name-pattern='Ask inspects' frontend/src/features/ask/ask-report-layout.browser.test.js sent one message instead of zero at all three widths.
+Stock test 'usage charts show' opened a grid before confirmation. Three Ask and
+two classic Reports service regressions failed for missing point metadata.
+Supplier keyboard, same-supplier reopen, and timeline close/reopen failed before
+focus and transition-state fixes. GREEN: npm run test:unit passed 4545, skipped
+205 guarded tests. npm run test:ask:db passed 59/59. npm run test:reports:browser
+passed including signed-in isolated desktop and phone layouts, inventory digest
+and export checks. See product journal for boundaries.
 
 F-20261215-REPORTTOOLBAR01 — Report actions crowd the shared report surface
 Status: Fixed — staging8e1e25c verified2026-12-15

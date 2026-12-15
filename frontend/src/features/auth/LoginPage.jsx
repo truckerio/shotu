@@ -1,3 +1,4 @@
+import { sharedReportReturnTarget } from "../../app/routes/route-state.js";
 import React, { useEffect, useRef, useState } from "react";
 import { Button, FieldError, Form, Input, Label, TextField } from "react-aria-components";
 import { PasswordVisibilityToggle } from "../../components/ui/PasswordVisibilityToggle.jsx";
@@ -16,7 +17,7 @@ function loginErrorMessage(error) {
 
 export function loginReturnTarget(search = window.location.search) {
   const token = new URLSearchParams(search).get("inventoryScan")?.trim() || "";
-  if (token.length < 8 || token.length > 2000) return "/";
+  if (token.length < 8 || token.length > 2000) return sharedReportReturnTarget(search) || "/";
   return `/?inventoryScan=${encodeURIComponent(token)}`;
 }
 

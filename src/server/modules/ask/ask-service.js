@@ -100,7 +100,7 @@ function chooseReportEntities(resolutions,selections,scalarSelections) {
 
 export async function authorizeConversation(row,context,{financial=false,plans=[],records=[],lookups=[],recordLookups=[],...dependencies}={}) {
   const scope={companyId:row.company_id || row.companyId,locationIds:row.location_ids || row.locationIds};
-  await withReportReadTransaction(dependencies,async rawClient=>{
+  const authorizePlans=async rawClient=>{
     const client=budgetClient(rawClient,5000);
     await authorizeAskAccess(scope,context,client);
     if(financial) await authorizeAskScope(scope,context,{client});
@@ -116,7 +116,9 @@ export async function authorizeConversation(row,context,{financial=false,plans=[
       await authorizeAskAccess(planScope,context,client);
       await authorizeAskPlanAccess(plan,planScope,context,{client});
     }
-  });
+  };
+  if (dependencies.authorizationClient) await authorizePlans(dependencies.authorizationClient);
+  else await withReportReadTransaction(dependencies,authorizePlans);
   for (const record of records) await authorizeContextRecord(record,scope,context,dependencies);
   const distinctLookups=new Map(recordLookups.map(lookup=>[JSON.stringify(lookup),lookup]));
   for (const lookup of distinctLookups.values()) await authorizeAskRecordResult(lookup,scope,context,dependencies);
@@ -156,16 +158,20 @@ function currencyClarification(plan,originalQuestion,text,exchanges=[]) {
       exchanges:[...exchanges,{question:text,answer:null}].slice(-3)}};
 }
 
+export async function readSavedAskReport(plan,companyId,context,dependencies={}) {
+  return withReportReadTransaction(dependencies,async rawClient=>{
+    const client=budgetClient(rawClient,45000);
+    const scope=await authorizeAskScope({companyId,locationIds:plan.locationIds},context,{client});
+    return executeAskPlan(plan,scope,context,{client});
+  });
+}
+
 export async function executeAskQuestion(run,context,dependencies={}) {
   if(run.input_context?.pinnedExecution) {
     await authorizePinnedRun(run,context,dependencies);
     const plan=run.input_context.pinnedExecution.plan;
-    return withReportReadTransaction(dependencies,async rawClient=>{
-      const client=budgetClient(rawClient,45000);
-      const scope=await authorizeAskScope({companyId:run.companyId,locationIds:plan.locationIds},context,{client});
-      const report=await executeAskPlan(plan,scope,context,{client});
-      return report.type==='unavailable' ? report : {type:'report',text:report.title || 'Report ready.',sources:report.sources || [],plan,report};
-    });
+    const report=await readSavedAskReport(plan,run.companyId,context,dependencies);
+    return report.type==='unavailable' ? report : {type:'report',text:report.title || 'Report ready.',sources:report.sources || [],plan,report};
   }
   const scope={companyId:run.companyId,locationIds:run.locationIds,timezone:run.timezone || 'UTC'};
   const latest=run.input_context?.latest || null;
@@ -220,10 +226,10 @@ export async function executeAskQuestion(run,context,dependencies={}) {
       return report.type==='unavailable' ? report : {type:'report',text:report.title || 'Report ready.',sources:report.sources || [],plan,report};
     });
   }
-  const recordRequest=/^(?:show(?: me)?|list|find|open|look up|search for)\b/i.test(run.text) ? await recordLocationRequest(run.text,scope,context,dependencies) : {scope,text:run.text};
+  const recordRequest=!dependencies.sharedReportLocations && /^(?:show(?: me)?|list|find|open|look up|search for)\b/i.test(run.text) ? await recordLocationRequest(run.text,scope,context,dependencies) : {scope,text:run.text};
   const directRecord=explicitRecordQuery(recordRequest.text,{timezone:scope.timezone,now:dependencies.now?.() || new Date()});
   const pendingClarification=latest?.type==='clarification' && latest.clarificationContext && !run.choiceId;
-  if (!run.choiceId) {
+  if (!run.choiceId && !dependencies.sharedReportLocations) {
     if (run.context?.kind==='workorder' && /^(?:open|show(?: me)?|find) (?:this|the current) work ?order[?.]?$/i.test(run.text.trim())) {
       const record={kind:'workorder',id:run.context.id};
       await authorizeContextRecord(record,scope,context,dependencies);
@@ -301,6 +307,7 @@ export async function executeAskQuestion(run,context,dependencies={}) {
     }
   }
   const interpretation=choice?.pending?.interpretation || await (dependencies.interpret || interpretAsk)({question:run.text,previousPlan:authorizedPrior,previousRecord,period:authorizedPrior?.period || run.period,initialFilters:authorizedPrior?.filters || run.initial_filters,currency:authorizedPrior?.currency || run.currency,timezone:run.timezone || 'UTC',clarificationContext},dependencies);
+  if (dependencies.sharedReportLocations && ['help','record'].includes(interpretation.intent)) return {type:'unavailable',text:'Ask for a change to this report, such as grouping its results by week.',sources:[]};
   if (interpretation.intent==='help') return answerScopedAppHelp(run.text,scope,context,{classified:true,topic:interpretation.topic},dependencies);
   if (interpretation.intent==='record') {
     const {intent,...record}=interpretation;
@@ -373,7 +380,8 @@ export async function executeAskQuestion(run,context,dependencies={}) {
   return withReportReadTransaction(dependencies,async rawClient=>{
     const client=budgetClient(rawClient,45000);
     const narrowed=authorizedPrior?.locationIds;
-    const currentLocations=(await listAskContext(context,dependencies.pool)).locations.filter(location=>location.companyId===run.companyId);
+    const currentLocations=(await listAskContext(context,dependencies.pool)).locations.filter(location=>location.companyId===run.companyId
+      && (!dependencies.sharedReportLocations || dependencies.sharedReportLocations.includes(location.id)));
     const authorizedLocations=currentLocations.map(location=>location.id);
     let switchResolution;
     if (switchDirective) {

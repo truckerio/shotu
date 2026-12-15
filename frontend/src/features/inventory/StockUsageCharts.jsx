@@ -37,8 +37,26 @@ export function StockUsageCharts({ locationId, period, timezone, currency, view,
     if (!data) return [];
     const parts = view === "cost" ? data.highestPartsCost : data.mostUsedParts;
     const jobs = (value) => `${Number(value).toLocaleString()} job${Number(value) === 1 ? "" : "s"}`;
-    return [{ id: view === "cost" ? "stock-highest-cost" : "stock-most-used", kind: "bar", title: view === "cost" ? "Highest parts cost" : "Most used parts", currency: view === "cost" ? data.period?.currency || currency : "Jobs", formatValue: view === "cost" ? (value) => recordedCost(data.period?.currency || currency, value) : jobs, points: (parts || []).map((part) => ({ key: part.catalogPartId, label: partLabel(part), value: view === "cost" ? part.knownCostTotal : part.workorderCount })) }, { id: "stock-usage-over-time", kind: "line", title: "Usage over time", currency: "Jobs", formatValue: jobs, points: (data.usageOverTime || []).map((point) => ({ key: point.periodStart, label: point.periodStart, value: point.workorderCount, point })) }];
-  }, [currency, data, view]);
+    const cost = view === "cost";
+    return [{
+      id: cost ? "stock-highest-cost" : "stock-most-used", kind: "bar",
+      title: cost ? "Highest parts cost" : "Most used parts", actionLabel: "View workorders",
+      currency: cost ? data.period?.currency || currency : "Jobs",
+      formatValue: cost ? value => recordedCost(data.period?.currency || currency, value) : jobs,
+      points: (parts || []).map(part => ({
+        key: part.catalogPartId, label: partLabel(part), value: cost ? part.knownCostTotal : part.workorderCount,
+        jobCount: cost ? part.workorderCount : undefined,
+        valueStatus: cost && (part.unknownCostUsageCount || part.partialCostUsageCount || part.otherCurrencyUsageCount) ? "partial" : undefined,
+      })),
+    }, {
+      id: "stock-usage-over-time", kind: "line", title: "Usage over time", currency: "Jobs",
+      formatValue: jobs, actionLabel: "View workorders",
+      points: (data.usageOverTime || []).map(point => ({
+        key: point.periodStart, label: point.periodStart, value: point.workorderCount, point,
+        grain: data.period?.bucket, range: drilldownPeriod({ key: point.periodStart, grain: data.period?.bucket }, period),
+      })),
+    }];
+  }, [currency, data, view, period]);
   const openEvidence = useCallback((chart, point) => {
     const range = chart.id === "stock-usage-over-time" ? drilldownPeriod({ key: point.key, grain: data?.period?.bucket }, period) : null;
     const selection = chart.id === "stock-usage-over-time" ? { label: `Usage starting ${point.key}`, evidenceFrom: range?.from || point.key, evidenceTo: range?.to || point.key } : { label: point.label, catalogPartId: point.key };

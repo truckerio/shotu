@@ -151,6 +151,7 @@ for(const width of [1440,390]) test(`Minimized trend selects daily receipt detai
     const compact=page.locator('.reports-compact-actions [role="slider"]');
     await compact.focus();
     await compact.press('Home'); await compact.press('ArrowRight'); await compact.press('Enter');
+    await page.getByRole('button',{name:'View receipts'}).click();
     await page.getByRole('button',{name:'Show full period',exact:true}).waitFor();
     assert.match(await page.locator('.reports-detail-title').textContent(),/2026-11-02/);
     assert.equal(await page.locator('.reports-daily-bars .reports-day-bar').count(),3);
@@ -205,6 +206,7 @@ for (const width of [1440, 390]) test(`Full-chart keyboard focus stays visible d
     assert.ok(state.compact === 'false' || state.focus >= state.covered - 1, 'Sticky metrics must not cover the focused full chart: ' + JSON.stringify(state));
     await page.keyboard.press('End');
     await page.keyboard.press('Enter');
+    await page.getByRole('button',{name:'View receipts'}).click();
     await page.getByRole('button', { name: 'Show full period' }).waitFor();
     assert.match(await page.locator('.reports-detail-title').textContent(), /2026-11-03/);
   } finally { await page.close(); }

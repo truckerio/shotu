@@ -102,3 +102,9 @@ test('financial reports group local invoice and payment days into calendar weeks
  const mixed=await executeAskFinancialPlan({...plan,groupBy:['week','month']},scope,{},stub(records));
  assert.equal(mixed.type,'unavailable');
 });
+
+test('financial overview counts invoices and identified customers once across the selected scope', async()=>{
+ const rows=['a','b'].map(id=>({id,currency:'USD',customer_id:'fleet',total_amount:'20',received:'5',confirmed:true,day:'2026-12-01'}));
+ const report=await executeAskFinancialPlan({...plan,groupBy:[]},scope,{},stub(rows));
+ assert.deepEqual(report.tables[0].overview,[{label:'Invoices',name:'2'},{label:'Identified customers',name:'1'}]);
+});

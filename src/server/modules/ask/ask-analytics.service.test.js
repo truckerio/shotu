@@ -157,3 +157,21 @@ test('monthly purchases keep a single exact total and expose dated columns witho
  assert.equal(result.charts[0].points[1].valueStatus,'partial');
  assert.deepEqual(result.charts[0].points[1].filter,{period:{from:'2026-12-04',to:'2026-12-04'},currency:'USD'});
 });
+
+test('chart previews expose only scoped counts, sole supplier and unknown costs',async()=>{
+ const result=await executeAskPlan({...plan,metric:'received_value',groupBy:[]},scope,context,{client:client([
+  {group_day:'2026-12-01',unit:'USD',value:'11.00',receipt_count:'3',supplier_count:'1',supplier_name:'Vendor',unknown_count:'1'},
+  {group_day:'2026-12-02',unit:'USD',value:'7.00',receipt_count:'4',supplier_count:'2',supplier_name:null,unknown_count:'0'},
+ ])});
+ assert.deepEqual(result.charts[0].points.map(p=>[p.receiptCount,p.supplierCount,p.supplierName,p.unknownCount]),[['3','1','Vendor','1'],['4','2',undefined,'0']]);
+ assert.equal(result.tables[0].rows[0].value,'18.00');
+ assert.ok(!JSON.stringify(result.tables).includes('Vendor'));
+});
+test('usage preview retains distinct counts only for an unambiguous group',async()=>{
+ const row={group_day:'2026-12-01',unit:'gal',value:'11.00',job_count:'3',vehicle_count:'2'};
+ const run=rows=>executeAskPlan({...plan,metric:'consumed_quantity'},scope,context,{client:client(rows)});
+ const point=(await run([row])).charts[0].points[0];
+ assert.deepEqual([point.jobCount,point.vehicleCount],['3','2']);
+ const merged=(await run([row,row])).charts[0].points[0];
+ assert.deepEqual([merged.jobCount,merged.vehicleCount],[undefined,undefined]);
+});

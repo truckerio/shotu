@@ -46,6 +46,9 @@ export function aggregateAskRows(rows,groupBy,metric) {
  }
  return [...groups.entries()].map(([id,items])=>{
   const row={...items[0],id};
+  // Distinct counts belong to one SQL group. Never inherit or sum them
+  // when merging overlapping sources (e.g. physical fills and jobs).
+  if (items.length>1) delete row.preview;
   if(!groupBy.includes('yard')) {row.yard='All selected yards';delete row.yardId;}
   row.value=total(items,metric);
   if (priceMetrics.has(metric)) {
@@ -60,6 +63,24 @@ export function aggregateAskRows(rows,groupBy,metric) {
   return row;
  });
 }
+function pointFacts(rows,metric) {
+ const facts=rows.length===1 ? {...rows[0].preview} : {};
+ if (rows.every(row=>row.unknownCount!=null)) {
+  facts.unknownCount=rows.reduce((sum,row)=>sum+BigInt(row.unknownCount),0n).toString();
+ }
+ if (metric==='workorder_turnaround_hours' && rows.every(row=>row.sampleCount!=null)) {
+  facts.sampleCount=rows.reduce((sum,row)=>sum+BigInt(row.sampleCount),0n).toString();
+ }
+ if (priceMetrics.has(metric) && rows[0].uom) {
+  const known=rows.filter(row=>row.value!=null && row.priceQuantity!=null);
+  if (known.length) {
+   facts.priceQuantity=exactSum(known.map(row=>row.priceQuantity));
+   facts.uom=rows[0].uom;
+  }
+ }
+ return facts;
+}
+
 function actionFilter(row,groupBy,unit,money,unitCount,period) {
  if(groupBy.includes('status') || (!money && unitCount>1)) return undefined;
  const result={};
@@ -103,7 +124,7 @@ export function presentAskReport({metric,label,rows,groupBy,money=false,order,pe
     for(const row of entry.rows) { const id=row[`${axis}Id`]||row[axis]||'Unknown'; const bucket=buckets.get(id)||{label:row[axis]||'Unknown',rows:[]}; bucket.rows.push(row); buckets.set(id,bucket); }
     if(distinctJobs && [...buckets.values()].some(bucket=>bucket.rows.length>1)) continue;
     const timeAxis=calendarGrains.includes(axis);
-    const points=[...buckets.entries()].map(([id,bucket])=>({key:String(id),label:bucket.label,value:total(bucket.rows,metric),...(timeAxis?{grain:axis}:{}),...((filter=>filter?{filter}:{})(actionFilter(bucket.rows[0],groupBy,unit,money,priceMetrics.has(metric)?priceUnits.get(unitRows[0].pricePartId).size:units.size,period))),...(bucket.rows.some(row=>Number(row.unknownCount||0)>0)?{valueStatus:'partial'}:{})})).sort((a,b)=>['value_desc','value_asc'].includes(order)&&!timeAxis?compareAskValues(a,b,order):a.label.localeCompare(b.label));
+    const points=[...buckets.entries()].map(([id,bucket])=>({key:String(id),label:bucket.label,value:total(bucket.rows,metric),...pointFacts(bucket.rows,metric),...(timeAxis?{grain:axis}:{}),...((filter=>filter?{filter}:{})(actionFilter(bucket.rows[0],groupBy,unit,money,priceMetrics.has(metric)?priceUnits.get(unitRows[0].pricePartId).size:units.size,period))),...(bucket.rows.some(row=>Number(row.unknownCount||0)>0)?{valueStatus:'partial'}:{})})).sort((a,b)=>['value_desc','value_asc'].includes(order)&&!timeAxis?compareAskValues(a,b,order):a.label.localeCompare(b.label));
     charts.push({id:`${metric}:${unitKey}:${axis}:${key}`,kind:askChartKind(metric,points),title:`${displayLabel} by ${axis==='partFamily'?'part family':axis}${entry.suffix?` · ${entry.suffix}`:''}`,...meta,points});
    }
   }

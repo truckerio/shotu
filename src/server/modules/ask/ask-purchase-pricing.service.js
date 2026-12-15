@@ -86,9 +86,10 @@ export async function executeAskPurchasePricingPlan(plan,authorized,context,depe
   const row={id:record.receipt_line_id,yard:locations.get(record.location_id),yardId:record.location_id,
    ...Object.fromEntries(plan.groupBy.filter(key=>key!=='yard').flatMap(key=>[[key,dimensions[key] ?? 'Unclassified'],[`${key}Id`,dimensions[`${key}Id`] ?? null]])),
    value,unit:direct?(plan.metric==='direct_received_quantity'?uom:record.currency || 'Unknown'):`${record.currency || 'Unknown currency'} / ${uom}`,unknownCount:direct && plan.metric==='direct_received_quantity'?'0':known?'0':'1'};
-  if(!direct) Object.assign(row,{pricePartId:record.catalog_part_id || `receipt:${record.receipt_line_id}`,pricePart:record.part_number,priceAmount:amount?exact(amount,7):null,priceQuantity:known?quantity:null});
+  if(!direct) Object.assign(row,{uom,pricePartId:record.catalog_part_id || `receipt:${record.receipt_line_id}`,pricePart:record.part_number,priceAmount:amount?exact(amount,7):null,priceQuantity:known?quantity:null});
   rows.push(row);
  }
+ const overview=[{label:'Receipt lines',name:String(rows.length)}];
  rows=aggregateAskRows(rows,plan.groupBy,plan.metric);
  for(const row of rows) {
   const partId=row.partId || filters.partId;
@@ -97,7 +98,7 @@ export async function executeAskPurchasePricingPlan(plan,authorized,context,depe
  const money=plan.metric==='direct_received_value';
  return {title:capability.label,scope:{companyId:authorized.companyId,companyName:authorized.company.name,locations:authorized.locations,period:plan.period,timezone:plan.timezone,currency:selectedCurrency || undefined},
   ...presentAskReport({metric:plan.metric,label:capability.label,rows,groupBy:plan.groupBy,money,order:plan.order,period:plan.period}),
-  tables:[{id:plan.metric,title:capability.label,columns:[{id:'yard',label:'Yard'},...plan.groupBy.filter(key=>key!=='yard').map(id=>({id,label:id==='partFamily'?'Part family':id[0].toUpperCase()+id.slice(1)})),{id:'value',label:capability.label,format:money?'money':'quantity'},{id:'unit',label:money?'Currency':'Unit'},{id:'unknownCount',label:'Rows missing comparable cost'}],rows:orderAskRows(rows,plan.order)}],
+  tables:[{id:plan.metric,title:capability.label,overview,columns:[{id:'yard',label:'Yard'},...plan.groupBy.filter(key=>key!=='yard').map(id=>({id,label:id==='partFamily'?'Part family':id[0].toUpperCase()+id.slice(1)})),{id:'value',label:capability.label,format:money?'money':'quantity'},{id:'unit',label:money?'Currency':'Unit'},{id:'unknownCount',label:'Rows missing comparable cost'}],rows:orderAskRows(rows,plan.order)}],
   notices:[direct?'Non-PO accepted direct receipts only. Held, reversed, opening, transferred and returned stock are excluded. Receipts already represented by posted PO deliveries are excluded to avoid double counting. This is physical receipt evidence, not proof of supplier spend.':'Recorded PO receipt unit prices, excluding delivery, tax and transfer costs. Products, stocking units and currencies remain separate; weighted averages use quantities with comparable recorded prices only. This is not a landed-cost or future-price recommendation.',
    'Unknown costs remain unknown. No currency or stocking-unit conversion is performed.',...(plan.metric==='direct_received_quantity'?['Physical quantities include all cost currencies; a price currency does not change the quantity received.']:[]),...(familyMatch?[askFamilyScopeNotice(familyMatch,filters.partId)]:[])],
   sources:[{label:capability.source,href:direct?'/?view=inventory&adminView=inventory&inventorySection=stock':askSourceHref('received_quantity',plan)}],definition:plan,asOf:new Date().toISOString()};

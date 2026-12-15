@@ -134,3 +134,16 @@ test("scoped Stock uses the same period label in table headers and phone cells",
     assert.equal(await page.locator("#standalone").getByRole("columnheader", { name: "Used (30 days)", exact: true }).count(), 1);
   } finally { await page.close(); }
 });
+
+test("closed stock sections expose task and receipt cost facts", async () => {
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  try {
+    await page.goto(base);
+    const report = page.locator('#embedded');
+    await report.getByText('Open tasks and exceptions', { exact: false }).waitFor();
+    const overview=report.locator('.stock-report-overview');
+    assert.match(await overview.innerText(), /Open tasks\s+1[\s\S]*Exceptions\s+1/);
+    assert.match(await report.locator('summary').filter({ hasText: 'Open tasks and exceptions' }).innerText(), /1 open.*1 exceptions/);
+    assert.match(await report.locator('summary').filter({ hasText: 'Latest receipts and costs' }).innerText(), /0 unknown.*1 receipt lines/);
+  } finally { await page.close(); }
+});

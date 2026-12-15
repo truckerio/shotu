@@ -1,3 +1,4 @@
+import { purchaseHighlights, receiptAmount } from "./purchase-highlights.js";
 import { createHash } from "node:crypto";
 import { getPool } from "../../db/pool.js";
 import {
@@ -6,7 +7,6 @@ import {
   fraction,
   formatMinorUnits,
   isSupportedFinancialCurrency,
-  multiplyFraction,
   parseFinancialDecimal,
   roundHalfUp,
 } from "../customer-documents/financial-money.js";
@@ -26,20 +26,6 @@ function canonical(value) {
 
 function digest(value) {
   return createHash("sha256").update(canonical(value)).digest("hex");
-}
-
-function amount(quantity, unitCost, currency) {
-  if (unitCost === null || unitCost === undefined || !currency) return null;
-  try {
-    const exact = multiplyFraction(
-      parseFinancialDecimal(quantity, { maximumScale: 3, maximumIntegerDigits: 18 }),
-      parseFinancialDecimal(unitCost, { maximumScale: 4, maximumIntegerDigits: 14 }),
-    );
-    const digits = currencyMinorDigits(currency);
-    return formatMinorUnits(roundHalfUp(exact, digits), digits);
-  } catch {
-    return null;
-  }
 }
 
 function minor(value, currency) {
@@ -84,9 +70,9 @@ function publicRow(row, localFormatter) {
   const currency = row.currency || null;
   const receivedAt = new Date(row.received_at).toISOString();
   const receivedLocal = localTimestamp(receivedAt, localFormatter);
-  const receivedPurchaseValue = amount(row.usable_quantity, row.unit_cost, currency);
-  const heldCostEvidence = amount(row.held_quantity, row.unit_cost, currency);
-  const rejectedCostEvidence = amount(row.rejected_quantity, row.unit_cost, currency);
+  const receivedPurchaseValue = receiptAmount(row.usable_quantity, row.unit_cost, currency);
+  const heldCostEvidence = receiptAmount(row.held_quantity, row.unit_cost, currency);
+  const rejectedCostEvidence = receiptAmount(row.rejected_quantity, row.unit_cost, currency);
   let financialTreatment = receivedPurchaseValue ? "included" : "cost_unknown";
   if (Number(row.rejected_quantity) > 0) financialTreatment = receivedPurchaseValue ? "included_with_rejected_review" : "rejected_unreconciled";
   else if (Number(row.held_quantity) > 0) financialTreatment = receivedPurchaseValue ? "included_with_held_review" : "held_review";
@@ -208,6 +194,22 @@ function coverageNotices(value) {
   ].filter(Boolean);
 }
 
+function highestUnitCosts(rows) {
+  const facts = [];
+  for (const group of Map.groupBy(rows, row => JSON.stringify([row.currency, row.uomCode])).values()) {
+    const priced = group.filter(row => row.unitCost != null && row.currency && row.uomCode);
+    if (!priced.length) continue;
+    const best = priced.reduce((a,b) => compareDecimal(a.unitCost,b.unitCost) >= 0 ? a : b);
+    const tied = priced.some(row => row !== best && compareDecimal(row.unitCost,best.unitCost) === 0);
+    facts.push({
+      label: `Highest unit cost · ${best.uomCode}${tied ? " (tie)" : ""}`,
+      name: [best.part.partNumber, best.supplier.name].filter(Boolean).join(" · "),
+      currency: best.currency, value: best.unitCost,
+    });
+  }
+  return facts;
+}
+
 function sortRows(rows, definition) {
   const result = [...rows];
   if (definition.sort === "oldest") result.sort((a, b) => a.receivedAt.localeCompare(b.receivedAt) || a.deliveryLineId.localeCompare(b.deliveryLineId));
@@ -272,7 +274,33 @@ function dailyTrendPoints(points, rows, { from, to }) {
   });
 }
 
+function receiptPreview(rows, currency) {
+  const deliveries = new Set();
+  const suppliers = new Map();
+  let receiptLineCount = 0;
+  let unknownCostRows = 0;
+  for (const row of rows) {
+    const unknown = hasUnknownUsableCost(row);
+    // An unassigned usable cost makes every currency in this scope incomplete.
+    if (row.currency !== currency && !(unknown && !isSupportedFinancialCurrency(row.currency))) continue;
+    receiptLineCount += 1;
+    if (unknown) unknownCostRows += 1;
+    deliveries.add(row.deliveryId);
+    suppliers.set(row.supplier.id, row.supplier.name);
+  }
+  return {
+    receiptCount: deliveries.size,
+    supplierCount: suppliers.size,
+    supplierName: suppliers.size === 1 ? suppliers.values().next().value : null,
+    receiptLineCount,
+    currencyReceiptLineCount: receiptLineCount,
+    unknownCostRows,
+    valueStatus: unknownCostRows ? "partial" : "known",
+  };
+}
+
 function supplierCharts(rows) {
+  const bySupplier = Map.groupBy(rows, row => row.supplier.id);
   const groups = new Map();
   for (const row of rows) {
     if (!row.currency || row.receivedPurchaseValue === null) continue;
@@ -289,7 +317,14 @@ function supplierCharts(rows) {
     xLabel: "Supplier",
     yLabel: `Value (${currency})`,
     currency,
-    points: [...groups.values()].filter((entry) => entry.currency === currency).sort((left, right) => left.label.localeCompare(right.label)).map((entry) => ({ ...entry, value: formatMinorUnits(entry.value, currencyMinorDigits(currency)) })),
+    shareComplete: receiptPreview(rows, currency).unknownCostRows === 0,
+    points: [...groups.values()].filter((entry) => entry.currency === currency)
+      .sort((left, right) => left.label.localeCompare(right.label))
+      .map((entry) => ({
+        ...entry,
+        ...receiptPreview(bySupplier.get(entry.key), currency),
+        value: formatMinorUnits(entry.value, currencyMinorDigits(currency)),
+      })),
   }));
 }
 
@@ -298,6 +333,7 @@ function receiptValueCharts(rows, definition) {
   const { from, to } = definition.period;
   const isDaily = daysBetween(from, to) <= MAX_DAILY_TREND_DAYS;
   const chartPoints = isDaily ? dailyTrendPoints(points, rows, definition.period) : points;
+  const byPeriod = Map.groupBy(rows, row => periodKey(row, definition).key);
   const trends = [...new Set(chartPoints.map((point) => point.currency))].map((currency) => ({
     id: `received-purchase-trend:${currency}`,
     kind: "line",
@@ -305,7 +341,11 @@ function receiptValueCharts(rows, definition) {
     xLabel: isDaily ? "Receipt date" : "Receipt period",
     yLabel: `Value (${currency})`,
     currency,
-    points: chartPoints.filter((point) => point.currency === currency),
+    // Preserve the legacy all-currency daily receiptLineCount and gap statuses.
+    points: chartPoints.filter((point) => point.currency === currency).map(point => ({
+      ...receiptPreview(byPeriod.get(point.key) || [], currency),
+      ...point,
+    })),
   }));
   return { points, charts: [...trends, ...supplierCharts(rows)] };
 }
@@ -332,6 +372,29 @@ function title(kind) {
   })[kind];
 }
 
+function priceComparisons(rows) {
+  const comparisons = new Map();
+  const comparable = rows.filter(row => row.part.catalogPartId && row.uomCode && row.currency);
+  const series = Map.groupBy(comparable, row => JSON.stringify([row.part.catalogPartId, row.uomCode, row.currency]));
+  for (const group of series.values()) {
+    const times = Map.groupBy(sortRows(group, { sort: "oldest" }), row => row.receivedAt);
+    let previous = null;
+    for (const matches of times.values()) {
+      // No sequence can be inferred from IDs for receipts at the same instant.
+      const current = matches.length === 1 ? matches[0] : null;
+      if (current?.receivedPurchaseValue != null && previous?.receivedPurchaseValue != null) {
+        const scaled = value => roundHalfUp(parseFinancialDecimal(value, { maximumScale: 4, maximumIntegerDigits: 14 }), 4);
+        comparisons.set(current.deliveryLineId, {
+          previousUnitCost: previous.unitCost,
+          unitCostChange: formatMinorUnits(scaled(current.unitCost) - scaled(previous.unitCost), 4),
+        });
+      }
+      previous = current;
+    }
+  }
+  return comparisons;
+}
+
 function projectKind(rows, definition) {
   if (definition.kind === "received_purchase_trend") {
     const valueCharts = receiptValueCharts(rows, definition);
@@ -346,6 +409,7 @@ function projectKind(rows, definition) {
     };
   }
   const sorted = sortRows(rows, definition);
+  const comparisons = definition.kind === "part_price_history" ? priceComparisons(rows) : null;
   const charts = definition.kind === "part_price_history"
     ? [...new Set(sorted.filter((row) => row.currency && row.unitCost !== null).map((row) => row.currency))].map((currency) => ({
       id: `part-price-history:${currency}`,
@@ -358,6 +422,13 @@ function projectKind(rows, definition) {
         key: row.deliveryLineId,
         label: row.receivedAt.slice(0, 10),
         value: row.unitCost,
+        supplierName: row.supplier.name,
+        quantity: row.usableQuantity,
+        uom: row.uomCode,
+        partNumber: row.part.partNumber,
+        previousUnitCost: null,
+        unitCostChange: null,
+        ...comparisons.get(row.deliveryLineId),
         evidenceIds: [row.deliveryLineId],
         href: row.evidence.find((item) => item.type === "delivery")?.href || null,
       })),
@@ -430,6 +501,10 @@ export async function runReport(definition, context, dependencies = {}) {
     generatedAt,
     sourceFreshness: { asOf: generatedAt, asOfDisplay: generatedLocal.display, latestReceivedAt },
     coverage: { ...reportCoverage, notices },
+    purchaseHighlights: [
+      ...(normalized.kind === "expensive_received_purchases" ? highestUnitCosts(receiptRows) : []),
+      ...purchaseHighlights(raw.sourceRows),
+    ],
     summaries: totals.map((summary) => ({ ...summary, status: reportCoverage.unknownCostRows || reportCoverage.heldRows || reportCoverage.rejectedRows ? "partial" : "known" })),
     columns: projected.columns,
     rows: pageRows,
@@ -444,4 +519,4 @@ export async function runReport(definition, context, dependencies = {}) {
   return result;
 }
 
-export const reportServiceInternals = { amount, canonical, compareDecimal, createLocalFormatter, digest, localDate, localTimestamp, periodKey, publicRow };
+export const reportServiceInternals = { amount: receiptAmount, canonical, compareDecimal, createLocalFormatter, digest, localDate, localTimestamp, periodKey, publicRow };

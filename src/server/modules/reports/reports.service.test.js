@@ -180,3 +180,67 @@ test("volatile local as-of display does not change report hashes", async () => {
   assert.equal(first.export.contentHash, second.export.contentHash);
   assert.equal(first.contentHash, second.contentHash);
 });
+
+test("chart previews distinguish deliveries, lines and incomplete shares across the full currency scope", async () => {
+  const rows = [
+    source("1"), source("2", { delivery_id: source("1").delivery_id }),
+    source("3", { supplier_id: "other", supplier_name: "Other", unit_cost: null }),
+    source("4", { currency: "CAD" }),
+  ];
+  for (const to of ["2026-01-31", "2026-03-01", "2026-11-30"]) {
+    const result = await runReport({ ...definition, period: { ...definition.period, to } }, {}, dependencies(rows));
+    const point = result.charts.find(chart => chart.id === "received-purchase-trend:USD").points.find(point => point.value === "40.02");
+    assert.equal(point.receiptCount, 2);
+    assert.equal(point.currencyReceiptLineCount, 3);
+    assert.equal(point.supplierCount, 2);
+    assert.equal(point.supplierName, null);
+    assert.equal(point.unknownCostRows, 1);
+    assert.equal(point.valueStatus, "partial");
+    const suppliers = result.charts.find(chart => chart.id === "received-purchase-suppliers:USD");
+    assert.equal(suppliers.shareComplete, false);
+    assert.equal(result.charts.find(chart => chart.id === "received-purchase-suppliers:CAD").shareComplete, true);
+    const [supplier] = suppliers.points;
+    assert.equal(supplier.supplierName, "Parts Co");
+    assert.equal(supplier.receiptCount, 1);
+    assert.equal(supplier.receiptLineCount, 2);
+    assert.equal(supplier.unknownCostRows, 0);
+    assert.equal(supplier.value, "40.02");
+  }
+});
+
+test("unit price previews compare only unambiguous earlier receipts with the same currency, part and unit", async () => {
+  const rows = [
+    source("1", { unit_cost: "90071992547409.1234" }),
+    source("2", { received_at: "2026-01-12T10:00:00Z", unit_cost: "90071992547409.1233" }),
+    source("3", { received_at: "2026-01-11T10:00:00Z", uom_code: "BOX" }),
+    source("4", { received_at: "2026-01-11T10:00:00Z", currency: "CAD" }),
+    source("5", { received_at: "2026-01-13T10:00:00Z" }),
+    source("6", { received_at: "2026-01-13T10:00:00Z" }),
+    source("7", { received_at: "2026-01-14T10:00:00Z" }),
+  ];
+  const result = await runReport({ ...definition, kind: "part_price_history", filters: { catalogPartId: rows[0].catalog_part_id } }, {}, dependencies(rows));
+  const points = result.charts.find(chart => chart.currency === "USD").points;
+  const point = points.find(point => point.key === "2");
+  assert.equal(point.supplierName, "Parts Co");
+  assert.equal(point.quantity, "2");
+  assert.equal(point.uom, "EA");
+  assert.equal(point.partNumber, "FILTER-1");
+  assert.equal(point.previousUnitCost, "90071992547409.1234");
+  assert.equal(point.unitCostChange, "-0.0001");
+  for (const key of ["1", "3", "5", "6", "7"]) assert.equal(points.find(point => point.key === key).unitCostChange, null);
+});
+
+test("purchase highlights use all filtered receipts before pagination", async () => {
+  const rows = [source("1"), source("2", {usable_quantity:"4",part_number:"FILTER-2",catalog_part_id:"second"})];
+  const result = await runReport({...definition,pageSize:1}, {actor:{id:"a"}}, dependencies(rows));
+  assert.equal(result.rows.length, 1);
+  assert.ok(result.purchaseHighlights.some(item => item.name.includes("FILTER-2")));
+  assert.match(JSON.stringify(result.purchaseHighlights), /Office/);
+});
+
+test("expensive items show the highest recorded unit cost for each unit across all pages",async()=>{
+ const items=[source("1"),source("2",{unit_cost:"22",part_number:"PUMP"}),source("3",{unit_cost:"14",part_number:"OIL",uom_code:"gal"})];
+ const result=await runReport({...definition,kind:"expensive_received_purchases",filters:{currency:"USD",minUnitPrice:"1"}},{actor:{id:"a"}},dependencies(items));
+ assert.equal(result.rows.length,1);
+ assert.deepEqual(result.purchaseHighlights.filter(item=>item.label.startsWith("Highest unit cost")).map(item=>item.value),["22","14"]);
+});

@@ -131,3 +131,11 @@ test('Ask chooses by metric and axis across day, week, month and supplier groupi
  assert.equal(result.charts[0].kind,'bar');
  assert.deepEqual(result.charts[0].points.map(point=>point.filter.supplierId),['One','Two']);
 });
+
+test('chart previews retain turnaround sample size and known priced quantities',()=>{
+ const rows=[{day:'2026-12-01',unit:'hours',value:'2',sampleCount:'1',weightSum:'7200'},{day:'2026-12-01',unit:'hours',value:'10',sampleCount:'3',weightSum:'108000'}];
+ const duration=presentAskReport({metric:'workorder_turnaround_hours',label:'Turnaround',rows,groupBy:['day']}).charts[0].points[0];
+ assert.equal(duration.sampleCount,'4');
+ const price=presentAskReport({metric:'received_unit_cost',label:'Price',rows:[{day:'2026-12-01',unit:'USD / gal',uom:'gal',pricePartId:'part',value:'2',priceAmount:'5',priceQuantity:'2.5'}],groupBy:['day']}).charts[0].points[0];
+ assert.deepEqual([price.priceQuantity,price.uom],['2.5','gal']);
+});

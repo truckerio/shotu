@@ -13,10 +13,10 @@ after(async()=>{await browser?.close();await new Promise(r=>server.close(r));});
 async function open(page){await page.goto(base);if(await page.getByRole('button',{name:'History',exact:true}).count()) await page.getByRole('button',{name:'History',exact:true}).click();await page.getByRole('button',{name:'Saved report',exact:true}).click();await page.getByRole('button',{name:kind==='report'?'View report':'View results',exact:true}).click();}
 for(const width of [1440,390,320])test(`report is answer-first with accessible supporting details at ${width}px`,async()=>{
  kind='report';calls=[];const page=await browser.newPage({viewport:{width,height:width<700?844:900},reducedMotion:'reduce'});
- try{await open(page);const region=page.getByRole('region',{name:'Report',exact:true});await region.getByRole('heading',{name:title,exact:true}).waitFor();assert.equal(await region.locator('.reports-chart:visible').count(),1,'One primary chart, not repeated chart sections');assert.equal(await region.getByRole('grid').count(),0,'Raw rows are closed initially');await region.getByText('Partial data',{exact:true}).waitFor({timeout:1000});assert.ok(await region.getByText('Unknown',{exact:true}).isVisible());assert.equal(await region.getByText(report.notices[0],{exact:true}).isVisible(),false);await region.getByRole('button',{name:'Export report',exact:true}).click();assert.equal(await page.getByRole('menuitem',{name:'Export CSV',exact:true}).getAttribute('href'),'/api/ask/runs/run/export?format=csv');await page.keyboard.press('Escape');
- await region.locator('summary').filter({hasText:'View details'}).press('Enter');assert.equal(await region.getByRole('grid').count(),1);assert.ok(await region.getByRole('grid').getByText('9,792.19',{exact:false}).isVisible());
- await region.locator('summary').filter({hasText:'About this report'}).press('Enter');assert.ok(await region.getByText(report.notices[0],{exact:true}).isVisible());assert.ok(await region.getByText('America/Los_Angeles',{exact:false}).count());
- await region.locator('summary').filter({hasText:'More charts'}).click();assert.equal(await region.locator('.reports-chart:visible').count(),3);
+ try{await open(page);const region=page.getByRole('region',{name:'Report',exact:true});await region.getByRole('heading',{name:title,exact:true}).waitFor();assert.equal(await region.locator('.reports-chart:visible').count(),3,'All charts are visible');assert.equal(await region.getByRole('grid').count(),1,'Rows open with the report');await region.getByText('Partial data',{exact:true}).waitFor({timeout:1000});assert.ok(await region.getByText('Unknown',{exact:true}).isVisible());assert.equal(await region.getByText(report.notices[0],{exact:true}).isVisible(),true);await region.getByRole('button',{name:/^(Export|Share) report$/}).click();assert.equal(await page.getByRole('menuitem',{name:'Export CSV',exact:true}).getAttribute('href'),'/api/ask/runs/run/export?format=csv');await page.keyboard.press('Escape');
+ assert.equal(await region.getByRole('grid').count(),1);assert.ok(await region.getByRole('grid').getByText('9,792.19',{exact:false}).isVisible());
+ assert.ok(await region.getByText(report.notices[0],{exact:true}).isVisible());assert.ok(await region.getByText('America/Los_Angeles',{exact:false}).count());
+ assert.equal(await region.locator('.reports-chart:visible').count(),3);
  const size=await page.evaluate(()=>({width:innerWidth,page:document.documentElement.scrollWidth}));assert.ok(size.page<=size.width,JSON.stringify(size));
  const exportRows=await region.locator('.ask-report-toolbar>button').evaluateAll(els=>els.map(el=>Math.round(el.getBoundingClientRect().y)));assert.equal(new Set(exportRows).size,1,'Report actions stay on one compact row');
  const targets=await region.locator('summary,.ask-report-toolbar>button').evaluateAll(els=>els.map(el=>el.getBoundingClientRect().height));assert.ok(targets.every(height=>height>=44),JSON.stringify(targets));
@@ -28,7 +28,7 @@ test('record results retain immediate rows without opening report data disclosur
 test('a longer comparison series does not replace the selected period primary chart',async()=>{
  const original=report.charts;kind='report';report.charts=[{...original[1],id:'current:daily',title:'Known received purchase value by day · Selected period · 2026-11-01 – 2026-11-30'},{...original[1],id:'baseline:daily',title:'Known received purchase value by day · Comparison period · 2026-10-01 – 2026-10-31',points:Array.from({length:8},(_,i)=>({key:`old${i}`,label:`Old day ${i+1}`,value:'2',filter:{period:{from:'2026-10-01',to:'2026-10-01'}}}))}];
  const page=await browser.newPage({viewport:{width:390,height:844}});
- try{await open(page);const visible=page.locator('.ask-report .reports-chart:visible');assert.equal(await visible.count(),1);assert.match(await visible.innerText(),/Selected period/);assert.doesNotMatch(await visible.innerText(),/Old day/);await page.locator('.ask-report summary').filter({hasText:'More charts'}).click();assert.ok(await page.getByRole('button',{name:'Old day 8',exact:true}).isVisible());}finally{report.charts=original;await page.close();}
+ try{await open(page);const visible=page.locator('.ask-report .reports-chart:visible');assert.equal(await visible.count(),2);assert.match(await visible.first().innerText(),/Selected period/);assert.doesNotMatch(await visible.first().innerText(),/Old day/);assert.ok(await page.getByRole('button',{name:'Old day 8',exact:true}).isVisible());}finally{report.charts=original;await page.close();}
 });
 
 test('archive and fill evidence caveats stay visible without structured partial metadata',async()=>{
@@ -50,6 +50,8 @@ test('saved Ask daily totals render as columns and keyboard actions keep the sou
   assert.match(await slider.getAttribute('aria-valuetext'),/Day 2.*101/);
   const sent=page.waitForResponse(response=>new URL(response.url()).pathname.endsWith('/messages'));
   await slider.press('Enter');
+  assert.equal(calls.filter(c=>c.path.endsWith('/messages')).length,0);
+  await page.getByRole('button',{name:'Ask about this value'}).click();
   await sent;
   assert.equal(calls.find(c=>c.path.endsWith('/messages')).body.choiceId,'report:run:1:1');
  }finally{await page.close();}
@@ -66,7 +68,139 @@ test('price trends leave unknown values open and category comparisons stay horiz
   const chart=page.locator('.ask-report .reports-chart:visible').first();
   assert.equal(await chart.locator('.reports-line-chart circle').count(),3);
   assert.equal((await chart.locator('path').getAttribute('d')).match(/M/g).length,2);
-  await page.getByText('More charts',{exact:true}).click();
+  assert.equal(await page.locator('.reports-chart:visible').count(),2);
   assert.equal(await page.locator('.reports-bar:visible').count(),6);
  }finally{report.charts=original;await page.close();}
+});
+
+for (const width of [1440,390,320]) test(`Ask inspects before sending a report action at ${width}px`,async()=>{
+ kind='report';calls=[];
+ const page=await browser.newPage({viewport:{width,height:860},hasTouch:width<700,isMobile:width<700,reducedMotion:width===320?'reduce':'no-preference'});
+ page.setDefaultTimeout(3000);
+ const point=report.charts[1].points[2];
+ const original={...point};
+ Object.assign(point,{receiptCount:'3',supplierCount:'2'});
+ try {
+  await open(page);
+  const bar=page.locator('.reports-chart:visible .reports-day-bar').nth(2);
+  if(width<700) await bar.tap(); else await bar.click();
+  assert.equal(calls.filter(c=>c.path.endsWith('/messages')).length,0);
+  const tip=page.getByRole('tooltip');
+  assert.match(await tip.innerText(),/Day 3[\s\S]*USD 102[\s\S]*3 posted receipts[\s\S]*2 suppliers/);
+  const box=await tip.boundingBox();
+  assert.ok(box.x>=0 && box.x+box.width<=width);
+  await page.getByRole('button',{name:'Next value'}).click();
+  assert.match(await tip.innerText(),/Day 4/);
+  await page.getByRole('button',{name:'Previous value'}).click();
+  const sent=page.waitForResponse(r=>r.url().endsWith('/messages'));
+  await page.getByRole('button',{name:'Ask about this value'}).click();
+  await sent;
+  assert.deepEqual(calls.filter(c=>c.path.endsWith('/messages')).map(c=>c.body.choiceId),['report:run:1:2']);
+ } finally {report.charts[1].points[2]=original;await page.close();}
+});
+
+for (const width of [1920, 390]) test(`purchase overview fits the opening viewport at ${width}`, async () => {
+ const original = {...report};
+ const page = await browser.newPage({viewport:{width,height:844}});
+ try {
+  kind='report';
+  report.charts=[report.charts[1]];
+  report.metrics=[report.metrics[0]];
+  report.purchaseHighlights=[
+   {label:'Largest PO',name:'PO-301',currency:'USD',value:'100.00'},
+   {label:'Most received',name:'Air filter',value:'6',unit:'ea'},
+   {label:'Top supplier',name:'Truck Supply',currency:'USD',value:'100.00'},
+   {label:'PO creator',name:'QA Office'},
+  ];
+  await open(page);
+  const plot = await page.locator('.reports-time-chart').boundingBox();
+  assert.ok(plot.width<=640 && plot.height<=185, JSON.stringify(plot));
+  for(const text of ['PO-301','Air filter','Truck Supply','QA Office','Day 4']) {
+   const box=await page.locator('.report-highlights').getByText(text,{exact:true}).boundingBox({timeout:1500});
+   assert.ok(box && box.y>=0 && box.y+box.height<=844,JSON.stringify({text,box}));
+  }
+  assert.ok(await page.getByRole('grid').isVisible());
+ } finally {delete report.purchaseHighlights;Object.assign(report,original);await page.close();}
+});
+
+test('a broad purchase request asks for focus before sending and preserves the period', async () => {
+ const page=await browser.newPage({viewport:{width:390,height:844}});
+ page.setDefaultTimeout(2000);
+ try {
+  kind='report';calls=[];await open(page);
+  await page.getByRole('button',{name:'Back to conversation'}).click();
+  await page.getByRole('textbox',{name:'Your question'}).fill('Purchase report for last month');
+  await page.locator('.ask-composer button[type=submit]').click();
+  assert.equal(calls.filter(c=>c.path.endsWith('/messages')).length,0);
+  const sent=page.waitForResponse(r=>r.url().endsWith('/messages'));
+  await page.getByRole('button',{name:'Quantity by part'}).click();
+  await sent;
+  assert.match(calls.find(c=>c.path.endsWith('/messages')).body.text,/last month.*received purchase quantity by part/i);
+ }finally{await page.close();}
+});
+
+for (const width of [1440,390]) test(`invoice overview and tailored question at ${width}px without a chart`, async () => {
+ const metric='outstanding_balance';
+ const invoiceReport={
+  ...report, definition:{metric,groupBy:['customer']},
+  scope:{locations:[{name:'QA yard'}],period:report.scope.period},
+  title:'Outstanding invoice balance',metrics:[{id:metric,label:'Outstanding balance',value:'415.00',currency:'USD'}],
+  charts:[],notices:[],tables:[{id:metric,title:'Balances',columns:[{id:'customer',label:'Customer'},{id:'value',label:'Balance',format:'money'}],
+   rows:[{customer:'North Fleet',currency:'USD',value:'300.00'},{customer:'East Fleet',currency:'USD',value:'115.00'}]}]
+ };
+ const page=await browser.newPage({viewport:{width,height:844},reducedMotion:'reduce'});
+ try {
+  const result={type:'report',report:invoiceReport};
+  await page.route('**/api/ask/conversations/conv', route => route.fulfill({json:{
+   conversation:{id:'conv',companyId:'co'},
+   messages:[{id:'invoice-answer',role:'assistant',text:'Report ready',runId:'run',result}],
+   runs:[{id:'run',conversationId:'conv',status:'complete',result}]
+  }}));
+  await open(page);
+  const region=page.getByRole('region',{name:'Report',exact:true});
+  await region.getByRole('heading',{name:invoiceReport.title,exact:true}).waitFor();
+  const facts=region.locator('.report-highlights').filter({hasText:'North Fleet'});
+  await facts.waitFor();
+  assert.match(await facts.innerText(),/USD 300.00/);
+  const fit=await facts.boundingBox();
+  assert.ok(fit.y>=0 && fit.y+fit.height<=844 && fit.x+fit.width<=width);
+  assert.ok(await region.getByRole('grid').isVisible());
+  assert.equal(await region.locator('.reports-chart:visible').count(),0);
+  await page.getByRole('button',{name:'Back to conversation'}).click();
+  await page.getByRole('textbox',{name:'Your question'}).fill('Invoice report for last month');
+  await page.locator('.ask-composer button[type=submit]').click();
+  assert.match(await page.locator('.ask-focus p').innerText(),/invoice|financial/i);
+  const [sent]=await Promise.all([
+   page.waitForResponse(r=>r.url().endsWith('/conversations/conv/messages') && r.request().method()==='POST'),
+   page.getByRole('button',{name:'Outstanding balance',exact:true}).click()
+  ]);
+  assert.ok(sent.ok());
+  assert.match(sent.request().postDataJSON().text,/last month.*outstanding invoice balance by customer/i);
+ }finally{await page.close();}
+});
+
+for(const width of [1440,390]) test(`all supported grouped measures expose highlights without disclosure at ${width}px`,async()=>{
+ const {reportMeasures}=await import('../reports/report-insights.js');
+ const original={...report};
+ const page=await browser.newPage({viewport:{width,height:844},reducedMotion:'reduce'});
+ page.setDefaultTimeout(3000);
+ try {
+  kind='report';
+  for(const id of Object.keys(reportMeasures)) {
+   const axis=/invoice|payment|balance/.test(id)?'customer':/stock|received|consumed|listed/.test(id)?'part':'vehicle';
+   const title=id.replaceAll('_',' ');
+   const money=/cost|balance|charges|collected|value/.test(id);
+   const meta=money?{currency:'USD'}:{unit:'ea'};
+   const rows=['A','B'].map((name,i)=>({[axis]:name,value:String(10+i),...meta}));
+   Object.assign(report,{definition:{metric:id,groupBy:[axis]},title,scope:{period:original.scope.period,locations:[{name:'Chino'}]},
+     metrics:[{id,label:title,value:'21',...meta}],notices:[],charts:[{id,kind:'bar',title:title+' by '+axis,...meta,points:rows.map(row=>({...row,label:row[axis],key:row[axis]}))}],
+     tables:[{id,title,columns:[{id:axis,label:axis},{id:'value',label:'Value'}],rows}]});
+   await open(page);
+   const facts=page.locator('.report-highlights');
+   const box=await facts.boundingBox();
+   assert.ok(box && box.y>=0 && box.y+box.height<=844 && box.x+box.width<=width+1,id+' '+JSON.stringify(box));
+   assert.ok(await facts.locator('strong').isVisible(),id);
+   assert.ok(await page.getByRole('grid').isVisible(),id);
+  }
+ } finally {delete report.definition;Object.assign(report,original);await page.close();}
 });
