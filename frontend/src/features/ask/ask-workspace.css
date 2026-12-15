@@ -122,3 +122,33 @@
 .secondary-detail-overlay:has(.ask-history) { justify-content: flex-start; }
 .secondary-detail-overlay:has(.ask-history) .secondary-detail-modal { border-left: 0; border-right: 1px solid #e4e7ec; }
 .secondary-detail-content:has(> .ask-history) { display: flex; flex-direction: column; gap: 12px; overflow: hidden; }
+
+.pin-report-form { display: grid; gap: 16px; }
+.pin-report-form > label, .pin-report-form .reports-date-fields > label { display: grid; gap: 6px; min-width: 0; }
+.pin-report-form input:not([type="radio"]), .pin-report-form select { box-sizing: border-box; width: 100%; min-height: 44px; border: 1px solid #d5d8da; border-radius: 6px; padding: 8px; font: inherit; }
+.pin-report-form fieldset { border: 0; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 8px 20px; }
+.pin-report-form fieldset label { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+.pin-report-form p { margin: 0; color: #535b66; }
+.pin-report-form [role="alert"] { color: #b42318; }
+.pinned-report-heading { display: flex; justify-content: space-between; align-items: start; flex-wrap: wrap; gap: 16px; padding: 20px; }
+.pinned-report-heading h2 { margin: 0; overflow-wrap: anywhere; }
+.pinned-report-workspace { min-width: 0; }
+
+/* Shared inner report surface and compact icon actions. */
+.ask-report { margin: 16px; padding: 20px; border: 1px solid var(--report-line); border-radius: 16px; background: #fff; gap: 20px; }
+.ask-report-toolbar { display: flex; flex: 0 0 auto; align-items: center; gap: 4px; }
+.ask-report-toolbar .shared-icon-button, .pinned-report-heading .shared-icon-button { width: 44px; height: 44px; min-width: 44px; min-height: 44px; border-radius: 10px; }
+.ask-report-toolbar svg, .pinned-report-heading svg { width: 20px; height: 20px; }
+.ask-report-pin[aria-pressed="true"] { color: #0066cc; background: #eef6ff; }
+.ask-report-pin svg { transform-origin: 50% 90%; }
+.ask-report-pin.is-inserting svg { animation: ask-pin-insert .36s ease-out; }
+.ask-report-pin.is-pulling svg { animation: ask-pin-pull .24s ease-out; }
+@keyframes ask-pin-insert { 0% { transform: translateY(0); } 30% { transform: translateY(-5px) rotate(-18deg); } 70% { transform: translateY(2px); } 100% { transform: translateY(0); } }
+@keyframes ask-pin-pull { 0%, 100% { transform: translateY(0); } 40% { transform: translateY(-5px) rotate(16deg); } }
+.ask-toolbar-popover { z-index: 1200; min-width: 160px; max-width: calc(100vw - 24px); padding: 4px; border: 1px solid #e3e5e8; border-radius: 12px; background: #fff; color: #222; box-shadow: 0 8px 24px #0002; }
+.ask-toolbar-menu { outline: none; }
+.ask-toolbar-menu [role="menuitem"] { display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 8px; font-size: .875rem; cursor: pointer; text-decoration: none; color: inherit; outline: none; }
+.ask-toolbar-menu [data-focused] { background: #eef6ff; outline: 2px solid #0066cc; outline-offset: -2px; }
+.ask-toolbar-menu [data-disabled] { opacity: .5; cursor: default; }
+@media (max-width: 600px) { .ask-report { margin: 10px; padding: 16px; border-radius: 12px; } .ask-report > header { gap: 8px; } }
+@media (prefers-reduced-motion: reduce) { .ask-report-pin.is-inserting svg, .ask-report-pin.is-pulling svg { animation: none; } }

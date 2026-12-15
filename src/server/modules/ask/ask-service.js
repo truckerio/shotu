@@ -1,3 +1,4 @@
+import { authorizePinnedRun } from './ask-pins.service.js';
 import { authorizeProductModule } from '../access/product-module-access.service.js';
 import { listProductModuleAccessRules } from '../../db/repositories/product-module-access.repo.js';
 import { withReportReadTransaction } from '../reports/reports.service.js';
@@ -156,6 +157,16 @@ function currencyClarification(plan,originalQuestion,text,exchanges=[]) {
 }
 
 export async function executeAskQuestion(run,context,dependencies={}) {
+  if(run.input_context?.pinnedExecution) {
+    await authorizePinnedRun(run,context,dependencies);
+    const plan=run.input_context.pinnedExecution.plan;
+    return withReportReadTransaction(dependencies,async rawClient=>{
+      const client=budgetClient(rawClient,45000);
+      const scope=await authorizeAskScope({companyId:run.companyId,locationIds:plan.locationIds},context,{client});
+      const report=await executeAskPlan(plan,scope,context,{client});
+      return report.type==='unavailable' ? report : {type:'report',text:report.title || 'Report ready.',sources:report.sources || [],plan,report};
+    });
+  }
   const scope={companyId:run.companyId,locationIds:run.locationIds,timezone:run.timezone || 'UTC'};
   const latest=run.input_context?.latest || null;
   const currencyPlan=latest?.type==='clarification' && latest.pending?.requiredField==='currency' ? latest.pending.accessPlan : null;
@@ -443,7 +454,7 @@ export function askWorkerDependencies(dependencies={}) {
   return {
     claim:()=>repo.claimAskRun(dependencies.pool),
     currentContext:id=>currentAskContext(id,dependencies.pool),
-    authorize:(run,context,result)=>{requireCurrentChoiceAuthorization(result); return authorizeConversation(run,context,{...dependencies,financial:result?.type==='report' || result?.requiresFinancial,plans:result?.type==='report' ? [result.plan] : result?.pending?.accessPlan ? [result.pending.accessPlan] : [],records:result?.accessRecord ? [result.accessRecord] : [],lookups:result?.authorizationMetadata ? [result.authorizationMetadata] : [],recordLookups:recordAuthorization(result)});},
+    authorize:async(run,context,result)=>{await authorizePinnedRun(run,context,dependencies); requireCurrentChoiceAuthorization(result); return authorizeConversation(run,context,{...dependencies,financial:result?.type==='report' || result?.requiresFinancial,plans:result?.type==='report' ? [result.plan] : result?.pending?.accessPlan ? [result.pending.accessPlan] : [],records:result?.accessRecord ? [result.accessRecord] : [],lookups:result?.authorizationMetadata ? [result.authorizationMetadata] : [],recordLookups:recordAuthorization(result)});},
     interpret:(run,context)=>executeAskQuestion(run,context,dependencies),
     finish:(id,token,result)=>repo.finishAskRun(id,token,result,dependencies.pool),
     fail:(id,token,error)=>repo.failAskRun(id,token,error,dependencies.pool),

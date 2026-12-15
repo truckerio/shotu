@@ -1,10 +1,9 @@
+import { createHtmlToPdfRenderer } from "./src/server/print/html-to-pdf.js";
 import { startLocationTaxRefresh, stopLocationTaxRefresh } from "./src/server/modules/location-tax/location-tax-refresh.worker.js";
 import { createServer } from "node:http";
-import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { copyFile, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { basename, join, relative, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
 import { fileURLToPath } from "node:url";
 import crypto from "node:crypto";
 import { createInspectionPdfWriter } from "./src/server/print/inspection-print-archive.service.js";
@@ -190,14 +189,6 @@ function requestBodyLimit(req) {
 
 function readBody(req) {
   return readJsonBody(req, { maxBytes: requestBodyLimit(req) });
-}
-
-function run(command, args, options = {}) {
-  return new Promise((resolveRun) => {
-    execFile(command, args, { windowsHide: true, ...options }, (error, stdout, stderr) => {
-      resolveRun({ ok: !error, stdout, stderr, error });
-    });
-  });
 }
 
 function sanitizeCompanyId(name) {
@@ -486,46 +477,7 @@ async function markPdfGenerated(jobId, pdfPath) {
   });
 }
 
-function chromeExecutable() {
-  const pathCandidates = [
-    process.env.CHROME_PATH,
-    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-    "/Applications/Chromium.app/Contents/MacOS/Chromium",
-    "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
-    "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe",
-    "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe",
-  ].filter(Boolean);
-  const existingPath = pathCandidates.find((candidate) => existsSync(candidate));
-  return existingPath || "google-chrome";
-}
-
-async function renderHtmlToPdf(htmlPath, pdfPath) {
-  const userDataDir = join(tempDir, `chrome-${crypto.randomUUID()}`);
-  await mkdir(userDataDir, { recursive: true });
-  const result = await run(chromeExecutable(), [
-    "--headless=new",
-    "--no-sandbox",
-    "--disable-gpu",
-    "--disable-extensions",
-    "--disable-background-networking",
-    "--disable-component-update",
-    "--disable-dev-shm-usage",
-    "--disable-sync",
-    "--noerrdialogs",
-    "--no-first-run",
-    "--no-default-browser-check",
-    "--run-all-compositor-stages-before-draw",
-    "--print-to-pdf-no-header",
-    "--no-pdf-header-footer",
-    `--user-data-dir=${userDataDir}`,
-    `--print-to-pdf=${pdfPath}`,
-    pathToFileURL(htmlPath).href,
-  ], { timeout: 12_000 });
-  await rm(userDataDir, { recursive: true, force: true });
-  if (!result.ok && !existsSync(pdfPath)) {
-    throw new Error(result.stderr || result.stdout || "Chrome failed to render workorder PDF.");
-  }
-}
+const renderHtmlToPdf = createHtmlToPdfRenderer({ tempDir });
 
 async function writeWorkorderPdf(form, company, job, serials) {
   const date = new Date().toISOString().slice(0, 10);

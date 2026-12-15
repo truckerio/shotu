@@ -118,3 +118,16 @@ test('receipt and stock evidence links preserve a single selected yard and curre
  const quantityUrl=new URL(askSourceHref('received_quantity',{locationIds:['one']},{unit:'gal'}),'https://local.test');
  assert.equal(quantityUrl.searchParams.has('reportCurrency'),false);
 });
+
+test('Ask chooses by metric and axis across day, week, month and supplier groupings',()=>{
+ for (const grain of ['day','week','month']) {
+  const rows=['2026-06-01','2026-07-01'].map(day=>({[grain]:day,value:'3',unit:'hours',sampleCount:'1',weightSum:'10800'}));
+  const chartFor=metric=>presentAskReport({metric,label:'QA',rows,groupBy:[grain]}).charts[0];
+  assert.equal(chartFor('workorder_turnaround_hours').kind,'line');
+  assert.equal(chartFor('workorder_count').kind,'column');
+ }
+ const rows=['One','Two'].map(supplier=>({supplier,supplierId:supplier,unit:'USD',value:'1'}));
+ const result=presentAskReport({metric:'received_value',label:'QA',rows,groupBy:['supplier'],money:true});
+ assert.equal(result.charts[0].kind,'bar');
+ assert.deepEqual(result.charts[0].points.map(point=>point.filter.supplierId),['One','Two']);
+});

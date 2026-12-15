@@ -97,8 +97,7 @@ test("receipt exports display the report timezone and retain a labeled UTC CSV a
 // Exercise the same headless Chrome printing path as server.js, not an HTML mock.
 test("rendered receipt reports keep the closing note with a record and retain every row", async (t) => {
   const { execFileSync } = await import("node:child_process");
-  const { existsSync } = await import("node:fs");
-  const { pathToFileURL } = await import("node:url");
+  const { createHtmlToPdfRenderer } = await import("./html-to-pdf.js");
   const chrome = process.env.CHROME_PATH || (process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : "google-chrome");
   try { execFileSync(chrome, ["--version"], { stdio: "ignore" }); execFileSync("pdftotext", ["-v"], { stdio: "ignore" }); }
   catch { t.skip("Chrome and Poppler pdftotext are required for rendered PDF coverage"); return; }
@@ -118,10 +117,7 @@ test("rendered receipt reports keep the closing note with a record and retain ev
         supplier: { name: "DEMO Fleet Parts Supply" }, receivingLocation: { name: "DEMO — Chino shop" },
         part: { partNumber: `ROW-${String(i).padStart(3, "0")}`, description: count === 30 && i === 5 ? `${"long description ".repeat(150)}END-LONG-CONTENT` : i % 3 === 0 ? "DEMO ONLY — Commercial tire" : "DEMO ONLY — Fuel filter", manufacturer: "" },
       }));
-      const bytes = await renderReportPdf(report, { tempDir: dir, renderHtmlToPdf: async (html, pdf) => {
-        execFileSync(chrome, ["--headless=new", "--no-sandbox", "--disable-gpu", "--disable-extensions", "--disable-background-networking", "--disable-component-update", "--disable-dev-shm-usage", "--disable-sync", "--noerrdialogs", "--no-first-run", "--no-default-browser-check", "--run-all-compositor-stages-before-draw", "--print-to-pdf-no-header", "--no-pdf-header-footer", `--user-data-dir=${join(dir, `profile-${count}`)}`, `--print-to-pdf=${pdf}`, pathToFileURL(html).href], { stdio: "ignore", timeout: 30000 });
-        assert.ok(existsSync(pdf));
-      } });
+      const bytes = await renderReportPdf(report, { tempDir: dir, renderHtmlToPdf: createHtmlToPdfRenderer({ tempDir: dir, executable: chrome }) });
       const pdf = join(dir, `${count}.pdf`);
       await writeFile(pdf, bytes);
       const pages = execFileSync("pdftotext", ["-layout", pdf, "-"], { encoding: "utf8" }).split("\f").filter((page) => page.trim());

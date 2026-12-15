@@ -1,3 +1,4 @@
+import { askChartKind } from '../../../../shared/ask-chart.js';
 import { addFraction, divideFraction, fraction, formatMinorUnits, multiplyFraction, parseFinancialDecimal, roundHalfUp, isSupportedFinancialCurrency } from '../customer-documents/financial-money.js';
 import { askCalendarActionPeriod, calendarGrains } from './ask-report-operators.js';
 
@@ -86,7 +87,7 @@ export function presentAskReport({metric,label,rows,groupBy,money=false,order,pe
   const displayLabel=priceMetrics.has(metric)?`${label} · ${unitRows[0].pricePart}`:label;
   const meta=money?{currency:unit==='Unknown'?undefined:unit}:{unit};
   if (!distinctJobs) summaries.push({id:`${metric}:${unitKey}`,label:displayLabel,value:total(unitRows,metric),unknownCount:unitRows.reduce((sum,row)=>sum+BigInt(row.unknownCount||0),0n).toString(),...meta});
-  const axes=[...calendarGrains,'yard','part','partFamily','vehicle',...(priceMetrics.has(metric)?['supplier']:[])].filter(axis=>groupBy.includes(axis));
+  const axes=[...calendarGrains,'yard','part','partFamily','vehicle','supplier'].filter(axis=>groupBy.includes(axis));
   for(const axis of axes) {
    const other=groupBy.filter(key=>key!=='yard'&&key!==axis);
    const series=new Map();
@@ -103,7 +104,7 @@ export function presentAskReport({metric,label,rows,groupBy,money=false,order,pe
     if(distinctJobs && [...buckets.values()].some(bucket=>bucket.rows.length>1)) continue;
     const timeAxis=calendarGrains.includes(axis);
     const points=[...buckets.entries()].map(([id,bucket])=>({key:String(id),label:bucket.label,value:total(bucket.rows,metric),...(timeAxis?{grain:axis}:{}),...((filter=>filter?{filter}:{})(actionFilter(bucket.rows[0],groupBy,unit,money,priceMetrics.has(metric)?priceUnits.get(unitRows[0].pricePartId).size:units.size,period))),...(bucket.rows.some(row=>Number(row.unknownCount||0)>0)?{valueStatus:'partial'}:{})})).sort((a,b)=>['value_desc','value_asc'].includes(order)&&!timeAxis?compareAskValues(a,b,order):a.label.localeCompare(b.label));
-    charts.push({id:`${metric}:${unitKey}:${axis}:${key}`,kind:'bar',title:`${displayLabel} by ${axis==='partFamily'?'part family':axis}${entry.suffix?` · ${entry.suffix}`:''}`,...meta,points});
+    charts.push({id:`${metric}:${unitKey}:${axis}:${key}`,kind:askChartKind(metric,points),title:`${displayLabel} by ${axis==='partFamily'?'part family':axis}${entry.suffix?` · ${entry.suffix}`:''}`,...meta,points});
    }
   }
  }

@@ -13,16 +13,16 @@ after(async()=>{await browser?.close();await new Promise(r=>server.close(r));});
 async function open(page){await page.goto(base);if(await page.getByRole('button',{name:'History',exact:true}).count()) await page.getByRole('button',{name:'History',exact:true}).click();await page.getByRole('button',{name:'Saved report',exact:true}).click();await page.getByRole('button',{name:kind==='report'?'View report':'View results',exact:true}).click();}
 for(const width of [1440,390,320])test(`report is answer-first with accessible supporting details at ${width}px`,async()=>{
  kind='report';calls=[];const page=await browser.newPage({viewport:{width,height:width<700?844:900},reducedMotion:'reduce'});
- try{await open(page);const region=page.getByRole('region',{name:'Report',exact:true});await region.getByRole('heading',{name:title,exact:true}).waitFor();assert.equal(await region.locator('.reports-chart:visible').count(),1,'One primary chart, not repeated chart sections');assert.equal(await region.getByRole('grid').count(),0,'Raw rows are closed initially');await region.getByText('Partial data',{exact:true}).waitFor({timeout:1000});assert.ok(await region.getByText('Unknown',{exact:true}).isVisible());assert.equal(await region.getByText(report.notices[0],{exact:true}).isVisible(),false);assert.equal(await region.getByRole('link',{name:'CSV',exact:true}).getAttribute('href'),'/api/ask/runs/run/export?format=csv');
+ try{await open(page);const region=page.getByRole('region',{name:'Report',exact:true});await region.getByRole('heading',{name:title,exact:true}).waitFor();assert.equal(await region.locator('.reports-chart:visible').count(),1,'One primary chart, not repeated chart sections');assert.equal(await region.getByRole('grid').count(),0,'Raw rows are closed initially');await region.getByText('Partial data',{exact:true}).waitFor({timeout:1000});assert.ok(await region.getByText('Unknown',{exact:true}).isVisible());assert.equal(await region.getByText(report.notices[0],{exact:true}).isVisible(),false);await region.getByRole('button',{name:'Export report',exact:true}).click();assert.equal(await page.getByRole('menuitem',{name:'Export CSV',exact:true}).getAttribute('href'),'/api/ask/runs/run/export?format=csv');await page.keyboard.press('Escape');
  await region.locator('summary').filter({hasText:'View details'}).press('Enter');assert.equal(await region.getByRole('grid').count(),1);assert.ok(await region.getByRole('grid').getByText('9,792.19',{exact:false}).isVisible());
  await region.locator('summary').filter({hasText:'About this report'}).press('Enter');assert.ok(await region.getByText(report.notices[0],{exact:true}).isVisible());assert.ok(await region.getByText('America/Los_Angeles',{exact:false}).count());
  await region.locator('summary').filter({hasText:'More charts'}).click();assert.equal(await region.locator('.reports-chart:visible').count(),3);
  const size=await page.evaluate(()=>({width:innerWidth,page:document.documentElement.scrollWidth}));assert.ok(size.page<=size.width,JSON.stringify(size));
- const exportRows=await region.locator('.ask-export>a,.ask-export>button').evaluateAll(els=>els.map(el=>Math.round(el.getBoundingClientRect().y)));assert.equal(new Set(exportRows).size,1,'Report actions stay on one compact row');
- const targets=await region.locator('summary,.ask-export>a,.ask-export>button').evaluateAll(els=>els.map(el=>el.getBoundingClientRect().height));assert.ok(targets.every(height=>height>=44),JSON.stringify(targets));
+ const exportRows=await region.locator('.ask-report-toolbar>button').evaluateAll(els=>els.map(el=>Math.round(el.getBoundingClientRect().y)));assert.equal(new Set(exportRows).size,1,'Report actions stay on one compact row');
+ const targets=await region.locator('summary,.ask-report-toolbar>button').evaluateAll(els=>els.map(el=>el.getBoundingClientRect().height));assert.ok(targets.every(height=>height>=44),JSON.stringify(targets));
  }finally{await page.close();}
 });
-test('primary chart keeps its original action index after presentation selection',async()=>{kind='report';calls=[];const page=await browser.newPage({viewport:{width:1440,height:900}});try{await open(page);const sent=page.waitForResponse(response=>new URL(response.url()).pathname.endsWith('/messages'));await page.getByRole('button',{name:'Day 3',exact:true}).click();await sent;const action=calls.find(c=>c.path.endsWith('/messages'));assert.equal(action?.body.choiceId,'report:run:1:2');}finally{await page.close();}});
+test('primary chart keeps its original action index after presentation selection',async()=>{kind='report';calls=[];const page=await browser.newPage({viewport:{width:1440,height:900}});try{await open(page);const sent=page.waitForResponse(response=>new URL(response.url()).pathname.endsWith('/messages'));await page.getByText('View exact values',{exact:true}).click();await page.getByRole('button',{name:'Day 3',exact:true}).click();await sent;const action=calls.find(c=>c.path.endsWith('/messages'));assert.equal(action?.body.choiceId,'report:run:1:2');}finally{await page.close();}});
 test('record results retain immediate rows without opening report data disclosure',async()=>{kind='record_lookup';const page=await browser.newPage({viewport:{width:390,height:844}});try{await open(page);const region=page.getByRole('region',{name:'Results',exact:true});assert.equal(await region.getByRole('grid').count(),1);assert.equal(await region.locator('summary').filter({hasText:'View details'}).count(),0);assert.ok(await region.getByText(report.notices[0],{exact:true}).isVisible(),'Record coverage and truncation notices remain visible');}finally{kind='report';await page.close();}});
 
 test('a longer comparison series does not replace the selected period primary chart',async()=>{
@@ -35,4 +35,38 @@ test('archive and fill evidence caveats stay visible without structured partial 
  const previous={...report};kind='report';
  const cases=[{id:'odoo_service_order_count',definition:{metric:'odoo_service_order_count'},notice:'No successful Odoo history sync is recorded.'},{id:'baseline:fill_events',definition:{metrics:['received_value','fill_events']},notice:'Some fill entries need review after their workorder source changed. They are excluded from these confirmed totals; open Fill history to reconcile them.'}];
  try{for(const entry of cases){report.definition=entry.definition;report.metrics=[{id:entry.id,label:'Recorded count',value:'5',unit:'orders',unknownCount:'0'}];report.charts=[];report.tables=[{id:entry.id,title:'Evidence',columns:[{id:'value',label:'Count'}],rows:[{id:'one',value:'5'}]}];report.notices=[entry.notice];const page=await browser.newPage({viewport:{width:390,height:844}});try{await open(page);const region=page.getByRole('region',{name:'Report',exact:true});assert.ok(await region.getByText(entry.notice,{exact:true}).isVisible(),entry.id);}finally{await page.close();}}}finally{Object.assign(report,previous);delete report.definition;}
+});
+
+test('saved Ask daily totals render as columns and keyboard actions keep the source index',async()=>{
+ kind='report';calls=[];
+ const page=await browser.newPage({viewport:{width:390,height:844}});
+ try {
+  await open(page);
+  const chart=page.locator('.ask-report .reports-chart:visible');
+  assert.equal(await chart.locator('.reports-day-bar').count(),4);
+  const slider=chart.getByRole('slider');
+  await slider.press('Home');
+  await slider.press('ArrowRight');
+  assert.match(await slider.getAttribute('aria-valuetext'),/Day 2.*101/);
+  const sent=page.waitForResponse(response=>new URL(response.url()).pathname.endsWith('/messages'));
+  await slider.press('Enter');
+  await sent;
+  assert.equal(calls.find(c=>c.path.endsWith('/messages')).body.choiceId,'report:run:1:1');
+ }finally{await page.close();}
+});
+
+test('price trends leave unknown values open and category comparisons stay horizontal',async()=>{
+ const original=report.charts;
+ kind='report';
+ report.charts=[{...original[1],id:'received_unit_cost:USD:day:[]',points:original[1].points.map((p,i)=>({...p,value:i===1?null:p.value}))},
+  {...original[0],points:Array.from({length:6},(_,i)=>({key:String(i),label:'Shop '+i,value:String(i)}))}];
+ const page=await browser.newPage();
+ try{
+  await open(page);
+  const chart=page.locator('.ask-report .reports-chart:visible').first();
+  assert.equal(await chart.locator('.reports-line-chart circle').count(),3);
+  assert.equal((await chart.locator('path').getAttribute('d')).match(/M/g).length,2);
+  await page.getByText('More charts',{exact:true}).click();
+  assert.equal(await page.locator('.reports-bar:visible').count(),6);
+ }finally{report.charts=original;await page.close();}
 });

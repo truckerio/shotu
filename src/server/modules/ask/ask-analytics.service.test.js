@@ -142,3 +142,18 @@ test('missing actual usage cost currency identifies the same resumable required 
  const result=await executeAskPlan({...plan,metric:'consumed_known_cost',groupBy:[]},scope,context,{client:{query:()=>assert.fail('Missing currency cannot query cost rows')}});
  assert.equal(result.requiredField,'currency');assert.equal(result.type,'unavailable');
 });
+
+test('monthly purchases keep a single exact total and expose dated columns without inventing inactive days',async()=>{
+ const c=client([
+  {group_day:'2026-12-04',day_id:'2026-12-04',unit:'USD',value:'10.30',unknown_count:'1'},
+  {group_day:'2026-12-01',day_id:'2026-12-01',unit:'USD',value:'5.21',unknown_count:'0'},
+ ]);
+ const result=await executeAskPlan({...plan,metric:'received_value',period:{from:'2026-12-01',to:'2026-12-31'},groupBy:[]},scope,context,{client:c});
+ assert.equal(result.tables[0].rows.length,1);
+ assert.equal(result.metrics[0].value,'15.51');
+ assert.equal(result.metrics[0].unknownCount,'1');
+ assert.equal(result.charts[0]?.kind,'column');
+ assert.deepEqual(result.charts[0].points.map(p=>p.label),['2026-12-01','2026-12-04']);
+ assert.equal(result.charts[0].points[1].valueStatus,'partial');
+ assert.deepEqual(result.charts[0].points[1].filter,{period:{from:'2026-12-04',to:'2026-12-04'},currency:'USD'});
+});

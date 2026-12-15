@@ -61,7 +61,7 @@ export async function getAskConversation(id, ownerId, pool = getPool()) {
   return (await pool.query('select * from ask_conversations where id=$1 and owner_id=$2', [id,ownerId])).rows[0] || null;
 }
 export async function listAskConversations(ownerId, companyId, pool = getPool()) {
-  return (await pool.query('select * from ask_conversations where owner_id=$1 and company_id=$2 order by updated_at desc limit 100', [ownerId,companyId])).rows;
+  return (await pool.query("select * from ask_conversations where owner_id=$1 and company_id=$2 and kind='chat' order by updated_at desc limit 100", [ownerId,companyId])).rows;
 }
 export async function getAskMessages(conversationId, pool = getPool()) {
   return (await pool.query('select * from (select * from ask_messages where conversation_id=$1 order by created_at desc,id desc limit 500) recent order by created_at,id', [conversationId])).rows;

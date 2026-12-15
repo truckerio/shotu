@@ -18,7 +18,7 @@ import {
 test("report route state restores only an accessible shop and preserves report filters", () => {
   const shops = [{ id: "first" }, { id: "second" }];
   assert.deepEqual(reportRouteState(new URLSearchParams("reportLocation=second&reportView=prices&reportPart=part-1&reportPage=3"), shops), {
-    locationId: "second", unavailableLocation: false, tab: "reports", view: "prices", from: "", to: "", partId: "part-1", partQuery: "", supplierId: "", minUnitPrice: "", currency: "", page: 3,
+    pinId: "", locationId: "second", unavailableLocation: false, tab: "reports", view: "prices", from: "", to: "", partId: "part-1", partQuery: "", supplierId: "", minUnitPrice: "", currency: "", page: 3,
   });
   assert.equal(reportRouteState(new URLSearchParams("reportLocation=missing"), shops).locationId, "");
   assert.equal(reportRouteState(new URLSearchParams("reportLocation=missing"), shops).unavailableLocation, true);
@@ -114,4 +114,12 @@ test("workorder back navigation returns admins to Operations", () => {
   assert.equal(workspaceSearchForRole("admin"), "?adminView=operations");
   assert.equal(workspaceSearchForRole("office"), "");
   assert.equal(workspaceSearchForRole("mechanic"), "");
+});
+
+test("pinned report route retains built-in scope and selection separately", () => {
+  const state = reportRouteState(new URLSearchParams("reportPin=pin-one&reportView=prices&reportSupplier=supplier&reportFrom=2026-12-01"), [{id:"yard"}]);
+  assert.equal(state.pinId, "pin-one");
+  assert.equal(state.view, "prices");
+  assert.equal(state.supplierId, "supplier");
+  assert.equal(state.from, "2026-12-01");
 });

@@ -90,6 +90,14 @@ test('stock and workorder totals reconcile on isolated temporary records', {skip
   assert.equal(receiptValue.tables[0].rows[0].value,'7.82');
   assert.equal(receiptValue.metrics[0].value,'7.82');
   assert.equal(receiptValue.charts.find(chart=>chart.title.includes('by day')).points[0].value,'7.82');
+  await db.query('savepoint monthly_summary');
+  await db.query(`insert into inventory_purchase_deliveries values ('10000000-0000-4000-8000-000000000051',$1,$2,'10000000-0000-4000-8000-000000000002','posted','2026-12-02Z')`,[companyId,yard]);
+  await db.query(`insert into inventory_purchase_delivery_lines values ('10000000-0000-4000-8000-000000000052',$1,'10000000-0000-4000-8000-000000000051','10000000-0000-4000-8000-000000000003','10000000-0000-4000-8000-000000000005',2,'gal')`,[companyId]);
+  const summary=await run('received_value');
+  assert.deepEqual(summary.tables[0].rows.map(row=>row.value),['12.82']);
+  assert.equal(summary.charts[0].kind,'column');
+  assert.deepEqual(summary.charts[0].points.map(p=>[p.key,p.value]),[['2026-12-01','7.82'],['2026-12-02','5.00']]);
+  await db.query('rollback to savepoint monthly_summary');
   // Re-executing a saved definition (Refresh) rebuilds receipt links from current authorized scope.
   const refreshedReceipts=await executeAskPlan({...base,metric:'received_value',currency:'USD',groupBy:['day','supplier'],filters:{partId:part,supplierId:'10000000-0000-4000-8000-000000000001'}},scope,context,{client,authorizeProductModule:async()=>({})});
   const refreshedRow=refreshedReceipts.tables[0].rows[0];

@@ -11,6 +11,8 @@ import { reportRouteState, replaceReportRoute } from "../../app/routes/route-sta
 import { InventoryReports } from "../inventory/InventoryReports.jsx";
 import { drilldownPeriod } from "./report-period.js";
 import { formatReportMoney, ReportChart, ReportSparkline } from "./ReportChart.jsx";
+import { PinnedReportWorkspace } from "../ask/PinnedReportWorkspace.jsx";
+import { usePinnedReports } from "../ask/pinned-reports.js";
 import { AskWorkspace } from "../ask/AskWorkspace.jsx";
 import "./reports-workspace.css";
 
@@ -170,6 +172,8 @@ export function ReportsWorkspace({ locations = [] }) {
   const readRoute = useCallback(() => reportRouteState(undefined, locations), [locations]);
   const [state, setState] = useState(readRoute);
   const [result, setResult] = useState(null); const [error, setError] = useState(""); const [busy, setBusy] = useState(false); const [exportBusy, setExportBusy] = useState(false); const requestRef = useRef(0); const controllerRef = useRef(null);
+  const selectedPinId = state.pinId;
+  const setSelectedPinId = useCallback((pinId, expectedPinId) => setState(current => { if (expectedPinId && current.pinId !== expectedPinId) return current; const next = { ...current, pinId: pinId || "" }; replaceReportRoute(next); return next; }), []);
   const [daySelection, setDaySelection] = useState(null);
   const [dayResult, setDayResult] = useState(null);
   const cancel = useCallback(() => { requestRef.current += 1; controllerRef.current?.abort(); controllerRef.current = null; setBusy(false); }, []);
@@ -181,6 +185,16 @@ export function ReportsWorkspace({ locations = [] }) {
   }, [locations]);
   const update = useCallback((patch) => { setDaySelection(null); cancel(); setResult(null); setState((current) => { const next = { ...current, ...patch, unavailableLocation: false, page: patch.page === undefined && Object.keys(patch).some((key) => key !== "page") ? 1 : patch.page ?? current.page }; replaceReportRoute(next); return next; }); }, [cancel]);
   const definition = useMemo(() => definitionFor(state, locations), [state, locations]);
+  const pinCompanyId = definition.companyId;
+  const { pins, error: pinsError, loading: pinsLoading, refresh: refreshPins } = usePinnedReports(pinCompanyId);
+  const selectedPin = pins.find(pin => pin.id === selectedPinId);
+  const previousPinCompany = useRef(pinCompanyId);
+  useEffect(() => {
+    if (!pinCompanyId) return;
+    const previousCompanyId = previousPinCompany.current;
+    previousPinCompany.current = pinCompanyId;
+    if (previousCompanyId && previousCompanyId !== pinCompanyId) setSelectedPinId(null);
+  }, [pinCompanyId, setSelectedPinId]);
   const selectedLocation = locations.find((location) => location.id === state.locationId);
   const isStockView = state.view === "stock" || state.view === "stock-cost";
   const scopedStockPeriod = stockPeriod(state);
@@ -210,7 +224,7 @@ export function ReportsWorkspace({ locations = [] }) {
       if (sequence === requestRef.current) setBusy(false);
     }
   }, [cancel, definition, state.view]);
-  useEffect(() => { if (state.tab === "reports" && !isStockView && !state.unavailableLocation && !(state.view === "prices" && !state.partId)) void run(); }, [isStockView, run, state.partId, state.tab, state.unavailableLocation, state.view]);
+  useEffect(() => { if (!selectedPinId && state.tab === "reports" && !isStockView && !state.unavailableLocation && !(state.view === "prices" && !state.partId)) void run(); }, [selectedPinId, isStockView, run, state.partId, state.tab, state.unavailableLocation, state.view]);
   const activeDay = daySelection?.source === result ? daySelection : null;
   useEffect(() => {
     if (!activeDay) return;
@@ -273,13 +287,14 @@ export function ReportsWorkspace({ locations = [] }) {
         <button type="button" role="tab" id="reports-tab-ask" aria-controls={state.tab === "ask" ? "reports-content-ask" : undefined} tabIndex={state.tab === "ask" ? 0 : -1} aria-selected={state.tab === "ask"} onClick={() => update({ tab: "ask" })}>Ask</button>
       </div>
       {state.tab === "reports" ? <div className="reports-toolbar-actions">
-        <div className="reports-view"><Dropdown aria-label="Report view" value={state.view} onChange={(event) => { const view = event.target.value; update({ view, ...(["stock", "stock-cost"].includes(view) ? { tab: "reports" } : {}) }); }}>{VIEWS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</Dropdown></div>
-        {filters}
-        {result ? <MenuTrigger><AriaButton className="reports-export-trigger" isDisabled={exportBusy || Boolean(detail && !detail.result)}>Export <span aria-hidden="true">⌄</span></AriaButton><Popover className="reports-export-popover" placement="bottom end"><Menu aria-label="Export report"><MenuItem onAction={() => download("csv")}>Export CSV</MenuItem><MenuItem onAction={() => download("pdf")}>Export PDF</MenuItem></Menu></Popover></MenuTrigger> : null}
+        <div className="reports-view"><Dropdown aria-label="Report view" value={selectedPinId ? `pin:${selectedPinId}` : state.view} onChange={(event) => { const view = event.target.value; if (view.startsWith("pin:")) { cancel(); setSelectedPinId(view.slice(4)); return; } setSelectedPinId(null); update({ view, ...(["stock", "stock-cost"].includes(view) ? { tab: "reports" } : {}) }); }}><optgroup label="Reports">{VIEWS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</optgroup>{pins.length ? <optgroup label="Your reports"><option disabled value="your-reports-heading">Your reports</option>{pins.map(pin => <option key={pin.id} value={`pin:${pin.id}`}>{pin.name}</option>)}</optgroup> : null}</Dropdown></div>
+        {!selectedPinId ? filters : null}
+        {!selectedPinId && result ? <MenuTrigger><AriaButton className="reports-export-trigger" isDisabled={exportBusy || Boolean(detail && !detail.result)}>Export <span aria-hidden="true">⌄</span></AriaButton><Popover className="reports-export-popover" placement="bottom end"><Menu aria-label="Export report"><MenuItem onAction={() => download("csv")}>Export CSV</MenuItem><MenuItem onAction={() => download("pdf")}>Export PDF</MenuItem></Menu></Popover></MenuTrigger> : null}
       </div> : null}
     </header>
+    {pinsError ? <p role="alert">{pinsError} <Button onClick={refreshPins}>Retry your reports</Button></p> : null}
     {state.unavailableLocation ? <p role="alert">This shop is unavailable. Choose a shop.</p> : null}
-    {state.tab === "reports" ? <div className="reports-active-filters" aria-label="Report scope">
+    {state.tab === "reports" && !selectedPinId ? <div className="reports-active-filters" aria-label="Report scope">
       <span>{selectedLocation?.name || "Choose a shop"}</span>
       {isStockView ? <><span>{scopedStockPeriod.from} – {scopedStockPeriod.to}</span>{state.view === "stock-cost" ? <span>Cost currency {state.currency || "USD"}</span> : null}</> : <><span>{state.from || ISO_MONTH_START} – {state.to || ISO_TODAY}</span>
         {state.currency || state.view === "expensive" ? <button type="button" onClick={() => state.view !== "expensive" && update({ currency: "" })} disabled={state.view === "expensive"} aria-label={`Currency ${state.currency || "USD"}${state.view !== "expensive" ? ", clear filter" : ""}`}>{state.currency || "USD"}{state.view !== "expensive" ? <span aria-hidden="true"> ×</span> : null}</button> : <span>All currencies</span>}
@@ -289,13 +304,13 @@ export function ReportsWorkspace({ locations = [] }) {
       </>}
     </div> : null}
     <div className="reports-tab-content" role="tabpanel" id={`reports-content-${state.tab}`} aria-labelledby={`reports-tab-${state.tab}`}>
-    {state.tab === "reports" && error ? <p className="reports-error" role="alert">{error}</p> : null}
-    {state.tab === "reports" && busy ? <p className="reports-loading" role="status">Loading report…</p> : null}
-    {state.tab === "ask" ? <AskWorkspace locations={locations} companyId={definition.companyId} locationIds={definition.locationIds} period={isStockView ? scopedStockPeriod : { from: definition.period.from, to: definition.period.to }} currency={isStockView ? (state.view === "stock-cost" ? state.currency || "USD" : undefined) : definition.filters.currency} initialFilters={isStockView ? {} : { ...(definition.filters.catalogPartId ? { partId: definition.filters.catalogPartId } : {}), ...(definition.filters.supplierId ? { supplierId: definition.filters.supplierId } : {}) }} /> : <>
+    {state.tab === "reports" && !selectedPinId && error ? <p className="reports-error" role="alert">{error}</p> : null}
+    {state.tab === "reports" && !selectedPinId && busy ? <p className="reports-loading" role="status">Loading report…</p> : null}
+    {state.tab === "ask" ? <AskWorkspace locations={locations} companyId={definition.companyId} locationIds={definition.locationIds} period={isStockView ? scopedStockPeriod : { from: definition.period.from, to: definition.period.to }} currency={isStockView ? (state.view === "stock-cost" ? state.currency || "USD" : undefined) : definition.filters.currency} initialFilters={isStockView ? {} : { ...(definition.filters.catalogPartId ? { partId: definition.filters.catalogPartId } : {}), ...(definition.filters.supplierId ? { supplierId: definition.filters.supplierId } : {}) }} /> : selectedPinId ? selectedPin ? <PinnedReportWorkspace key={`${pinCompanyId}:${selectedPin.id}:${selectedPin.updatedAt}`} pin={selectedPin} onChanged={refreshPins} onUnpinned={() => { setSelectedPinId(null, selectedPin.id); refreshPins(); }} /> : <p role={pinsLoading || !pinCompanyId ? "status" : "alert"}>{pinsLoading || !pinCompanyId ? "Loading pinned report…" : "This pinned report is unavailable. Choose another report."}{!pinsLoading && pinCompanyId ? <Button onClick={() => setSelectedPinId(null)}>Back to reports</Button> : null}</p> : <>
       {isPriceHistory && !state.partId ? <p className="reports-empty" role="status">Choose a part in Filters to see its recorded price history.</p> : null}
       {isStockView ? <InventoryReports embedded locations={locations} locationId={state.locationId} onLocationChange={(locationId) => update({ locationId })} period={scopedStockPeriod} timezone={Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"} usageView={state.view === "stock-cost" ? "cost" : "usage"} currency={state.currency || "USD"} /> : null}
     </>}
-    {state.tab === "reports" && result ? <ReportResultRenderer result={result} onPageChange={changePage} onPointAction={openPoint} detail={detail} onClearDay={() => setDaySelection(null)} /> : null}
+    {state.tab === "reports" && !selectedPinId && result ? <ReportResultRenderer result={result} onPageChange={changePage} onPointAction={openPoint} detail={detail} onClearDay={() => setDaySelection(null)} /> : null}
     </div>
   </section>;
 }

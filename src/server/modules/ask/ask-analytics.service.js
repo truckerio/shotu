@@ -285,23 +285,31 @@ export async function executeAskPlan(plan,scope,context,dependencies={}) {
    }
  }
  let rows=[]; const metric=ASK_CAPABILITIES[plan.metric];
+ // Read short purchase summaries once at day precision. Keep the requested
+ // table, filters and saved plan at their original level of aggregation.
+ const days=(Date.parse(plan.period.to)-Date.parse(plan.period.from))/86400000;
+ const dailySummary=['received_value','received_quantity'].includes(plan.metric)
+   && !plan.groupBy.length && days>0 && days<31;
+ const queryPlan=dailySummary ? {...plan,groupBy:['day']} : plan;
  const allYards=plan.metric==='consumed_jobs' && !plan.groupBy.includes('yard') && authorized.locations.length>1;
  for(const location of allYards?[{id:authorized.locationIds,name:'All selected yards'}]:authorized.locations) {
   const values=[authorized.companyId,location.id,plan.period.from,plan.period.to,plan.timezone,plan.currency||null,plan.filters?.partId||null,(plan.metric.startsWith('received_')?plan.filters?.supplierId:plan.filters?.vehicleId)||null,familyMatch?.partIds || null,plan.filters?.assetType || null];
   if (plan.metric==='received_value') values.push(currencyCodes,currencyDigits);
-  const result=await client.query(queryFor(plan,allYards),values);
+  const result=await client.query(queryFor(queryPlan,allYards),values);
   if (!useAskRowBudget(dependencies,result.rows.length)) return unavailable('This report exceeds the 5,000-row result limit. Narrow the period or filters.');
   if (plan.metric==='consumed_quantity' || plan.metric==='consumed_known_cost') {
     const fills=await readAskFillConsumptionRows(plan,authorized.companyId,location.id,client,familyMatch?.partIds);
     if (!useAskRowBudget(dependencies,fills.rows.length)) return unavailable('This report exceeds the 5,000-row result limit. Narrow the period or filters.');
     result.rows.push(...fills.rows);
   }
-  for(const row of result.rows) rows.push({id:`${location.id}:${rows.length}`,yard:location.name,yardId:allYards?undefined:location.id,...Object.fromEntries(plan.groupBy.filter(x=>x!=='yard').flatMap(key=>[[key,row[`group_${key}`] ?? 'Unassigned'],[`${key}Id`,row[`${key}_id`] ?? null]])),unit:row.unit ?? 'Unknown',value:row.value===null?null:String(row.value),unknownCount:String(row.unknown_count || '0'),...(row.sample_count!==undefined?{sampleCount:row.sample_count,weightSum:row.weight_sum}:{})});
+  for(const row of result.rows) rows.push({id:`${location.id}:${rows.length}`,yard:location.name,yardId:allYards?undefined:location.id,...Object.fromEntries(queryPlan.groupBy.filter(x=>x!=='yard').flatMap(key=>[[key,row[`group_${key}`] ?? 'Unassigned'],[`${key}Id`,row[`${key}_id`] ?? null]])),unit:row.unit ?? 'Unknown',value:row.value===null?null:String(row.value),unknownCount:String(row.unknown_count || '0'),...(row.sample_count!==undefined?{sampleCount:row.sample_count,weightSum:row.weight_sum}:{})});
  }
  const money=plan.metric==='received_value'||plan.metric==='consumed_known_cost';
  const columns=[{id:'yard',label:'Yard'},...plan.groupBy.filter(x=>x!=='yard').map(x=>({id:x,label:x==='partFamily'?'Part family':x[0].toUpperCase()+x.slice(1)})),{id:'value',label:metric.label,format:money?'money':'quantity'},{id:'unit',label:money?'Currency':'Unit'},{id:'unknownCount',label:'Rows with unknown cost'}];
  const missingCost=rows.reduce((sum,row)=>sum+BigInt(row.unknownCount||0),0n);
  const notices=[...(missingCost>0n?[`${missingCost} rows have unknown or incomplete cost; known subtotals exclude missing amounts.`]:[]),metric.source+'. Results are grouped by yard and unit or currency.',...(money?['Known amounts exclude missing costs; rows with unknown cost are shown separately. No currency conversion is performed.',...(plan.metric==='received_value'?['Purchase values round each receipt line to its currency precision before summing, matching Reports. Unsupported currencies have unknown values.']:[])]:[]),...(plan.metric.startsWith('received_')?['Only posted purchase-order deliveries are included; opening balances and direct receipts are excluded.']:plan.metric.startsWith('consumed_')?['Only recorded actual usage with install or consumption evidence is included. Individual physical fills are reported separately from explicit fill records.']:plan.metric.startsWith('stock_')?['Current local-authority stock snapshot, not a historical balance; held stock is not included.']:plan.metric==='workorder_turnaround_hours'?['Closed workorders grouped by close date; duration is from creation to closure. Missing or invalid timestamps are excluded.']:plan.metric==='service_plan_count'?['Plans are grouped by creation date and current state. Due status is not inferred; mileage and policy evidence are required.']:plan.metric==='workorder_count'?['Workorders are grouped by creation date and current status.']:plan.metric==='inspection_due_count'?['Open inspections with a recorded due date at or before the current time, grouped by due date. Missing due dates are excluded.']:['Inspections are grouped by request date and current status; due and missing-mileage status are not inferred.'])];
+ const dailyRows=dailySummary ? aggregateAskRows(rows,['day'],plan.metric) : [];
+ if (dailySummary) rows=rows.map(({day,dayId,...summary})=>summary);
  rows=aggregateAskRows(rows,plan.groupBy,plan.metric);
  const includesFills=plan.metric==='consumed_quantity'||plan.metric==='consumed_known_cost';
  if(includesFills) notices.push('Actual usage includes workorder consumption and explicitly recorded standalone fills, excluding corrected fills. Workorders use their usage date; fills use their physical occurrence date. Jobs with usage counts workorders only.');
@@ -311,5 +319,9 @@ export async function executeAskPlan(plan,scope,context,dependencies={}) {
  for (const row of rows) if(!includesFills) row.href=askSourceHref(plan.metric,sourcePlan,row);
  const orderedRows=orderAskRows(rows,plan.order);
  const presentation=presentAskReport({metric:plan.metric,label:metric.label,rows,groupBy:plan.groupBy,money,order:plan.order,period:plan.period});
+ if (dailySummary) {
+  const daily=presentAskReport({metric:plan.metric,label:metric.label,rows:dailyRows,groupBy:['day'],money,period:plan.period});
+  presentation.charts=daily.charts.filter(chart=>chart.points.length>1);
+ }
  return {title:metric.label,scope:{companyId:authorized.companyId,companyName:authorized.company.name,locations:authorized.locations,period:plan.period,timezone:plan.timezone,currency:plan.currency||undefined,assetType:plan.filters?.assetType,family:familyMatch?.family.label},...presentation,tables:[{id:plan.metric,title:metric.label,columns,rows:orderedRows}],notices,sources:[{label:metric.source,href:askSourceHref(plan.metric,sourcePlan)},...(includesFills?authorized.locations.map(location=>({label:`Recorded physical fills · ${location.name}`,href:askFillSourceHref(plan,{yardId:location.id})})):[])],definition:plan,asOf:new Date().toISOString()};
 }

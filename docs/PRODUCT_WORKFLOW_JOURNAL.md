@@ -1819,3 +1819,134 @@ hashes preserved. Tire mileage remains deferred/offbydefault FUT-001 in
 docs/FUTURE_UPDATES.md. Earlier savedreports need report Refresh for corrected
 links; no historical values silently changed on reads. Final parity/deployment/CI
 evidence retained in private ask-staging-delivery-20261213 task.
+
+2026-12-14 — Pinned reports baseline and agreed local implementation.
+Environment: signed-in localhost4174 disposable DEMO office; original4173 untouched.
+Live Ask saved full-month supplier report opens USD750 with charts, exact daily
+values, details, Refresh and CSV/PDF. No pin action. Reports selector contains
+only seven built-in views; no Your reports. Existing snapshot is dated evidence,
+not a fresh report. Requested: personal pinned report definitions, fresh on open,
+fixed dates or explicit rolling periods, existing report viewer and selector.
+Current periods end today; weeks begin Monday. Comparisons retain fixed dates
+until a relative comparison policy is explicitly defined. User authorized local
+build/test only; no commit/push/deploy. Fresh inventory baselines captured for
+4173 (90tables1444rows) and4174 (90tables878rows). All new physical fixtures will
+be in a new disposable4175 database, preserving both existing databases.
+Implementation and desktop/mobile verification pending.
+
+2026-12-14 — Pinned reports implemented and verified locally (not staging).
+Server owns personal saved executable plans, exact scope, policy and hidden durable
+runs. Each open resolves rolling dates once and executes current authorized data
+without AI. Original Ask messages unchanged; failed/partial runs explain/retry.
+UI reuses shared Ask viewer, existing Reports selector Your reports and existing
+Pin/edit sheet controls; fixed default, rolling week/month/last30 explicit.
+Comparisons retain fixed primary/comparison periods. Existing native view/filter
+URL state preserved. Reload keeps reportPin through asynchronous shop hydration;
+known company switch clears it, delayed unpin cannot close another selected pin.
+Normal AskDB59PASS/no skips; final npmverify4501PASS/205guardedDBskips plus60units,
+backup/performance/structure/syntax/buildPASS. Independent review PASS. Regression
+RED/GREEN covers missingPin, terminal unavailable, staleUnpin, nativecontrol and
+async hydration; dates coverDST/leap/year/localweek boundaries.
+Signed-in full app QA4175 desktop1422x800 and phone390x844: createfixedpin, menu,
+freshopen, editrolling/rename, reload(new run), details, emptyNovember, Unpin and
+CSV/PDFdownloads pass; no horizontal overflow. QA month31canonical receipts.
+Fresh pin3114->3159USD after dedicatedQA45USD receipt; rollingDec1-14=2639USD vs
+fixedDec1-31=3159USD. DesktopPDF33/phonePDF34 valid1letterpage. One transient
+shared PDF output failure while broadtests ran is unresolved PINSPDF01; exactsame
+run later exported200 twice and realdesktop/mobile downloads passed. No renderer
+fix or blanket reliability claim.
+Local4173 updated additive235twice/current API200;4174 updated likewise; both
+existing stock snapshots90tables unchanged(1444/878rows),198excludedartifacts
+unchanged. All physical QA writes isolatednew4175DB. No commit/push/deploy.
+
+2026-12-14 — PINSPDF01 investigation and bounded local correction in progress.
+Existing2639USD QA4175 pinned report PDF35 baseline succeeds. Real process tracing
+plus direct Chrome tests identify graceful deadline termination: Node execFile
+can return errornull/exit0 while child.killedtrue and no PDF. Four simultaneous
+exports under full browser/unit load reproduced missing PDFs at12s. No inventory
+writes; original4173/4174 and dedicated4175 stock90tables each snapshotted.
+Canonical renderer extracted, private staged output validated before atomic
+publication; existing PDF preserved on failure. Safe bounded diagnostics omit
+paths/content. FIFO1active/8pending limits Chrome processes. A ready completePDF
+is accepted even if Chrome exceeds process deadline while shutting down; missing/
+truncated/unrelated process failures reject. SafeAsk503 and existing PDF download
+helper keep user in the report; duplicate/stale error requests guarded.
+Initial12srender/30squeue limits still cut off valid printing or waiting under
+heavy tests. Measured same original report6valid completions10.206/11.431/6.762/
+4.966/8.157/18.264s with diagnostic60s ceiling; choose30sactive/120squeue based
+on measured results, retaining1active8pending/noauto retries. Final verification
+pending after budget change. Live injected exit0/no-output failure on QA4175
+shows safe inline retry in same pinURL/2639USD on1422desktop and390x844phone;
+no horizontal overflow. Fault runtime must be restored before final delivery.
+
+2026-12-14 — PINSPDF01 fixed locally; no Git delivery or staging claim.
+Final factory uses30sprocess/120squeue deadlines after measured18.264scompletion,
+1active8pending. CompletePDF validated beforeatomicpublish; existingoutput safe.
+Gracefuldeadlineexit0 detected fromChildProcess.killed; readycompletePDF remains
+deliverable; missing/truncated/unrelatednonzero fails safe. PDFerrorstaysinreport
+withmanualretry rather than navigating toJSON. Fullreason/evidence inFINDINGS.
+Normal CI regressions RED/GREEN for originalfalse-success/rawerror/UI navigation,
+queue/concurrency/expiry,gracefuldeadline andmeasuredbudget. Finalnpmverify4525
+PASS/205guardedDBskips plus60units,build/syntax/structure/backup/performancePASS;
+normalAskDB59PASS/no skips includes API503error→200recovery/unchangedplan+CSV.
+Independent reviewsPASS. Applicationfreeze352edfd4 onunchangedHEADf80cc7c.
+DefaultrealChrome8exports duringfullsuite,4concurrenteachwave:8HTTP200, all
+parsedvalid1page2639USD/Dec1-14; longestqueuedrequest35.872s.
+Signed-inQA4175desktop1422x800/phone390x844 actualfault503retains samepinURL,
+2639USD andcontrols. Faultremoved; samePDFlinkkeyboardretryPDF36passes/error
+clears; phone37andfixed38/CSV18/desktop39pass. Fixed3159USD datesDec1-31;rolling
+2639USD Dec1-14. Bothreloadskeep pin/newfresh run;details33rows/editcancelpass,
+nohorizontaloverflow. DownloadedPDFs36/37onepage,38/39twopages,no blankpages
+andcorrecttotals. Sharedestimate/invoicecontrolsonepage; main4173PDF200.
+Normal4173/4174/4175readiness200;all90stocktables unchanged(1444/878/895rows),
+207excludedbaselinepaths preserved;2frontendoverlaps intentionallyfixed. All
+preexistingpinnedchanges retained. No physicalQA writes, .env changes, commits,
+pushesordeployments. TemporaryChrome diagnostic/fault overridesremoved.
+OlderhostedPORTALCI01 notclosedfromlocaltests; actualphysicaldevicesNOTRUN.
+
+
+2026-12-15 — Report card/icon toolbar baseline (F-20261215-REPORTTOOLBAR01)
+Environment: signed-in QA localhost4175, current rolling Dec1–15 report2679USD.
+Observed: five text actions and report flush within Reports workspace; same shared
+Manifest serves Ask and pinned reports. Existing pin table has source_run_id but
+metadata omitted it, so source matching for restored Ask toggle needs that safe
+owner-authorized field. Requested: rounded inner card, same pushpin toggle with
+drop/pull motion, export menu, Edit under More, no visible Refresh. Not yet verified
+implemented. Inventory snapshots recorded before changes; no stock writes.
+
+2026-12-15 — Automatic Ask charts (F-20261215-ASKCHART01)
+Requested: choose a suitable chart automatically, including columns for purchases
+by date. Local Chromium AskWorkspace replay of saved December QA data before
+change showed 17 horizontal rows. After change 17 columns, 17 exact values,
+December 11 tooltip USD 44.00, 17 after reopening, no page overflow at 390px.
+Local UI tests covered original follow-up index, keyboard, comparison priority,
+unknown gaps and categories. Short ungrouped PO totals (2–31 days) keep summary
+rows and add a series for multiple recorded dates. Explicit day/week/month totals
+use columns, prices and average turnaround use lines, categories use bars.
+No invented receipts on omitted dates. Disposable DB 59 passed, Ask 207 passed
+with 17 guarded skips, Reports/stock 61 passed, isolated build and structure passed.
+4175 showed sign-in in a fresh browser. Saved response replay used local test
+server with real UI and fixture transport. Signed-in end-to-end prompt, hosted
+deployment and physical devices unverified. No business inventory writes.
+
+2026-12-15 — Icon toolbar local verification (F-20261215-REPORTTOOLBAR01)
+Local QA4175 live1358x949: innercard16pxradius,3approximately44pxicons, nooverflow.
+ExportPDF40valid1page2679USDDec1–15;CSV19works. MoreopensEdit,Cancelkeepssaved
+rollingpolicy. FreshAskreport2679USD pinnedasQAiconcheckDec15thenunpinreturned
+false; oldpinskept. NativeChromeTesting400x613previewshowsroundedcard/iconrow.
+NativeAXclickinemulationdidnotactivatewebcontrols; coordinateserror10005.
+Phoneinteractions/reducedmotioncoveredbyactualbrowserregressions, notphysical
+devices. All90stocktablesunchangedoneach3localdatabases. OnlinebeUIanimation
+adaptedtoexistingPin01/CSSwithMITnotice, no dependency added.
+ConcurrentcharttaskfinishedIDLEanditschangesretainedundercommitallrequest.
+Combinedreview41checksPASS;59realAskDBintegrationtestsPASS. Fullcombinedverify
+finishing; sourceunchangedsincefreeze. Stagingnotyetupdatedfromf80cc7c.
+
+Combined release gate: npm run verify PASS4533/205guardedskips/0failed;60units,
+5backup,13performancechecks plus structure/syntax/build. FreshDB59PASS0skips;
+independentreviewPASS. Combined4175renderdailycolumns,Dec3keyboardtooltip52USD,
+same2679USDtotal/Dec1–15/17rows;nooverflow. Threeownedlocalserversrestartedwith
+originaldatabase/storageconfigurationandhealth200, all90stocktablesoneachunchanged.
+196excludedgeneratedartifacts(includinginventoryspreadsheets) matchpriorhashes.
+PrecommitstagedcheckfoundonlyanextraemptyEOFlineinnewsharedviewer; trimmedit,
+reranaffectedAskbrowserchecksandbuild. No semantic code change. Hostedgatepending.

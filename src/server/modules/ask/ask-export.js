@@ -17,9 +17,10 @@ function lines(report) {
 export function askReportCsv(report){return lines(report).map(row=>row.map(cell).join(',')).join('\r\n')+'\r\n';}
 export async function askReportPdf(report,{renderHtmlToPdf,tempDir=tmpdir()}={}) {
  if(typeof renderHtmlToPdf!=='function') throw new AuthError(503,'ASK_EXPORT_UNAVAILABLE','PDF export is unavailable.');
- await mkdir(tempDir,{recursive:true});
- const dir=await mkdtemp(join(tempDir,'ask-report-')); const html=join(dir,'report.html'); const pdf=join(dir,'report.pdf');
+ let dir;
  try {
+  await mkdir(tempDir,{recursive:true});
+  dir=await mkdtemp(join(tempDir,'ask-report-')); const html=join(dir,'report.html'); const pdf=join(dir,'report.pdf');
   const scope=report.scope || {}; const period=scope.period || {};
   const scopeText=[scope.companyName,(scope.locations || []).map(location=>location.name).join(', '),[period.from,period.to].filter(Boolean).join(' to '),scope.timezone,scope.currency].filter(Boolean).map(escape).join(' · ');
   const metrics=(report.metrics || []).map(metric=>`<div><strong>${escape(metric.label)}</strong>: ${escape(metric.value)} ${escape(metric.unit || metric.currency)}</div>`).join('');
@@ -29,5 +30,6 @@ export async function askReportPdf(report,{renderHtmlToPdf,tempDir=tmpdir()}={})
   const markup=`<!doctype html><html><head><meta charset="utf-8"><title>Report</title><style>@page{margin:15mm}body{font:10px sans-serif;color:#222}h1{font-size:18px;margin:0 0 5px}h2{font-size:12px;margin:12px 0 4px;break-after:avoid}header{margin-bottom:10px}.scope,.notes{font-size:9px;line-height:1.3}.notes{margin-top:8px;break-inside:avoid}table{border-collapse:collapse;width:100%;font-size:9px}thead{display:table-header-group}tr{break-inside:avoid}th,td{border-bottom:1px solid #ccc;padding:3px;text-align:left;vertical-align:top}</style></head><body><header><h1>${escape(report.title)}</h1><div class="scope">${scopeText}</div><div class="scope">As of ${escape(report.asOf)}</div></header>${metrics}${tables}${chartTables}<footer class="notes">${notes}</footer></body></html>`;
   await writeFile(html,markup,{mode:0o600});
   await renderHtmlToPdf(html,pdf); const bytes=await readFile(pdf); if(bytes.subarray(0,5).toString()!=='%PDF-') throw new AuthError(503,'ASK_EXPORT_UNAVAILABLE','PDF export is unavailable.'); return bytes;
- } finally {await rm(dir,{recursive:true,force:true});}
+ } catch {throw new AuthError(503,'ASK_EXPORT_UNAVAILABLE','PDF export is unavailable.');}
+ finally {if(dir) await rm(dir,{recursive:true,force:true}).catch(()=>{});}
 }

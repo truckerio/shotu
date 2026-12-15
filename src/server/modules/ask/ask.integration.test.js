@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
 import { randomUUID } from 'node:crypto';
+import { writeFile } from 'node:fs/promises';
 import { handleAskApi } from '../../routes/ask.routes.js';
 import { handleCustomerDirectoryApi } from '../../routes/customer-directory.routes.js';
 import { handleVehiclesApi } from '../../routes/vehicles.routes.js';
@@ -15,7 +16,7 @@ const url=process.env.ASK_TEST_DATABASE_URL;
 function safe() { try { const u=new URL(url); return ['127.0.0.1','localhost','[::1]'].includes(u.hostname) && /^\/ask_build_test_[a-f0-9]{32}$/.test(u.pathname) && process.env.DATABASE_URL===url; } catch { return false; } }
 test('routes persist help and reports, isolate owners, reauthorize and export snapshots', {skip:!safe()},async t=>{
  const pool=new pg.Pool({connectionString:url}); const suffix=randomUUID(); let profile,shop,shop2,authId,conv;
- async function request(method,path,body,context) { const result={}; const res={setHeader(){},writeHead(status,headers){result.status=status;result.headers=headers;},end(bytes){result.bytes=bytes;}}; const helpers={requestContext:context,readBody:async()=>body,sendJson(_r,status,payload){result.status=status;result.body=payload;}}; assert.equal(await handleAskApi({method},res,new URL('http://localhost'+path),helpers,{pool}),true); return result; }
+ async function request(method,path,body,context,extraDeps={}) { const result={}; const res={setHeader(){},writeHead(status,headers){result.status=status;result.headers=headers;},end(bytes){result.bytes=bytes;}}; const helpers={requestContext:context,readBody:async()=>body,sendJson(_r,status,payload){result.status=status;result.body=payload;}}; assert.equal(await handleAskApi({method},res,new URL('http://localhost'+path),helpers,{pool,...extraDeps}),true); return result; }
  try {
   const company=(await pool.query('select id from companies limit 1')).rows[0].id;
   authId=`ask-${suffix}`; await pool.query('insert into auth_user(id,name,email) values($1,$2,$3)',[authId,'Ask QA',`${suffix}@example.test`]);
@@ -37,6 +38,23 @@ test('routes persist help and reports, isolate owners, reauthorize and export sn
   await processAskRun(await claimAskRun(pool),askWorkerDependencies({pool,interpret}));
   const report=await request('GET',`/api/ask/runs/${reportRequest.body.run.id}`,null,context); assert.equal(report.body.run.result.type,'report');
   const exported=await request('GET',`/api/ask/runs/${reportRequest.body.run.id}/export?format=csv`,null,context); assert.equal(exported.status,200); assert.match(exported.bytes.toString(),/2026-11-01/);
+  const pdfExportPath=`/api/ask/runs/${reportRequest.body.run.id}/export?format=pdf`;
+  for(const renderHtmlToPdf of [async()=>{},async()=>{throw new Error('Chrome failed at /private/customer/report.pdf');}]) {
+   const unavailable=await request('GET',pdfExportPath,null,context,{renderHtmlToPdf});
+   assert.equal(unavailable.status,503);
+   assert.deepEqual(unavailable.body,{code:'ASK_EXPORT_UNAVAILABLE',error:'PDF export is unavailable.'});
+   assert.equal(JSON.stringify(unavailable.body).includes('/private'),false);
+   const preserved=await request('GET',`/api/ask/runs/${reportRequest.body.run.id}`,null,context);
+   assert.equal(preserved.status,200);assert.deepEqual(preserved.body.run.result,report.body.run.result);
+  }
+  const recovered=await request('GET',pdfExportPath,null,context,{renderHtmlToPdf:async(_html,pdf)=>writeFile(pdf,'%PDF-1.7\nroute fixture\n%%EOF\n')});
+  assert.equal(recovered.status,200);assert.equal(recovered.headers['content-type'],'application/pdf');
+  assert.match(recovered.bytes.toString(),/^%PDF-[\s\S]*%%EOF\s*$/);
+  const scopeAfterPdf=await request('GET',`/api/ask/runs/${reportRequest.body.run.id}`,null,context);
+  assert.deepEqual(scopeAfterPdf.body.run.result,report.body.run.result);
+  const csvAfterPdf=await request('GET',`/api/ask/runs/${reportRequest.body.run.id}/export?format=csv`,null,context);
+  assert.equal(csvAfterPdf.status,200);assert.equal(csvAfterPdf.bytes.toString(),exported.bytes.toString());
+
   await pool.query("update ask_runs set result=jsonb_set(result,'{report,charts}',$2::jsonb) where id=$1",[reportRequest.body.run.id,JSON.stringify([{id:'qa',title:'QA',points:[{key:'2026-11-06',label:'Nov 6',value:'1',filter:{period:{from:'2026-11-06',to:'2026-11-06'}}}]}])]);
   const action=await request('POST',`/api/ask/conversations/${conv}/messages`,{text:'Nov 6',choiceId:`report:${reportRequest.body.run.id}:0:0`,clientMessageId:randomUUID()},context);
   await processAskRun(await claimAskRun(pool),askWorkerDependencies({pool,interpret:()=>assert.fail('chart action must not call provider')}));

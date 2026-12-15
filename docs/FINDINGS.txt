@@ -1,5 +1,5 @@
 WORKORDER GENERATOR — FINDINGS AND FIXED HISTORY
-Updated: 2026-12-14 America/Los_Angeles
+Updated: 2026-12-15 America/Los_Angeles
 
 Purpose: one durable record of what is wrong, why it matters, the evidence,
 what changed, and what is actually verified. Read rules.md before updating.
@@ -9,6 +9,29 @@ Fixed history retains the original ID and evidence. Reopen an ID if it returns.
 OPEN FINDINGS
 =============
 
+F-20261215-REPORTTOOLBAR01 — Report actions crowd the shared report surface
+Status: Awaiting staging verification — local implementation and checks passed
+Evidence: signed-in Purchases this month report Dec1–15 shows2679USD and five
+text actions Refresh/Edit report/Unpin/CSV/PDF flush inside the workspace. User
+requests a rounded inner report card, icon-only pin/export/more, Edit under More,
+and one pushpin shape with distinct insert/pull animations. Pin toggle must
+reflect actual saved state on reopened Ask reports; preserve PDF retry behavior.
+Reason: report actions need less space and clearer visual separation on phones.
+Change in progress: shared existing renderer/menu controls, no animation package
+or inventory writes. Online animation reference: beui.dev/micro-interactions/pin-button
+(MIT, Saurabh Chauhan2026); retain notice for adapted motion.
+Baseline stock digests captured: local4173/4174/4175 each90tables; staging90tables
+18689rows. Existing historical-source/OpenAI/CI capability findings remain open.
+Local evidence: 64Askfrontendtests and59realAskDBchecks pass; fullverify before
+concurrentchartaddition4529pass/205guardedskips; independentreview38checksPASS.
+MotionregressionchecksidenticalSVGpaths, distinctinsert/pullandnonewhenreduced.
+Live4175desktop1358x949 nooverflow,16pxinnercard,3~44pxicons; PDF40(onepage2679USD)
+andCSV19download; More→Edit→Cancel; freshAIreport2679USD pin/unpinQA succeeds.
+Phonepreview400x613showscard/controls; nativeclickautomationinemulationblocked,
+phoneinteractionscoveredautomaticallyat390/320px. Existinginventory3x90tables
+unchanged. Concurrentautomaticchartworkretained; combinedchecks/reviewinprogress.
+Next: buildcombinedsource, rerunactualpreview, commit/pushstagingasauthorized,
+thenverifyRailwayexactSHA/CI/hosteddownloadsandinventory.
 
 F-20261209-ASKCOVERAGE01 — Ask cannot promise every arbitrary field or calculation
 Status: Open capability boundary — expanded supported coverage verified locally
@@ -315,6 +338,145 @@ and wider offline workflow guidance. Unknown workflows still clarify safely.
 
 FIXED HISTORY
 =============
+
+F-20261215-ASKCHART01 — Ask uses category bars for dated purchase totals
+Status: Fixed locally on 2026-12-15. Hosted retest outstanding.
+Cause: every Ask axis was a horizontal bar. Local browser replay of saved QA
+December purchases showed 17 horizontal rows, no columns. Metric and grain now
+select columns, trend lines or ranked category bars. Short ungrouped PO summaries
+derive dated points from the same query. Exact totals and scope remain separate.
+RED: node --test --test-name-pattern='monthly purchases keep|saved Ask daily|price trends leave' src/server/modules/ask/ask-analytics.service.test.js frontend/src/features/ask/ask-report-layout.browser.test.js
+failed all three new cases before the change. GREEN: 41 focused checks passed.
+Normal npm run test:unit discovers these tests. npm run test:ask:db passed 59
+including the temporary two-date receipt fixture. Browser replay showed 17
+columns and 17 exact values after change. See workflow journal for scope.
+
+F-20261214-PINSPDF01 — Intermittent shared PDF renderer produced no file
+Status: Fixed locally — not committed, pushed or deployed
+Confirmed cause: the12sprocess deadline could interrupt a valid18.264srender.
+Chrome can handle deadline SIGTERM and exit0, causing Node execFile callback
+errornull even though child.killedtrue. Old renderer accepted exit0 without
+requiring an output file; Ask then exposed ENOENT500 and navigated away.
+Final fix: one canonical renderer, one active/eight pending,30srender/120squeue
+based on measured load; no automatic retries. Validate complete newPDF(header
+and EOF), publish atomically, preserve old documents on failure. Detect deadline
+termination independently of callbackerror; accept verified readyPDF even if
+Chrome shutdown overruns deadline. Safe diagnostics omit paths/content.
+Ask errors use safe503; existing download helper keeps pin/scope/data in place
+with manual retry, guards duplicate/stale requests.
+Investigation history retained below; pending statements describe those stages.
+Environment: QA4175, Dec14, signed-in desktop pinned report; full unit/browser
+suite running concurrently. Existing shared renderer/source unchanged by pins.
+Evidence: run53b4acec export500 after15153ms, ENOENT report.pdf; log
+/tmp/pinned-reports-4175.log. Earlier rolling export200/validPDF. Two subsequent
+exports of the exact same run returned200/validPDF in2801/715ms; desktopPDF33 and
+phonePDF34 downloads pass and each is valid1letterpage2639USD.
+Initially cause unresolved; workload correlation alone did not prove contention.
+Related existing PORTALCI01 records intermittent shared PDF behavior; no common
+cause established. Do not claim this is fixed or add blind retries/timeouts.
+Original next action (completed): capture process/output diagnostics if
+recurrent, then add a behavioral regression before a targeted renderer fix.
+No inventory changes or staging/deployment claims.
+2026-12-14 authorized fix investigation: localhost4175 existing pin2639USD
+PDF35 baseline passes. Real Chrome exits0 without a PDF when output parent is
+missing, reporting write failure on stderr. Existing shared renderer incorrectly
+accepts exit0/no output; Ask then returns raw ENOENT500. Original Ask parent was
+created uniquely, so that original transient trigger remains unconfirmed.
+Eight quiet and eight exports during normal unit/browser load all200/validPDF,
+with diagnostic wrapper confirming all16Chromeexit0 and outputs present.
+Initial fix scope: canonical output/lifecycle validation, safe503error, client
+remains on report with manual retry; no blind retries or deadline increase.
+Further reproduced under concurrent full browser/unit load:8APIexports returned
+safe503 with missing output after ~12s. Private process capture shows Chrome
+exit0/no output at12141-12970ms. Direct realChrome experiment without wrapper
+confirms300ms deadline -> callbackerrornull, child.killedtrue, exit0/noPDF;
+gracefulSIGTERM Nodechild reproduces it too. This establishes the false-success
+mechanism: callbackerror alone loses deadline termination.
+Bounded follow-up: inspectChildProcess.killed independently; one active renderer
+with max8pending/FIFO and30squeuewait separate from unchanged12srenderdeadline.
+Prevents this app spawning competing Chrome processes; unrelated host/browser
+load remains outside process-local queue control.
+Queue stress produced8complete106232bytePDFs,7delivered200; onevalid PDF rejected
+becauseChromehit12sdeadline during shutdown (12136ms). This exposed a new strict
+validation regression: complete output must be distinguishable from missing or
+truncated output on deadline. Bounded correction preserves the process deadline
+and accepts only verified completed output; missing/truncated/other process
+failures still reject.
+Further full-unit/browser-load measurement of the same2639USD report with a
+private60sdiagnostic budget completed six valid PDFs in10206,11431,6762,4966,8157
+and18264ms. This demonstrates the old12sdeadline can interrupt valid printing.
+Evidence-based final budget selected:30sactive render,120sbounded queue wait,
+1active/8pending; no automatic retries. Final tests/live-load verification pending.
+
+
+Final verification, Dec14 local (application freeze352edfd4, HEADf80cc7c):
+- Behavioral RED/GREEN: actual oldrenderer exit0/nooutput; oldAskrawENOENT;
+  UI503navigation; gracefuldeadline exit0; concurrency3vs1; readyPDFdeadline;
+  measured18.264s old12s budget rejection/newbudget success. NormalCI discovery
+  includes all regressions; virtual timing checks queue wait36.528s correctly.
+- Focusedrenderer/Ask/report31PASS, frontend46PASS; normalAskDB59PASS/no skips
+  with real route503privateerror/missingoutput and200recovery, sameplan/CSV.
+- Final npmverify4525PASS/205guardedDBskips plus60units,structure,backup,
+  performance,syntax/buildPASS. Independent staged reviews PASS.
+- Final defaultChrome(no diagnostic wrapper)8exports in2wavesof4 during full
+  suite load:8/8HTTP200; pdfinfo/pdftotext8valid1letterpage, Dec1-14/2639USD.
+  Longest queued request35.872s. No arbitrary-latency or physical-device claim.
+- Actual QA4175desktop1422x800/phone390x844 injected exit0/nooutput ->inline
+  safe503 while same pinURL/2639USD retained. Faultremoved; samelink keyboard
+  retryPDF36 succeeds/errorclears, phonePDF37, fixedPDF38+CSV18, desktopPDF39
+  succeed. FixedDec1-31=3159,rollingDec1-14=2639; reload keepspin/newrun.
+  ReportsPDF36/37valid1page,38/39valid2pages, no blankpages/correcttotals.
+- Shared estimate/invoice control PDFs200/valid1page; main4173existingreport
+  PDF200/68123bytes.4173/4174/4175runtime updated, readiness200. Temporary
+  CHROME_PATHfault/wrapper removed, .env unchanged, normalChrome restored.
+- Existing90stocktables each unchanged(1444/878/895rows);207baseline paths
+  untouched,2authorizedfrontend overlaps retain pinnedfeature, other preexisting
+  tracked changes preserved. No stock writes, commits, pushes or deployments.
+Related older PORTALCI01 remains unverified in hostedCI; do not close it from
+local evidence. Bounded queue can still reject overload or unavailable browsers
+safely; no universal failure-free guarantee is claimed.
+
+
+F-20261214-PINS01 — Ask reports cannot yet be pinned as fresh reusable reports
+Status: Fixed locally — not committed, pushed or deployed
+Reason: users must reopen/re-ask in history to repeat an analysis. A saved run is
+a snapshot and cannot truthfully represent fresh data without execution.
+Evidence: localhost4174 signed-in DEMO office, Dec14: report has Refresh/CSV/PDF
+but no Pin; existing Reports selector offers only built-in views.
+Requested: save authorized executable setup, personal Your reports selector,
+fresh deterministic execution on open, explicit rolling/fixed date policy.
+Reuse current durable runs, authorization and chart/details/download viewer.
+Preserve original chat and all existing inventory; new physical QA only4175.
+Verification completed locally; no commit/push/deploy authorized.
+Local review issues retained below; each fixed with behavioral RED/GREEN:
+- F-20261214-PINS01a: partially_complete/unavailable run renders blank, no retry.
+  Independent browser reproduction: heading/actions only; zero alerts/status/retry.
+- F-20261214-PINS01b: delayed Unpin A response clears newly selected pin B.
+  Actual ReportsWorkspace harness: URL reportPin B becomes absent after DELETE A.
+- F-20261214-PINS01c: Pin sheet uses native select against shared control contract.
+  npm run verify RED: dropdown.contract.test.js detects PinReportSheet.jsx.
+- F-20261214-PINS01d: actual signed-in reload clears reportPin during initial
+  asynchronous shop loading. Live4175 Purchases this month2639USD pin opened,
+  reload removed reportPin and rendered Overview2459USD. Test harness initially
+  provided shops synchronously; requires loading-state regression, not a timeout.
+Verification: normal npm run test:ask:db59PASS/no skips; final npm run verify
+4501unitPASS/205guardedDBskips,60unit/backup/performance/structure/syntax/buildPASS.
+Independent review PASS after bounded fixes. Unit dates cover DST/leap/year/local
+week boundaries; normal CI discovers frontend regressions and DB runner includes
+pinned persistence/access/fresh data/date-freeze tests. Local4173 API200, schema235
+rehearsed twice with existing data;4174 additive schema/reload good.
+Signed-in4175 QA desktop1422x800 and phone390x844: Pin/name/fixed defaults, Your
+reports menu, open/rename/rolling/edit/reload/details/empty results/unpin pass.
+Same pin3114->3159USD after45USD canonical QA-only receipt. Rolling This month
+Dec1-14=2639USD; fixed Dec1-31=3159USD. Reload keeps pin and creates new run.
+Source chat remains2messages/1run; no model calls during pinned execution.
+DesktopPDF33/phonePDF34 andCSV17 downloaded; PDFs valid1letterpage,2639USD.
+Existing4173/4174inventory90tables each unchanged,198baseline artifacts preserved.
+Shared PDF renderer intermittent failure is tracked separately as PINSPDF01.
+Comparisons explicitly fixed-date only; no scheduled background refresh added.
+
+
+
 
 F-20261214-ASKDRILL01 — Receipt drill-through drops selected shop and currency
 Status: Fixed — staging9585c19 verified2026-12-14
