@@ -5,9 +5,9 @@ import { effectiveCompanyRole } from '../../auth/company-role.js';
 import { AuthError } from '../../auth/errors.js';
 
 export async function currentAskContext(ownerId, pool=getPool()) {
-  const row=(await pool.query('select auth_user_id from user_profiles where id=$1 and active=true and deleted_at is null', [ownerId])).rows[0];
+  const row=(await pool.query('select u.auth_user_id from user_profiles u join auth_user a on a.id=u.auth_user_id where u.id=$1 and u.active and u.deleted_at is null and (not a.banned or a.ban_expires<=now())', [ownerId])).rows[0];
   if (!row?.auth_user_id) return null;
-  const actor=await getAuthActorByAuthUserId(row.auth_user_id);
+  const actor=await getAuthActorByAuthUserId(row.auth_user_id, pool.query.bind(pool));
   if (!actor?.active || actor.id!==ownerId) return null;
   const companyIds=new Set(actor.companyIds || []);
   const companyRoles=new Map((actor.companyMemberships || []).filter(m=>companyIds.has(m.companyId)).map(m=>[m.companyId,m.role]));

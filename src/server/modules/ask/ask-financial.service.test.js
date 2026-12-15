@@ -8,6 +8,7 @@ const stub=rows=>({client:{query:async()=>({rows})},authorizeScope:async()=>auth
 test('balance rounds each issued total as canonical payments do and treats unknown history as unknown',async()=>{
  const rows=[{id:'a',currency:'USD',total_amount:'10.0050',received:'4.00',confirmed:true,day:'2026-12-01'},{id:'b',currency:'USD',total_amount:'5.00',received:'0',confirmed:false,day:'2026-12-02'}];
  const result=await executeAskFinancialPlan(plan,scope,{},stub(rows));
+ assert.ok(result.tables[0].columns.some(c=>c.id==='unknownCount'));
  assert.equal(result.tables[0].rows[0].value,null);assert.equal(result.tables[0].rows[0].unknownCount,'1');
  const known=await executeAskFinancialPlan(plan,scope,{},stub(rows.slice(0,1)));assert.equal(known.tables[0].rows[0].value,'6.01');
 });
@@ -54,10 +55,14 @@ test('SQL respects invoice revisions, document payments, currencies and unknown 
   const deps={client,authorizeScope:async()=>authorized,authorizeModule:async()=>{}};
   const invoices=await executeAskFinancialPlan({...plan,metric:'invoice_charges'},scope,{},deps);assert.equal(invoices.tables[0].rows[0].value,'170.00');
   const balances=await executeAskFinancialPlan(plan,scope,{},deps);assert.equal(balances.tables[0].rows[0].value,null);assert.equal(balances.tables[0].rows[0].unknownCount,'1');
-  const payment=await executeAskFinancialPlan({...plan,metric:'payment_collected'},scope,{},deps);assert.equal(payment.type,'unavailable');
+  const payment=await executeAskFinancialPlan({...plan,metric:'payment_collected'},scope,{},deps);assert.equal(payment.comparisonCoverage,'partial');
+  assert.equal(payment.metrics[0].value,'25.00');
+  assert.equal(payment.metrics[0].valueStatus,'partial');
+  assert.match(payment.notices[0],/1 invoice has unconfirmed/);
+  assert.equal(payment.tables[0].overview.find(f=>f.label==='Invoices without a customer link').name,'1');
   await client.query(`insert into customer_invoice_payment_events values ($1,$2,'opening_confirmed',0,null)`,[co,ids[1]]);
   const known=await executeAskFinancialPlan(plan,scope,{},deps);assert.equal(known.tables[0].rows[0].value,'145.00');
-  const collected=await executeAskFinancialPlan({...plan,metric:'payment_collected'},scope,{},deps);assert.equal(collected.tables[0].rows[0].value,'25.00');
+  const collected=await executeAskFinancialPlan({...plan,metric:'payment_collected'},scope,{},deps);assert.equal(collected.tables[0].rows[0].value,'25.00');assert.equal(collected.comparisonCoverage,undefined);
   await client.query(`insert into customer_documents values ($1,$2,$3,'invoice'),($4,$5,$3,'invoice')`,['44444444-4444-4444-8444-444444444444',co,yard,'55555555-5555-4555-8555-555555555555','66666666-6666-4666-8666-666666666666']);
   await client.query(`insert into customer_document_revisions(id,company_id,document_id,revision_number,issued_at,currency,total_amount,recipient_snapshot) values ($1,$3,$5,1,'2026-12-05Z','EUR',20,'{"name":"EUR"}'),($2,$4,$6,1,'2026-12-05Z','USD',10000,'{"name":"Other company"}')`,['77777777-7777-4777-8777-777777777777','88888888-8888-4888-8888-888888888888',co,'66666666-6666-4666-8666-666666666666','44444444-4444-4444-8444-444444444444','55555555-5555-4555-8555-555555555555']);
   await client.query(`insert into customer_document_events values ($1,$2,'issued'),($3,$4,'issued')`,[co,'77777777-7777-4777-8777-777777777777','66666666-6666-4666-8666-666666666666','88888888-8888-4888-8888-888888888888']);
@@ -101,4 +106,29 @@ test('financial reports group local invoice and payment days into calendar weeks
  assert.deepEqual(monthly.charts[0].points[1].filter.period,{from:'2027-01-01',to:'2027-01-01'});
  const mixed=await executeAskFinancialPlan({...plan,groupBy:['week','month']},scope,{},stub(records));
  assert.equal(mixed.type,'unavailable');
+});
+
+test('financial overview counts invoices and linked customers once across the selected scope', async()=>{
+ const rows=['a','b'].map(id=>({id,currency:'USD',customer_id:'fleet',total_amount:'20',received:'5',confirmed:true,day:'2026-12-01'}));
+ const report=await executeAskFinancialPlan({...plan,groupBy:[]},scope,{},stub(rows));
+ assert.deepEqual(report.tables[0].overview,[{label:'Invoices',name:'2'},{label:'Linked customers',name:'1'}]);
+});
+
+test('payments retain confirmed activity, separate same-name invoices and count each unlinked invoice once',async()=>{
+ const event={currency:'USD',confirmed:true,customer:'Fleet',day:'2026-12-01'};
+ const deps=stub([]);
+ deps.client.query=async sql=>({rows:sql.includes('count(*)')?[{count:'2'}]:[
+  {...event,id:'a',amount:'300.25'},
+  {...event,id:'a',amount:'-10',day:'2026-12-02'},
+  {...event,id:'b',amount:'250'},
+  {...event,id:'c',customer_id:co,amount:'10'},
+  {...event,id:'d',confirmed:false,amount:'99'},
+ ]});
+ const report=await executeAskFinancialPlan({...plan,metric:'payment_collected',groupBy:['customer']},scope,{},deps);
+ assert.equal(report.metrics?.[0].value,'550.25');
+ assert.ok(!report.tables[0].columns.some(c=>c.id==='unknownCount'));
+ assert.equal(report.comparisonCoverage,'partial');
+ assert.match(report.notices[0],/2 invoices have unconfirmed/);
+ assert.deepEqual(report.tables[0].rows.map(r=>r.value),['290.25','250.00','10.00']);
+ assert.deepEqual(report.tables[0].overview,[{label:'Invoices',name:'3'},{label:'Linked customers',name:'1'},{label:'Invoices without a customer link',name:'2'}]);
 });

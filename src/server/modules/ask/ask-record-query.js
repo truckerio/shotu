@@ -79,7 +79,7 @@ function periodFor(phrase,now,timezone) {
   return {from,to};
 }
 
-function unquotedText(question) {
+export function unquotedText(question) {
   // Quoted search labels can contain words that otherwise describe a report.
   return String(question || '').replace(/"[^"\n]*"|“[^”\n]*”|‘[^’\n]*’|(?<![\p{L}\p{N}])'[^'\n]*'(?![\p{L}\p{N}])/gu,'');
 }

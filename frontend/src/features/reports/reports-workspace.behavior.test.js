@@ -9,9 +9,13 @@ const { outputFiles } = buildSync({ stdin: { contents: `
   import React,{useState,useEffect} from 'react';import {createRoot} from 'react-dom/client';
   import {ReportsWorkspace} from './ReportsWorkspace.jsx';
   const shops=[{id:'first',name:'First shop',companyId:'company'},{id:'second',name:'Second shop',companyId:'company'}];
-  function App(){const [locations,setLocations]=useState(location.search.includes('async=1')?[]:shops);
-    useEffect(()=>{if(!locations.length)setTimeout(()=>setLocations(shops),25)},[]);
-    return <ReportsWorkspace locations={locations}/>};
+  function App(){
+    const delayed=location.search.includes('delayed=1');
+    const [locations,setLocations]=useState(delayed||location.search.includes('async=1')?[]:shops);
+    const [shopStatus,setShopStatus]=useState(delayed?'loading':'ready');
+    window.resolveShops=(status='ready')=>{setLocations(status==='ready'?shops:[]);setShopStatus(status)};
+    useEffect(()=>{if(!delayed&&!locations.length)setTimeout(()=>setLocations(shops),25)},[]);
+    return <ReportsWorkspace locations={locations} shopStatus={shopStatus} retryShops={()=>window.resolveShops()}/>};
   createRoot(document.getElementById('root')).render(<App/>);`,
   resolveDir: fileURLToPath(new URL(".", import.meta.url)), loader: "jsx" }, bundle: true, write: false,
   outfile: "/virtual/reports.js", platform: "browser", format: "esm", jsx: "automatic", logLevel: "silent",
@@ -488,6 +492,7 @@ for(const width of [1440,390]) test(`Supplier doughnut and legend filter receipt
     await page.goto(`${base}/?reportLocation=second&reportFrom=2026-11-01&reportTo=2026-11-29`);
     const ring=page.locator('.reports-supplier-doughnut');await ring.waitFor();
     await ring.getByRole('button',{name:'Supplier A',exact:true}).click();
+    await page.getByRole('button',{name:'View receipts'}).click();
     await page.getByRole('button',{name:'Clear supplier filter: Supplier A',exact:true}).waitFor();
     assert.equal(requests.at(-1).body.filters.supplierId,'supplier-a');
     assert.equal(requests.at(-1).body.period.from,'2026-11-01');
@@ -522,6 +527,7 @@ test("expensive supplier selection keeps receipts above the selected minimum", a
   try{
     await page.goto(`${base}/?reportLocation=second&reportView=expensive&reportMin=100&reportCurrency=USD&reportFrom=2026-11-01&reportTo=2026-11-29`);
     await page.locator(".reports-supplier-legend").getByRole("button",{name:"Supplier A",exact:true}).click();
+    await page.getByRole('button',{name:'View receipts'}).click();
     await page.getByRole("button",{name:"Clear supplier filter: Supplier A",exact:true}).waitFor();
     await page.getByRole("link",{name:"QA receipt",exact:true}).waitFor();
     assert.equal(new URL(page.url()).searchParams.get("reportView"),"expensive");
@@ -547,10 +553,67 @@ test('Ask inherits selected Reports scope and filters in the conversation reques
     await page.getByRole('tab', { name: 'Ask', exact: true }).click();
     await page.getByLabel('Your question').fill('Show purchases');
     await page.getByRole('button', { name: 'Ask', exact: true }).click();
+    await page.getByRole('button', {name:'Use my question'}).click();
     await page.waitForFunction(() => document.querySelector('.ask-composer button')?.disabled === true);
     assert.deepEqual(created.locationIds, ['second']);
     assert.deepEqual(created.period, { from: '2026-10-01', to: '2026-10-31' });
     assert.deepEqual(created.initialFilters, { partId: 'part-1', supplierId: 'supplier-1' });
     assert.equal(created.currency, 'USD');
+  } finally { await page.close(); }
+});
+
+test("mobile Ask waits for the routed shop before accepting a draft and resets on real scope changes", async () => {
+  const page = await newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  try {
+    const requests = [];
+    await page.route("**/api/ask/**", route => {
+      requests.push(route.request().url());
+      return route.fulfill({ json: { conversations: [] } });
+    });
+    await page.goto(`${base}/?delayed=1&reportLocation=second&reportTab=ask`);
+    await page.getByRole("tab", { name: "Ask" }).waitFor();
+    const input = page.getByLabel("Your question");
+    assert.equal(await input.count(), 0);
+    await page.getByText("Loading shops…").waitFor();
+    assert.equal(await page.getByText(/All authorized locations|shop is unavailable/).count(), 0);
+    assert.deepEqual(requests, []);
+    await page.evaluate(() => window.resolveShops());
+    await input.fill("Show low stock at or below 4");
+    await page.locator(".ask-context").getByText("Second shop").waitFor();
+    assert.equal(await input.inputValue(), "Show low stock at or below 4");
+    assert.ok(await page.locator(".ask-composer button").isEnabled());
+    await page.evaluate(() => {
+      history.pushState({}, "", "?reportLocation=first&reportTab=ask");
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+    await page.locator(".ask-context").getByText("First shop").waitFor();
+    await page.waitForFunction(() => document.querySelector(".ask-composer textarea")?.value === "");
+  } finally { await page.close(); }
+});
+
+test("Ask offers recovery for a failed shop load and never falls back to all shops", async () => {
+  const page = await newPage();
+  try {
+    await page.goto(`${base}/?delayed=1&reportLocation=second&reportTab=ask`);
+    await page.getByRole("tab", { name: "Ask" }).waitFor();
+    await page.evaluate(() => window.resolveShops("error"));
+    await page.getByRole("button", { name: "Retry loading shops" }).waitFor();
+    assert.equal(await page.getByLabel("Your question").count(), 0);
+    await page.getByRole("button", { name: "Retry loading shops" }).click();
+    await page.locator(".ask-context").getByText("Second shop").waitFor();
+    await page.goto(`${base}/?reportLocation=removed&reportTab=ask`);
+    await page.getByText(/This shop is unavailable/).waitFor();
+    assert.equal(await page.getByLabel("Your question").count(), 0);
+  } finally { await page.close(); }
+});
+
+test("opening Ask during startup keeps the deep-linked shop until it is validated", async () => {
+  const page = await newPage({ viewport: { width: 390, height: 844 }, hasTouch: true });
+  try {
+    await page.goto(`${base}/?delayed=1&reportLocation=second`);
+    await page.getByRole("tab", { name: "Ask" }).tap();
+    assert.equal(new URL(page.url()).searchParams.get("reportLocation"), "second");
+    await page.evaluate(() => window.resolveShops());
+    await page.locator(".ask-context").getByText("Second shop").waitFor();
   } finally { await page.close(); }
 });

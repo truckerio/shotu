@@ -54,6 +54,6 @@ export function PinnedReportWorkspace({ pin, onChanged, onUnpinned }) {
     {current.loading ? <p role="status">Loading fresh report… {run?.id ? <Button disabled={mutationBusy} onClick={cancel}>Cancel</Button> : null}</p> : null}
     {current.error || (!current.loading && run && !report) ? <p role="alert">{current.error || run?.error?.message || run?.result?.text || "This report is unavailable. Open it again to retry."} <Button onClick={refresh}>Try again</Button></p> : null}
     {mutationError ? <p role="alert">{mutationError}</p> : null}
-    {report ? <Manifest report={{ ...report, title: pin.name }} runId={run.id} busy={false} pinned onPin={unpin} pinBusy={mutationBusy} onEdit={() => setEditing(true)} /> : null}
+    {report ? <Manifest report={{ ...report, title: pin.name }} runId={run.id} busy={false} canShare pinned onPin={unpin} pinBusy={mutationBusy} onEdit={() => setEditing(true)} /> : null}
   </div>;
 }

@@ -1,3 +1,4 @@
+import { attentionRequest } from './ask-attention-request.js';
 import { authorizePinnedRun } from './ask-pins.service.js';
 import { authorizeProductModule } from '../access/product-module-access.service.js';
 import { listProductModuleAccessRules } from '../../db/repositories/product-module-access.repo.js';
@@ -9,7 +10,7 @@ import { parseReportAction, deriveReportAction } from './ask-actions.js';
 import { answerWorkorderContext, authorizeContextRecord } from './ask-context.js';
 import { answerScopedAppHelp } from './ask-help.service.js';
 import { lookupAskRecords, authorizeAskRecordResult, parseRecordAction } from './ask-record-lookup.js';
-import { explicitRecordQuery, hasReportQualifiers, parseRecordQuery } from './ask-record-query.js';
+import { explicitRecordQuery, hasReportQualifiers, parseRecordQuery, unquotedText } from './ask-record-query.js';
 import { interpretAsk } from './ask-provider.js';
 import * as repo from '../../db/repositories/ask.repo.js';
 import { reportEntitySwitchDirective, implicitSwitchKind } from './ask-entity-switch.js';
@@ -100,7 +101,7 @@ function chooseReportEntities(resolutions,selections,scalarSelections) {
 
 export async function authorizeConversation(row,context,{financial=false,plans=[],records=[],lookups=[],recordLookups=[],...dependencies}={}) {
   const scope={companyId:row.company_id || row.companyId,locationIds:row.location_ids || row.locationIds};
-  await withReportReadTransaction(dependencies,async rawClient=>{
+  const authorizePlans=async rawClient=>{
     const client=budgetClient(rawClient,5000);
     await authorizeAskAccess(scope,context,client);
     if(financial) await authorizeAskScope(scope,context,{client});
@@ -116,7 +117,9 @@ export async function authorizeConversation(row,context,{financial=false,plans=[
       await authorizeAskAccess(planScope,context,client);
       await authorizeAskPlanAccess(plan,planScope,context,{client});
     }
-  });
+  };
+  if (dependencies.authorizationClient) await authorizePlans(dependencies.authorizationClient);
+  else await withReportReadTransaction(dependencies,authorizePlans);
   for (const record of records) await authorizeContextRecord(record,scope,context,dependencies);
   const distinctLookups=new Map(recordLookups.map(lookup=>[JSON.stringify(lookup),lookup]));
   for (const lookup of distinctLookups.values()) await authorizeAskRecordResult(lookup,scope,context,dependencies);
@@ -156,16 +159,38 @@ function currencyClarification(plan,originalQuestion,text,exchanges=[]) {
       exchanges:[...exchanges,{question:text,answer:null}].slice(-3)}};
 }
 
+export async function readSavedAskReport(plan,companyId,context,dependencies={}) {
+  return withReportReadTransaction(dependencies,async rawClient=>{
+    const client=budgetClient(rawClient,45000);
+    const scope=await authorizeAskScope({companyId,locationIds:plan.locationIds},context,{client});
+    return executeAskPlan(plan,scope,context,{client});
+  });
+}
+
+// Specific questions bypass the browser's guided report choices. Keep these
+// capability limits deterministic before a provider can infer an unsupported filter.
+function reportGuidance(run, prior) {
+  const text = unquotedText(run.text).trim().replace(/\s+/g, ' ');
+  // "By day" specifies a grouping, not a range. Preserve an existing period
+  // and let the planner resolve explicit dates with the conversation timezone.
+  if (run.period || prior?.period || !/\bodoo\b/i.test(text)
+      || !/\b(?:service orders?|listed parts?|parts? listed|service history report)\b/i.test(text)
+      || /^(?:how (?:do|can|to)|where|why|help)\b/i.test(text)) return null;
+  if (/\b(?:today|yesterday|[12]\d{3}|\d{1,2}\/\d{1,2}|[ymq]td|q[1-4]|all time|(?:month|quarter|year) to date|(?:last|this|past|prior|previous|current) (?:\d+ )?(?:day|week|month|quarter|year)s?)\b/i.test(text)
+      || /\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b/i.test(text)) return null;
+  const subject = /\bparts?\b/i.test(text) ? 'parts listed on Odoo service orders' : 'Odoo service orders';
+  const question = `What date range should I use for the ${subject}?`;
+  return {type:'clarification', text:question, sources:[], clarificationContext:{
+    originalQuestion:run.text.slice(0,2000), exchanges:[{question,answer:null}],
+  }};
+}
+
 export async function executeAskQuestion(run,context,dependencies={}) {
   if(run.input_context?.pinnedExecution) {
     await authorizePinnedRun(run,context,dependencies);
     const plan=run.input_context.pinnedExecution.plan;
-    return withReportReadTransaction(dependencies,async rawClient=>{
-      const client=budgetClient(rawClient,45000);
-      const scope=await authorizeAskScope({companyId:run.companyId,locationIds:plan.locationIds},context,{client});
-      const report=await executeAskPlan(plan,scope,context,{client});
-      return report.type==='unavailable' ? report : {type:'report',text:report.title || 'Report ready.',sources:report.sources || [],plan,report};
-    });
+    const report=await readSavedAskReport(plan,run.companyId,context,dependencies);
+    return report.type==='unavailable' ? report : {type:'report',text:report.title || 'Report ready.',sources:report.sources || [],plan,report};
   }
   const scope={companyId:run.companyId,locationIds:run.locationIds,timezone:run.timezone || 'UTC'};
   const latest=run.input_context?.latest || null;
@@ -220,10 +245,16 @@ export async function executeAskQuestion(run,context,dependencies={}) {
       return report.type==='unavailable' ? report : {type:'report',text:report.title || 'Report ready.',sources:report.sources || [],plan,report};
     });
   }
-  const recordRequest=/^(?:show(?: me)?|list|find|open|look up|search for)\b/i.test(run.text) ? await recordLocationRequest(run.text,scope,context,dependencies) : {scope,text:run.text};
+  if (!run.choiceId && !dependencies.sharedReportLocations) {
+    const guidance = reportGuidance(run, prior);
+    if (guidance) return guidance;
+  }
+  const attention = run.choiceId ? latest?.pending?.interpretation?.attention : attentionRequest(run.text, latest, prior);
+  if (attention?.response) return attention.response;
+  const recordRequest=!attention && !dependencies.sharedReportLocations && /^(?:show(?: me)?|list|find|open|look up|search for)\b/i.test(run.text) ? await recordLocationRequest(run.text,scope,context,dependencies) : {scope,text:run.text};
   const directRecord=explicitRecordQuery(recordRequest.text,{timezone:scope.timezone,now:dependencies.now?.() || new Date()});
   const pendingClarification=latest?.type==='clarification' && latest.clarificationContext && !run.choiceId;
-  if (!run.choiceId) {
+  if (!attention && !run.choiceId && !dependencies.sharedReportLocations) {
     if (run.context?.kind==='workorder' && /^(?:open|show(?: me)?|find) (?:this|the current) work ?order[?.]?$/i.test(run.text.trim())) {
       const record={kind:'workorder',id:run.context.id};
       await authorizeContextRecord(record,scope,context,dependencies);
@@ -300,7 +331,17 @@ export async function executeAskQuestion(run,context,dependencies={}) {
       if (choice) throw error;
     }
   }
-  const interpretation=choice?.pending?.interpretation || await (dependencies.interpret || interpretAsk)({question:run.text,previousPlan:authorizedPrior,previousRecord,period:authorizedPrior?.period || run.period,initialFilters:authorizedPrior?.filters || run.initial_filters,currency:authorizedPrior?.currency || run.currency,timezone:run.timezone || 'UTC',clarificationContext},dependencies);
+  const interpretation=choice?.pending?.interpretation || await (dependencies.interpret || interpretAsk)({question:run.text,attention:attention?.options,previousPlan:authorizedPrior,previousRecord,period:authorizedPrior?.period || run.period,initialFilters:authorizedPrior?.filters || run.initial_filters,currency:authorizedPrior?.currency || run.currency,timezone:run.timezone || 'UTC',clarificationContext},dependencies);
+  if (attention?.options && !interpretation.clarification) {
+    if (interpretation.metrics?.length !== 1 || interpretation.metrics[0] !== attention.options.metric ||
+        interpretation.entitySearch.some(item=>item.kind!=='location') || interpretation.comparisonPeriod ||
+        interpretation.groupBy.length || interpretation.assetType || interpretation.currency || interpretation.order) {
+      return {type:'unavailable',text:'This report shows the current snapshot for one shop. Try again without extra filters or grouping.',sources:[]};
+    }
+  } else if (!attention && interpretation.metrics?.some(metric=>['low_stock','overdue_invoices'].includes(metric))) {
+    return {type:'unavailable',text:'Ask for low stock using saved minimums or overdue invoices using recorded terms.',sources:[]};
+  }
+  if (dependencies.sharedReportLocations && ['help','record'].includes(interpretation.intent)) return {type:'unavailable',text:'Ask for a change to this report, such as grouping its results by week.',sources:[]};
   if (interpretation.intent==='help') return answerScopedAppHelp(run.text,scope,context,{classified:true,topic:interpretation.topic},dependencies);
   if (interpretation.intent==='record') {
     const {intent,...record}=interpretation;
@@ -373,7 +414,8 @@ export async function executeAskQuestion(run,context,dependencies={}) {
   return withReportReadTransaction(dependencies,async rawClient=>{
     const client=budgetClient(rawClient,45000);
     const narrowed=authorizedPrior?.locationIds;
-    const currentLocations=(await listAskContext(context,dependencies.pool)).locations.filter(location=>location.companyId===run.companyId);
+    const currentLocations=(await listAskContext(context,dependencies.pool)).locations.filter(location=>location.companyId===run.companyId
+      && (!dependencies.sharedReportLocations || dependencies.sharedReportLocations.includes(location.id)));
     const authorizedLocations=currentLocations.map(location=>location.id);
     let switchResolution;
     if (switchDirective) {
@@ -411,10 +453,10 @@ export async function executeAskQuestion(run,context,dependencies={}) {
       if (name===resolution.text.trim() || !name) continue;
       [resolutions[index]]=await resolveAskEntities([{kind:'location',text:name}],scope,{client,context});
     }
-    const filters={...(authorizedPrior?.filters || run.initial_filters || {})};
+    const filters=attention ? {} : {...(authorizedPrior?.filters || run.initial_filters || {})};
     const clearFilters=new Set(reportRequest.clearFilters);
     for (const key of clearFilters) delete filters[key];
-    const comparisonPeriod=reportRequest.clearComparison ? null : interpretation.comparisonPeriod || authorizedPrior?.comparisonPeriod;
+    const comparisonPeriod=attention || reportRequest.clearComparison ? null : interpretation.comparisonPeriod || authorizedPrior?.comparisonPeriod;
     if (!clearFilters.has('assetType') && interpretation.assetType) filters.assetType=interpretation.assetType;
 
     const resolved=chooseReportEntities(resolutions,selections,scalarSelections);
@@ -436,14 +478,19 @@ export async function executeAskQuestion(run,context,dependencies={}) {
           lookupModules:entitySearch.some(search=>['truck','vehicle','customer'].includes(search.kind)) ? ['workorders'] : [],
         },
         choices:resolved.choices.map(candidate=>({id:`${resolved.index}:${candidate.id}`,label:candidate.label})),
-        pending:{interpretation:{...interpretation,entitySearch,period},selections,scalarSelections,scalarFilter:resolved.scalarFilter,accessPlan,reportRequest},
+        pending:{interpretation:{...interpretation,entitySearch,period,...(attention?{attention:{options:attention.options}}:{})},selections,scalarSelections,scalarFilter:resolved.scalarFilter,accessPlan,reportRequest},
       };
     }
     if (resolved.locationIds.size) {
       scope={...scope,locationIds:[...resolved.locationIds],locations:scope.locations.filter(location=>resolved.locationIds.has(location.id))};
     }
+    if (attention && scope.locationIds.length!==1) return attention.askShop?.() || {type:'unavailable',text:'Choose one shop for this report.',sources:[]};
     Object.assign(filters,resolved.filters);
     const plan={...(interpretation.metrics.length===1 ? {metric:interpretation.metrics[0]} : {metrics:interpretation.metrics}),groupBy:interpretation.groupBy,filters,locationIds:scope.locationIds,...(comparisonPeriod?{comparisonPeriod}:{}),...(interpretation.order ? {order:interpretation.order} : {}),period,timezone:run.timezone || 'UTC',...((interpretation.currency || authorizedPrior?.currency || run.currency) ? {currency:interpretation.currency || authorizedPrior?.currency || run.currency} : {})};
+    if (attention) {
+      Object.assign(plan,attention.options);
+      delete plan.currency;
+    }
     const report=await executeAskPlan(plan,scope,context,{client});
     if(report.requiredField==='currency') return currencyClarification(plan,reportRequest.originalQuestion,report.text,clarificationContext?.exchanges || []);
     if(report.type==='unavailable') return report;

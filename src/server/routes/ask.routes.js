@@ -1,10 +1,12 @@
+import { handleAskSharedReportsApi } from './ask-shared-reports.routes.js';
 import { handleAskPinsApi } from './ask-pins.routes.js';
 import { authorizePinnedRun } from '../modules/ask/ask-pins.service.js';
 import { z, ZodError } from 'zod';
 import { AuthError } from '../auth/errors.js';
 import { InventoryError } from '../modules/inventory/inventory.errors.js';
 import { requireCurrentChoiceAuthorization } from '../modules/ask/ask-choice-access.js';
-import { askReportCsv, askReportPdf } from '../modules/ask/ask-export.js';
+import { askReportFile } from '../modules/ask/ask-export.js';
+import { reportExportFormats, reportExportMime } from '../print/report-workbook.js';
 import { listAskContext } from '../modules/ask/ask-access.js';
 import { authorizeConversation, recordAuthorization } from '../modules/ask/ask-service.js';
 import * as repo from '../db/repositories/ask.repo.js';
@@ -16,6 +18,7 @@ const cv=r=>({id:r.id,title:r.title,companyId:r.company_id,locationIds:r.locatio
 const run=r=>({id:r.id,conversationId:r.conversation_id,status:r.status,progress:r.progress,result:r.result,error:r.error,createdAt:r.created_at,completedAt:r.completed_at});
 const msg=r=>({id:r.id,role:r.role,text:r.body,runId:r.run_id,createdAt:r.created_at,result:r.result});
 export async function handleAskApi(req,res,url,helpers,dependencies={}) {
+ if(await handleAskSharedReportsApi(req,res,url,helpers,dependencies)) return true;
  if(await handleAskPinsApi(req,res,url,helpers,dependencies)) return true;
  const path=url.pathname; const contextPath=path==='/api/ask/context' && req.method==='GET'; const base=path==='/api/ask/conversations';
  const cm=path.match(/^\/api\/ask\/conversations\/([0-9a-f-]+)(?:\/(messages))?$/i);
@@ -44,10 +47,10 @@ export async function handleAskApi(req,res,url,helpers,dependencies={}) {
    const id=uuid.parse(rm[1]); const row=await repo.getAskRun(id,context.actor.id,pool);
    if(!row) throw new AuthError(404,'ASK_NOT_FOUND','Run not found.'); await authorizePinnedRun(row,context,dependencies); requireCurrentChoiceAuthorization(row.result); await auth(row,row.result?.type==='report' || row.result?.requiresFinancial,row.result?.type==='report' ? [row.result.plan] : row.result?.pending?.accessPlan ? [row.result.pending.accessPlan] : [],row.result?.accessRecord ? [row.result.accessRecord] : [],row.result?.authorizationMetadata ? [row.result.authorizationMetadata] : [],recordAuthorization(row.result));
    if(rm[2]==='export') {
-    const format=z.enum(['csv','pdf']).parse(url.searchParams.get('format'));
+    const format=z.enum(reportExportFormats).parse(url.searchParams.get('format'));
     if(!['report','record_lookup'].includes(row.result?.type) || !row.result.report) throw new AuthError(409,'ASK_RUN_STATE','This report is not ready for export.');
-    const bytes=format==='csv' ? Buffer.from(askReportCsv(row.result.report),'utf8') : await askReportPdf(row.result.report,dependencies);
-    res.writeHead(200,{'content-type':format==='csv'?'text/csv; charset=utf-8':'application/pdf','content-disposition':`attachment; filename="ask-report.${format}"`,'content-length':bytes.length,'cache-control':'private, no-store','x-content-type-options':'nosniff'}); res.end(bytes); return true;
+    const bytes=await askReportFile(row.result.report,format,dependencies);
+    res.writeHead(200,{'content-type':reportExportMime[format],'content-disposition':`attachment; filename="ask-report.${format}"`,'content-length':bytes.length,'cache-control':'private, no-store','x-content-type-options':'nosniff'}); res.end(bytes); return true;
    }
    if(rm[2]==='cancel' || rm[2]==='retry') { const updated=await (rm[2]==='cancel'?repo.cancelAskRun:repo.retryAskRun)(id,context.actor.id,pool); if(!updated) throw new AuthError(409,'ASK_RUN_STATE','This run cannot be changed now.'); helpers.sendJson(res,200,{run:run(updated)}); }
    else helpers.sendJson(res,200,{run:run(row)});

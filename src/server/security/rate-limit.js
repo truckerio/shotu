@@ -85,8 +85,15 @@ export function sensitiveRateLimitPolicy(method, pathname) {
   const normalizedMethod = String(method || "GET").toUpperCase();
   const path = String(pathname || "");
 
-  if (normalizedMethod === "POST" && path === "/api/office/reports/run") return "reports";
+  if (normalizedMethod === "POST" && ["/api/office/reports/run", "/api/office/reports/attention"].includes(path)) return "reports";
   if (normalizedMethod === "POST" && ["/api/office/reports/ask", "/api/office/reports/export"].includes(path)) return "reportGeneration";
+  const sharedReport = /^\/api\/ask\/shared-reports\/[0-9a-f-]+(?:\/(preview|access|export|apply|restore))?$/i.exec(path);
+  if (sharedReport) {
+    const action = sharedReport[1];
+    if (normalizedMethod === "POST" && ["preview", "access", "apply", "restore"].includes(action)
+      || normalizedMethod === "GET" && action === "export") return "reportGeneration";
+    if (normalizedMethod === "GET" && !action) return "reports";
+  }
 
   if (normalizedMethod === "POST" && path === "/api/auth/kiosk/unlock") {
     return "kiosk";

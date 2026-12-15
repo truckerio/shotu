@@ -1965,3 +1965,369 @@ CI49607615590failedoldReportsUIexportlinkcount(line689);newmenuregressionkeeps
 APIstatus/bytes/date/valueandscopetests,addsCSVexactrunhref. Isolatedsource
 archiveof8eplusonlytestfixpassesfullReportsAPI/browserandindependentreview.
 Followuptest/docscommitwillnotincludeotherchat'slaterchart/pricingchanges.
+
+2026-12-15 — Point previews in Ask, pinned reports and Reports (F-20261215-CHARTPREVIEW01)
+Requested: hover or focus for context, preview on first tap, explicit details and
+motion with a reduced-motion path across current charts. Local replay had shown
+date and value only. A tap sent an Ask message. New browser regression confirmed
+the failure at 320, 390 and 1440px before implementation.
+Local verification: shared timeline, compact sparkline, category bars, supplier
+ring and legend, and stock usage/cost. Previous/next on timelines. Source links
+and exact lists remain direct. Counts come from scoped data. Missing metadata
+on old snapshots is omitted. Incomplete supplier totals suppress percentages.
+Signed-in disposable PostgreSQL and Chromium with a fixture Ask interpreter,
+production UI build, real report execution and export. Both 1440 and 390px
+showed USD 45.48 / one posted receipt in Reports and 2.000 ea / one receipt in
+Ask. npm run test:reports:browser passed after retesting rapid close/reopen.
+Inventory digest unchanged. Separate Playwright touch and keyboard checks pass,
+including supplier action focus, partial/unknown and original action indices.
+npm run test:unit 4545 pass, 205 guarded skips, zero failures. npm run test:ask:db
+59 pass. No physical phone, production model, staging or deployed verification.
+
+### December 15, 2026 — Shared Ask report planning
+
+- Observed on staging: the QA Ask report offers CSV/PDF through Export. Back to conversation keeps the same chat and restores focus to View report. On localhost:4175, the existing pinned report offered the same two export formats.
+- Source review: Ask runs and pins are owner-scoped. The existing customer document email flow reuses the app's SMTP mailer, and its grants are specific to customer documents. Report sharing needs its own authorization over the shared report and its sources.
+- Requested design: replace the Back label with an accessible arrow, and use a compact animated Share control for Export, Email and Copy link. The sender chooses Can view or Can edit for named collaborators. Editors can use Ask to propose and apply changes to the same saved report. Microsoft sign-in and Excel handoff are integration options. This is a plan, and collaborative access and email delivery have not been tested.
+
+### December 15, 2026 — Shared Ask reports built and tested locally
+
+- The Share menu offers CSV/PDF, email, and a link for teammates with access. The sender can grant Can view or Can edit, update access, or remove it. The Back arrow keeps the same conversation and restores focus. Shared links survive sign-in.
+- Shared reports use a report definition and version history. Ask runs a preview and an editor explicitly applies it. A stale preview cannot overwrite a teammate's edit. Current company, shop and metric permissions apply independently of the sharing role. If a refresh fails after a save, the saved version is acknowledged and the view offers reload.
+- `npm run test:reports:browser` passed using two signed-in QA accounts in a new disposable PostgreSQL database and Chromium at 1440px and 390px. Covered sign-in from a link, role change, Ask apply, version history, PDF/CSV downloads and revocation. The inventory digest matched before and after. Existing local inventory snapshots across three databases also matched.
+- `npm run test:ask:db` passed 60 tests, including two concurrent Apply requests, permission revocation, restore and retry after refresh failure. Migration 236 replayed twice. QA used fixture model and mail responses. No staged deployment. Microsoft and Excel are tracked in FUT-002.
+- Repeated the authenticated browser and database checks after adding per-account generation limits, with passing results. `npm run check` and `npm run test:units` also passed. The combined repository suite had two invoice overview timeouts that passed when rerun in the full Ask report layout file. The suite finding remains open as F-20261215-REPORTSUITE01.
+
+### December 15, 2026 — Shared Ask reports verified on staging
+
+- F-20261215-REPORTSUITE01 fixed the desktop and mobile invoice test fixtures and waits. The full local `npm run verify`, the 61-test Ask database suite and the Reports browser suite passed before the release was pushed.
+- F-20261215-REPORTSHARE01 verified on Railway staging for `fc376ce`, with migration 236 checksum matching. Two signed-in demo QA accounts checked the Share icon, Back arrow, shared link, Can view restrictions, Can edit upgrade, real Ask preview and Apply at 1440px and 390px touch emulation, version history through revision 3 and revoked access.
+- The test used Grant access only. Before and after database digests matched for all 18,689 rows across 90 inventory tables.
+
+## 2026-12-15 — Compact report overview and Ask focus (F-20261215-REPORTFIT01)
+
+Requested a shorter chart, visible breakdowns, helpful purchase context and
+questions during creation. Baseline signed-in local QA T9E9LA exercised Ask,
+Reports and export. Wide fixture reproduced a 1086px plot. Browser tests
+now cap the plot at 640px and check highlights and open rows at 1920 and
+390px. A broad purchase request asks for a focus and preserves the original
+question and shop filters. Explicit measures proceed directly. PO creator is
+the recorded order author, not evidence of who decided to buy.
+
+Local QA u6YST7 passed signed-in API, new conversation, focus choice, outage
+retry, purchase highlights inside the pane at 1440 and 390, chart navigation,
+CSV/PDF, access negatives and inventory preservation. Disposable DB, Chromium
+emulation and deterministic intent service. Tested the frozen redesign apart
+from concurrent sharing changes. No live model, hosted or physical-phone proof.
+
+## 2026-12-15 — Report-wide questions and highlights (F-20261215-REPORTALL01)
+
+Requested relevant questions and a visible overview on all reports. Local
+baseline ran 43 Ask/Reports browser checks. The added chart-free customer case
+reproduced the missing highlights at desktop and phone widths. The new focus
+flow asks for the subject, then the relevant measure when needed, and permits
+sending the original question. Specific requests bypass the focus prompt.
+Highlights read the selected report and its authorized scope. Price history,
+expensive items and stock use their own source facts. Previously saved snapshots
+do not gain newly collected server metadata until regenerated.
+
+CBE5OM local signed-in Chromium and disposable PostgreSQL passed Reports, Ask,
+share permissions, download, receipt drilldown and stock checks with unchanged
+inventory digest. Intent interpretation was deterministic. Desktop and phone
+fixtures checked the 30 grouped measures and chart-free balances. The fixture
+matrix verifies visible highlights, not every possible combination of real
+labels, filters or measures in a single viewport. Rows remain scrollable.
+
+2026-12-15 local report verification follow-up. Separate npm run test:unit
+runs timed out on pinned PDF retry or phone chart restore. Both interactions
+passed a focused rerun (3/3) and the same discovered suite with Node
+--test-concurrency=3 (4568 pass, 206 skipped, 1 unrelated workorder service
+preset focus failure). See REPORTPDFWAIT01, REPORTPHONEWAIT01 and PRESETFOCUS01.
+
+2026-12-15 • First-screen audit, REPORTSCREEN01 and ASKFOCUSSCREEN01
+Signed-in disposable localhost:59874 Chromium build sCDDb2, touch emulation
+with keyboard closed and native 1200x756 Purchase window. Viewport-audit.html
+has 471 screenshots. Four sizes in order 1440x900, 1366x768, 390x844, 375x667.
+Summary plus charts before clipping in Reports 7/5/0/0 of 7. Reports > Ask
+25/24/24/3 of 30. Separate Ask 27/26/26/24 of 30. Excludes notes and rows.
+Replayed 12 populated QA query results and 18 sample layouts per Ask surface.
+34 request routes agreed at 1440 and 390, with outgoing messages intercepted.
+Purchase > Spend by date also used the signed-in API with deterministic intent
+on both sizes. Inventory digest unchanged. No live AI, hosted or device claim.
+Requested key facts without scrolling remain unverified as a universal outcome.
+
+2026-12-15 • User clarification for REPORTSCREEN01 and ASKFOCUSSCREEN01
+The single-screen overview requirement applies only to desktop and large
+screens. Phones may scroll vertically. Assess mobile readability and access
+to controls separately. Earlier phone counts describe initial visibility only.
+Reclassified the existing screenshot audit without changing application code.
+
+2026-12-15 • REPORTSCREEN01 / ASKFOCUSSCREEN01 local implementation and retest
+Signed-in disposable localhost:64793, QA 4N73J8. Rebuilt after the mixed
+price action correction and restoration of desktop history. Report-retest.html
+has 705 linked screenshots. Tested 7 built-in views and 30 measures in
+each Ask presentation. Desktop 1200x756, 1366x768, 1440x900 and 1920x1080
+all fit visible headline figures, highlights, partial alerts and chart frames.
+Long rankings scroll inside the chart. Full tables and explanatory notes may
+continue below. Native window 1200x756 checked Purchases. Replayed 12 populated
+QA query results and 18 sample layouts per Ask surface, including simulated
+archive layouts for the restricted Office role. Not all data combinations.
+Phones 375x667 and 390x844 emulated with keyboard closed. 120 Ask layouts
+reached the final row and Back control with zero horizontal pane overflow.
+100 guided touch selections checked submitted text. 34 requests matched across
+desktop and mobile with intercepted sends. Full signed-in regression elYQOE
+passed npm run test:reports:browser with deterministic intent provider, sharing,
+revocation, drilldowns, reloads, downloads and unchanged inventory. No live AI,
+physical phone, hosted or production verification. No new overdue or low stock
+calculation. Guidance explains the available data.
+
+## 2026-12-15 — Live Ask and report accuracy on localhost
+
+Requested verification of every report, question relevance and numbers on
+desktop and phone. Tested the current build on localhost:50668 against an
+isolated copy of the database serving port 4173. Existing DEMO December and QA
+November records only. No new business transactions. The 15 read-only source
+extracts matched the copy. Test logins, Ask history and migrations were confined
+to the copy. Test server stopped, database copy and dump removed. Chromium
+1440×900 and 390×844 touch emulation. No staging, production or physical phone.
+Live provider gpt-5.4-mini-2026-03-17 returned 85 HTTP 200 responses including
+retries. Guided choices come from the UI. Provider success alone did not prove
+valid reports. Verification used signed-in UI, actual response payloads and
+independent PostgreSQL extracts with decimal arithmetic and Los Angeles dates.
+
+Seven native views and November overview/trend on both layouts. Chino USD
+2,174 from 9 lines, 3 deliveries, 2 POs. November USD 8,323.97 known with
+one missing cost, all 36 receipt IDs verified across two pages. Three native
+price dates wrong on each layout (PRICELOCAL01). Tested all 30 Ask measures,
+November spend, combined repair costs and six more groupings on both layouts.
+Populated values checked matched, including 6 invoices USD 2,353.78, 11 jobs,
+3 inspections, 2 plans, 17 ea and 2.5 gal available, USD 564.50 known usage.
+Two tire costs missing. No fully costed closed jobs. Payment history unconfirmed,
+so payments unavailable and balances unknown. No positive examples of fills,
+recorded labor, external costs, due inspections, direct receipts or Odoo archive
+rows. Archive phone check started wide and resized before typing. Phone-only
+launch unresolved. Missing dates failed or defaulted for archive choices, while
+standalone purchase spend asked for dates. All 10 USD clarification paths per
+layout retained the requested measures. Direct low-stock and overdue questions,
+irrelevant cost labels and repeated repair summaries remain open. See
+F-20261215-ASKARCHIVE01, ASKLIMITS01, ASKCOSTLABEL01 and reopened REPORTSCREEN01.
+Evidence in Live-report-audit.html and live-report-evidence (92 screenshots)
+under ~/.codex/visualizations/2026/12/15/01a27abe-6068-7cd2-ad57-659ca6df4feb.
+Testing only. No application changes.
+
+## 2026-12-15 — Five report fixes and live retest
+
+Requested local fixes and repeat verification. F-20261215-PRICELOCAL01,
+ASKARCHIVE01, ASKLIMITS01, ASKCOSTLABEL01 and REPORTSCREEN01 now have local
+fix evidence in FINDINGS. Browser regressions reproduced the missing admin
+menu entry, duplicate summary, clipped fourth vehicle and wrapped currency.
+Service regressions reproduced UTC rollover, misleading columns, unsupported
+intent handling and undated archives. All passed after fixes. Direct questions
+now state the limits of the data and offer supported alternatives. No new
+overdue or reorder calculations were introduced.
+
+Signed-in Chromium on localhost:53225, 1440×900 and touch 390×844. Fresh
+build, disposable snapshot of the 4173 database, 15 source extracts matching
+the original. Unrelated background jobs disabled. Real Ask worker, 77 HTTP 200
+provider responses from gpt-5.4-mini-2026-03-17. App guidance handles some
+questions locally. Tested 7 native views plus QA November overview and trend
+per layout. 40 Ask cases each including all 30 measures, two additional
+reports, six groupings and two direct limits. Both admin archive choices
+asked for dates and respected December on both layouts. More → Ask worked
+from phone Locations and Ops. All ten currency replies per layout retained
+the intended metric. Reopened the live combined repair report after final
+spacing changes at 1366×768, 1440×900, 1920×1080 and 390×844. All four rows
+per chart fit internally. Desktop summaries and chart frames fit. Phone
+scrolling remains expected. All three Chino price points and highlights now
+agree with Dec 6 receipts. Independent decimal and source comparisons matched,
+including 36 November receipt IDs, USD 8,323.97 known with one missing price,
+USD 2,174.00 December purchases, USD 2,353.78 charges and USD 564.50 known
+usage. Same absence limits as prior live audit. No production or physical
+phone verification. Test server stopped, clone and dump removed.
+
+Passed npm run build (isolated output), npm run test:ask:db (61),
+npm run test:reports:browser and the 134-test focused command below.
+The layout test also covers 320px. Concurrent export work is outside this audit.
+
+```sh
+node --test frontend/src/app/ask-assistant.browser.test.js frontend/src/features/ask/{ask-report-layout.browser,report-focus.browser,report-focus}.test.js frontend/src/features/reports/report-insights.test.js src/server/modules/ask/{ask-capability-coverage,ask-record-query,ask-analytics.service,ask-help.service,ask-provider}.test.js src/server/modules/reports/reports.service.test.js
+```
+
+Evidence: Reports-retest.html and 100 linked captures in verified-report-evidence
+under ~/.codex/visualizations/2026/12/15/01a27abe-6068-7cd2-ad57-659ca6df4feb.
+
+### December 15, 2026 — Local receipt dates and Excel export
+
+Retained the report-timezone correction for PRICELOCAL01. Restored the old
+UTC chart label in a test-only import to verify the local-midnight regression
+fails, then passed the same test with the corrected label and added CSV
+timestamp assertions. The Reports API/browser fixture uses an October receipt
+whose UTC date differs from its Los Angeles date. The price chart, table and
+downloaded workbook agreed on both desktop and touch-mobile Chromium.
+
+Excel is available in the existing Ask Share menu and the built-in Reports
+Export menu. The downloaded workbooks contain Summary and Details and reuse
+the existing authorized data queries. Browser downloads from a version 2
+shared report matched the approved edit on both layouts. A route regression
+checked current, stale, cross-tenant and revoked workbook access. Scoped
+receipts, missing values, safe text and high-precision decimals were checked
+without writing to existing inventory. Reports browser, 61 Ask DB tests,
+45 focused tests, structure and build passed. Inventory checks matched across
+90 tables on each of the three existing local databases and the disposable
+browser fixture digest matched. See FUT-002 for Microsoft integration.
+
+### December 15, 2026 — Excel and price-date verification on staging
+
+Staging deployed commit `8557c8c` through Railway deployment
+`7e7c3c36-5aa7-4ec8-a32a-d6dbc34c60a9`. A signed-in QA user downloaded and
+parsed purchase price workbooks and current shared report version 3 from the
+live Export and Share menus. Desktop used 1440×960, mobile used 390×844 touch
+emulation. For PRICELOCAL01, the existing demo receipt had a December 6 UTC
+timestamp and a December 7 report date in Asia/Tokyo. The deployed chart, table,
+and Excel matched that report date. The XLSX retained both timestamps.
+
+Read-only inventory digests matched all 18,689 rows across 90 staging tables.
+The release included only Excel/date source, tests and supporting docs. The
+pre-push gate passed 29 focused checks, 61 Ask DB checks and the Reports browser
+workflow. See PINUUIDTEST01 for a pre-existing test assertion that passed on
+rerun.
+
+## 2026-12-15 — Low stock and overdue invoices in Reports and Ask
+
+Requested support for both measures. Added shared current single-shop reports,
+native report selector and criteria, Ask choices and follow-ups. Stock uses
+enabled shop minimums or an explicit inclusive threshold in each part's unit.
+Available is local on-hand less reservations, floored at zero. Overdue uses
+the latest issued active invoice, confirmed positive current balance and a due
+date earlier than today in the reporting timezone. Recognized terms include
+Net N, due on receipt and explicit Due YYYY-MM-DD. Optional fallback days run
+from issue only when a due date cannot be determined. Unknown histories and
+unrecognized terms are counted separately. No rules or invoice terms saved.
+
+Verified at localhost:57322 in signed-in Chromium, 1440×900 and touch-emulated
+390×844. Snapshot of the existing localhost:4173 DEMO Chino records. Original
+and isolated source extracts agreed. No enabled minimums. The test limit 4
+matched 5 of 6 parts, including 1 available fuel filter after 2 reservations,
+2.5 gal oil, 3 tires and 4 each of air filters and brake components. Six
+invoices lacked usable terms and confirmed opening payment history. Net 30
+supplied dates but did not establish unpaid balances. No positive live overdue
+case. Isolated PostgreSQL tests cover actual overdue calculations, partial
+payments, refunds, revisions, voids, currency and scope. No physical phone,
+staging or production test. Test server stopped, clone and dump removed.
+
+After F-20261215-ATTENTION01 fixes, 16 live gpt-5.4-mini responses on the final
+run. Direct, guided, numeric and recorded-rule follow-ups matched native
+results. 12 native default, custom and reload responses. Both report types rejected
+out-of-scope shop/company (404), invalid inputs (400) and guest access (401)
+on the native endpoint. Browser phone scrolling reached the last stock row.
+Evidence at ~/.codex/visualizations/2026/12/15/01a27abe-6068-7cd2-ad57-659ca6df4feb/Stock-and-invoice-audit.html
+and 29 captures. RED then GREEN for report selectors, Ask choices, missing
+parameters, service contracts, provider and authorization guards. Passed
+npm run build with isolated output, npm run test:ask:db (65), npm run
+test:reports:browser, and focused node --test for affected files. The final
+reply parsing change passed the nine capability tests and the live rerun.
+
+### 2026-12-15 · Chino positive fixtures and live Ask retest
+
+Requested saved overdue examples and minimums, with local desktop and mobile
+checks. After a rehearsal, persisted QA-261215-1 through -6, six supporting QA
+assets and closed workorders, two QA receipts, five policies and three alerts
+in the localhost DEMO Chino database. The demo invoice sequence advanced six.
+No prior documents, workorders or stock balances changed in pre/post digests.
+
+Observed on a fresh matching database copy with isolated login and current
+build at localhost:57756. Chromium 1440×900 and touch emulation 390×844.
+16 live GPT-5.4 mini Ask results and 12 Reports views including reloads
+matched independent date, receipt and stock calculations. Three balances
+of USD 1,250.00, 595.50 and 310.40 were 12, 5 and 1 day late. Paid, due-today
+and future invoices excluded. Six old records lacked confirmed payment
+history even with Net 30 fallback. AIR, FS19915 and OIL qualified under saved
+minimums. Threshold 4 also included TIRE and BRAKE. Desktop saved rows fit,
+mobile scroll reached the final detail. Local evidence in Positive-report-audit.html
+beside Stock-and-invoice-audit.html. Temporary databases removed, fixtures
+retained. No physical phone, existing port 4173 process or deployment tested.
+
+### 2026-12-15 · All reports after Chino invoice and stock setup
+
+Requested live desktop and mobile retest across related reports and Ask.
+Fresh local build at localhost:58179 on a matching disposable database copy,
+Chromium 1440×900 and 390×844 touch emulation. Nine native views, 30 native
+captures including custom settings, reloads and November QA checks, 108 Ask
+scenarios including all 32 measures, 108 HTTP 200 GPT-5.4 mini responses.
+Independent comparisons via /tmp/wo-allpositive15/final.py passed, including
+expected unavailability. See F-20261215-ASKRECEIPTS01 and F-20261215-ASKLINKED01
+for two remaining presentation limitations. USD 5,704.93 issued over two months,
+2,839.18 in December, 2,800.90 known QA balances and 2,155.90 confirmed overdue.
+Three saved low-stock matches and five at threshold 4. Purchase and usage
+extracts unchanged. Additional mobile swipes reached final detail rows.
+All-report-retest.html beside Positive-report-audit.html includes 141 verified
+screenshot links. Original demo extract unchanged. Disposable copy removed.
+No changes to product code, physical phone check or deployment.
+
+### 2026-12-15 · Mixed payment histories and customer links
+
+Requested both financial fixes and live retest of all reports. Chino DEMO
+and existing QA data on matching local snapshots, Chromium 1440×900 and
+390×844 touch. Localhost 59888, 60801 and 60800. The final payment column
+change was checked again for all payment periods on 60801. Daily, December
+and November–December payment reports showed USD 300.25 and USD 250.00
+with a scope warning for six histories. December charges USD 2,839.18 for
+8 invoices, two linked customers and two unlinked invoices. Two-month
+charges USD 5,704.93 for 12 invoices with two linked customers and six
+unlinked invoices. Balances preserved unknown groups and overdue was USD
+2,155.90. Low stock had three saved matches and five at a threshold of four.
+See ASKRECEIPTS01, ASKLINKED01 and open ASKLOWPRICE01 in FINDINGS.
+
+Nine native views, 32 Ask measures, 30 native captures and 108 final Ask
+scenarios. Independent source checks passed after one desktop price retry.
+115 live GPT-5.4 mini HTTP 200 responses including repeated checks.
+Financial-fixes-retest.html beside All-report-retest.html includes 142
+screenshots. npm run test:ask:db passed 66 and npm run test:reports:browser
+passed. Original demo extract unchanged, isolated copies removed. Physical
+phones and hosted environments were outside this run.
+
+### 2026-12-15 · Guided prices and first-attempt audit
+
+Requested a lowest-price fix and full localhost first-attempt retest. See
+ASKLOWPRICE01, ASKAVAIL01 and ASKSTART01. Final independent run on localhost
+64741–64744 used fresh matching snapshots and Chromium at 1440×900 and 390×844
+touch. All 120 submitted cases matched their first conversation, checked
+against POST logs including expected follow-ups. No submitted question was
+retried. One mobile startup timeout before submission is recorded separately.
+120 live GPT-5.4 mini HTTP 200 responses. All 9 native views, 30 native captures
+and 32 Ask measures checked. All 18 guided price cases matched the selected
+currency and source values. Three low-stock parts and USD 2,155.90 overdue.
+Source extracts unchanged. Empty results verify absence only. Physical phones
+and hosted environments untested. Temporary databases removed.
+
+node --test src/server/modules/ask/ask-provider.test.js passed 13 after RED
+checks for classifier, scope, category and inventory. npm run test:ask:db passed
+66. npm run test:reports:browser passed. /tmp/wo-fresh15/first.py and final.py
+passed. First-attempt-audit.html next to Financial-fixes-retest.html has 153
+verified image links.
+
+### 2026-12-15 · Ask shop loading and first interactions
+
+Requested a fix for ASKSTART01 and a first-attempt localhost retest. Held
+the real /api/office/template response at localhost:50635 and reproduced
+early draft loss before editing. The corrected build showed Loading shops
+without a composer or an all-locations context. Held the live response for
+at least 900 ms on each layout. The first low-stock prompt submitted to
+Chino and returned five matches at threshold 4. A separate forced HTTP 503
+check recovered through Retry on both layouts without a reload.
+
+Localhost:50817–50820, Chromium desktop 1440×900 and touch emulation 390×844,
+matching disposable copies of the existing database. All 120 Ask scenarios
+passed without restarting or resending, including 18 guided price checks.
+POSTs matched expected initial questions and follow-ups. 120 live GPT-5.4
+mini HTTP 200 responses. Nine native views and 32 Ask measures, including 30
+native checks. Independent source comparisons passed. Empty results verify
+absence only. Original extract unchanged, temporary copies removed. Physical
+phone and deployment verification outside this run.
+
+Two browser regressions failed before the fix. All 69 focused inventory and
+Reports checks passed afterward, including startup tab routing and draft
+reset on shop change. npm run test:ask:db passed 66 and npm run
+test:reports:browser passed including exports and revocation.
+Shop-startup-audit.html beside First-attempt-audit.html has 159 verified
+screenshot links. See /tmp/wo-start15/first.py and final.py for comparisons.

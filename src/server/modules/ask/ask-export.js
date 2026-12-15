@@ -2,6 +2,7 @@ import { mkdir,mkdtemp,writeFile,readFile,rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { AuthError } from '../../auth/errors.js';
+import { workbookNumber, writeReportWorkbook } from '../../print/report-workbook.js';
 function cell(value) {let text=String(value ?? ''); if (/^[\s\u0000-\u001f]*[=+\-@]/.test(text)) text="'"+text; return '"'+text.replaceAll('"','""')+'"';}
 function escape(value){return String(value ?? '').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');}
 function lines(report) {
@@ -15,6 +16,44 @@ function lines(report) {
  return result;
 }
 export function askReportCsv(report){return lines(report).map(row=>row.map(cell).join(',')).join('\r\n')+'\r\n';}
+
+export async function askReportFile(report, format, dependencies, version) {
+ if (format === 'csv') return Buffer.from(askReportCsv(report), 'utf8');
+ if (format === 'pdf') return askReportPdf(report, dependencies);
+ const scope = report.scope || {};
+ const summary = [
+  [report.title], ['Company', scope.companyName], ['Shops', (scope.locations || []).map(location => location.name).join(', ')],
+  ['From', scope.period?.from], ['To', scope.period?.to], ['Timezone', scope.timezone], ['Currency', scope.currency],
+  ['As of', report.asOf],
+  ...(scope.comparisonPeriod ? [['Comparison from', scope.comparisonPeriod.from], ['Comparison to', scope.comparisonPeriod.to]] : []),
+  ...(scope.family ? [['Part family', scope.family]] : []),
+  ...(scope.assetType ? [['Asset type', scope.assetType]] : []),
+  ...(version ? [['Version', version]] : []),
+  [],
+  ['Measure', 'Value', 'Unit', 'Currency'],
+  ...(report.metrics || []).map(metric => [metric.label, workbookNumber(metric.value), metric.unit, metric.currency]),
+  ...(report.notices || []).map(notice => ['Notice', notice]),
+  ...(report.sources || []).map(source => ['Source', source.label]),
+ ];
+ const reportTables = report.tables || [];
+ const tables = reportTables.map(table => ({
+  title: table.title,
+  headings: table.columns.map(column => column.label),
+  rows: (table.rows || []).map(row => table.columns.map(column => {
+   const value = row[column.id];
+   return ['money', 'quantity', 'number'].includes(column.format) ? workbookNumber(value) : value == null ? null : String(value);
+  })),
+ }));
+ for (const chart of report.charts || []) {
+  if (reportTables.some(table => table.id === chart.id)) continue;
+  tables.push({
+   title: chart.title,
+   headings: ['Label', 'Value', 'Unit', 'Currency'],
+   rows: (chart.points || []).map(point => [point.label, workbookNumber(point.value), chart.unit, chart.currency]),
+  });
+ }
+ return writeReportWorkbook(summary, tables);
+}
 export async function askReportPdf(report,{renderHtmlToPdf,tempDir=tmpdir()}={}) {
  if(typeof renderHtmlToPdf!=='function') throw new AuthError(503,'ASK_EXPORT_UNAVAILABLE','PDF export is unavailable.');
  let dir;

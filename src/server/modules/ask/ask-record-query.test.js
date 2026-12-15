@@ -258,6 +258,19 @@ test('quoted identity words remain literal when they resemble a report qualifier
  assert.equal(result.report.tables[0].rows[0].name,'Acme Last Month');
 });
 
+test('quoted customer names do not trigger unsupported report guidance',async()=>{
+ const result=await executeAskQuestion({...run,text:'Find customer "Low Stock Supply"'},context,{
+  recordContext:async()=>({companies:[],locations:[]}),
+  customerDirectory:{search:async ({text})=>{
+   assert.equal(text,'Low Stock Supply');
+   return [{id:customerId,companyId,name:text,address:'101 Main Street'}];
+  }},
+  interpret:()=>assert.fail('quoted identity should not call the provider'),
+ });
+ assert.equal(result.type,'record_lookup');
+ assert.equal(result.report.tables[0].rows[0].name,'Low Stock Supply');
+});
+
 test('explicit permissions-aware workflow instructions still avoid the provider',async()=>{
  const result=await executeAskQuestion({...run,text:'Where can I find an inspection report?'},context,{
   resolveHelpModuleScope:async()=>({locationIds:[locationId]}),

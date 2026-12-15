@@ -158,8 +158,18 @@ test("rate-limit response headers include Retry-After only when blocked", () => 
   assert.equal(headers.get("retry-after"), "2");
 });
 
+test("shared report previews, email and exports use the actor report-generation budget", () => {
+  const shared = "/api/ask/shared-reports/b44da91d-780f-4914-9977-f490c818a847";
+  for (const [method, path] of [["POST", "/preview"], ["POST", "/access"], ["GET", "/export"]]) {
+    assert.equal(sensitiveRateLimitPolicy(method, shared + path), "reportGeneration");
+    assert.equal(deferSensitiveRateLimitUntilActor(method, shared + path), true);
+  }
+  assert.equal(sensitiveRateLimitPolicy("GET", shared), "reports");
+});
+
 test("report generation is bounded per authenticated actor without throttling other users", () => {
   assert.equal(sensitiveRateLimitPolicy("POST", "/api/office/reports/run"), "reports");
+  assert.equal(sensitiveRateLimitPolicy("POST", "/api/office/reports/attention"), "reports");
   for (const path of ["/api/office/reports/ask", "/api/office/reports/export"]) {
     assert.equal(sensitiveRateLimitPolicy("POST", path), "reportGeneration");
     assert.equal(deferSensitiveRateLimitUntilActor("POST", path), true);

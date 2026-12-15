@@ -217,7 +217,8 @@ export async function executeAskRepairCostPlan(plan, authorized, context, depend
     scope:{companyId:authorized.companyId,companyName:authorized.company.name,locations:authorized.locations,period:plan.period,timezone:plan.timezone,
       ...(timed?{}:{currency:plan.currency}),...(assetType?{assetType}:{})},
     ...presentAskReport({metric:plan.metric,label:capability.label,rows,groupBy:plan.groupBy,money:!timed,order:plan.order,period:plan.period}),
-    tables:[{id:plan.metric,title:capability.label,columns,rows:orderAskRows(rows,plan.order)}],
+    tables:[{id:plan.metric,title:capability.label,columns,rows:orderAskRows(rows,plan.order),
+      ...(timed ? {overview:[{label:'Workorders with labor',name:String(workorders.size)},{label:'Time entries',name:String(records.length)}]} : {})}],
     notices:[...(assetType ? [`Vehicle type: ${assetType}. Results use the registered vehicle type.`] : []),
       ...(workorders.size>evidenceLimit ? [`Showing evidence links for ${evidenceLimit} of ${workorders.size} contributing workorders.`] : []),...(timed ? ['Current time entries use their work-log dates and the current workorder yard. Open jobs can have recorded time. Missing time entries remain outside this report.'] : [
       'Workorders are selected by close date. Parts use recorded net usage from the workorder yard and current cost evidence for that usage.',

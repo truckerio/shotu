@@ -17,7 +17,7 @@ const unavailable = text => ({ type: 'unavailable', text, sources: [] });
 
 // A permanent document is one receivable. Its latest revision determines the
 // current invoice; payment events remain attached to the permanent document.
-const INVOICES = `with invoices as (
+export const INVOICES = `with invoices as (
  select d.id, d.company_id, d.location_id, r.id as revision_id, r.issued_at, r.currency, r.total_amount,
         r.recipient_snapshot->>'customerId' as customer_id,
         coalesce(nullif(r.recipient_snapshot->>'company',''), nullif(r.recipient_snapshot->>'name',''), 'Unknown customer') as customer,
@@ -67,16 +67,24 @@ export async function executeAskFinancialPlan(plan, scope, context, dependencies
   const authorized = await (dependencies.authorizeScope || authorizeReportScope)(scope, context, { client });
   for (const location of authorized.locations) await (dependencies.authorizeModule || authorizeProductModule)(context, { companyId: authorized.companyId, locationId: location.id, moduleKey: 'workorders' }, 'read', { listRules: params => listProductModuleAccessRules(params, { query: client.query.bind(client) }) });
   const grain = calendarGrains.find(key=>plan.groupBy.includes(key));
-  const grouped = new Map();
+  const grouped = new Map(), invoiceIds = new Set(), customerIds = new Set();
+  const unlinkedInvoices = new Set();
+  const payments = plan.metric === 'payment_collected';
+  let unconfirmed = 0;
   for (const location of authorized.locations) {
     const params = [authorized.companyId, location.id, plan.period.from, plan.period.to, plan.timezone, plan.currency || null, filters.customerId || null, filters.vehicleId || null];
-    if (plan.metric === 'payment_collected') {
+    if (payments) {
       const unknown = (await client.query(unconfirmedQuery, params)).rows[0];
-      if (Number(unknown?.count || 0) > 0) return unavailable('Recorded payments cannot be reported as complete because one or more invoice opening payment histories are unconfirmed.');
+      unconfirmed += Number(unknown.count);
     }
     const records = (await client.query(plan.metric === 'payment_collected' ? paymentQuery : invoiceQuery, params)).rows;
     if (!useAskRowBudget(dependencies,records.length)) return unavailable('This report exceeds the 5,000-row result limit. Narrow the period or filters.');
     for (const record of records) {
+      // Opening history is invoice-wide. Only confirmed ledgers contribute dated activity.
+      if (payments && !record.confirmed) continue;
+      if (record.id) invoiceIds.add(record.id);
+      if (record.id && !record.customer_id) unlinkedInvoices.add(record.id);
+      if (record.customer_id) customerIds.add(record.customer_id);
       // Never combine currencies, and never infer a currency's precision.
       if (!isSupportedFinancialCurrency(record.currency)) return unavailable('An invoice uses a currency whose financial precision is not supported.');
       const parts = [location.id, record.currency, ...(plan.groupBy.includes('customer') ? [record.customer_id || `invoice:${record.id}`] : []), ...(plan.groupBy.includes('vehicle') ? [record.asset_id || null] : []), ...(grain ? [askCalendarBucket(record.day,grain)] : [])];
@@ -89,12 +97,26 @@ export async function executeAskFinancialPlan(plan, scope, context, dependencies
       grouped.set(key, group);
     }
   }
+  if (unconfirmed && !grouped.size) {
+    return unavailable('No confirmed payment activity was found for this period. Some invoice histories are unconfirmed, so the total is unknown.');
+  }
   let rows = [...grouped.values()].map(({ amount, unknown, digits, ...row }) => ({ ...row, value: unknown ? null : formatMinorUnits(amount, digits), unknownCount: String(unknown) }));
   rows=aggregateAskRows(rows,plan.groupBy,plan.metric);
-  const label = CAPABILITIES[plan.metric];
+  const overview = [
+    {label:'Invoices',name:String(invoiceIds.size)},
+    {label:'Linked customers',name:String(customerIds.size)},
+    ...(unlinkedInvoices.size ? [{label:'Invoices without a customer link',name:String(unlinkedInvoices.size)}] : []),
+  ];
+  const label = unconfirmed ? 'Known net payments' : CAPABILITIES[plan.metric];
   const dimensions = plan.groupBy.filter(key => key !== 'yard');
-  const columns = [{ id: 'yard', label: 'Yard' }, ...dimensions.map(key => ({ id: key, label: key[0].toUpperCase() + key.slice(1) })), { id: 'value', label, format: 'money' }, { id: 'currency', label: 'Currency' }, ...(plan.metric === 'invoice_charges' ? [] : [{ id: 'unknownCount', label: 'Unconfirmed histories' }])];
+  const columns = [{ id: 'yard', label: 'Yard' }, ...dimensions.map(key => ({ id: key, label: key[0].toUpperCase() + key.slice(1) })), { id: 'value', label, format: 'money' }, { id: 'currency', label: 'Currency' }, ...(plan.metric === 'outstanding_balance' ? [{ id: 'unknownCount', label: 'Unconfirmed histories' }] : [])];
   const basis = plan.metric === 'payment_collected' ? 'Payment and adjustment dates are used. Receipts less refunds and reversals are grouped by their recorded dates.' : plan.metric === 'outstanding_balance' ? 'Current balance due for invoices whose latest issued revision falls within the selected period. All recorded payments are included; this is not a historical as-of balance.' : 'Latest issued revision date is used; invoice charges include the issued invoice total and are not internal repair costs.';
   const presentation=presentAskReport({metric:plan.metric,label,rows,groupBy:plan.groupBy,money:true,order:plan.order,period:plan.period});
-  return { title: label, scope: { companyId: authorized.companyId, companyName: authorized.company.name, locations: authorized.locations, period: plan.period, timezone: plan.timezone, currency: plan.currency || undefined }, ...presentation, tables: [{ id: plan.metric, title: label, columns, rows:orderAskRows(rows,plan.order) }], notices: [basis, ...(plan.groupBy.includes('vehicle') || filters.vehicleId ? ['Vehicle identity comes from the issued invoice revision. Invoices without a saved vehicle are grouped as unassigned.'] : []), 'Voided and superseded current revisions are excluded. Payment history is attached to the permanent invoice across revisions. Currencies are never converted.', ...(plan.metric !== 'invoice_charges' ? ['A group with unconfirmed opening payment history is unknown; it is not reported as zero.'] : [])], sources: [{ label: 'Issued customer invoices and recorded payment events', href: askSourceHref(plan.metric) }], definition: plan, asOf: new Date().toISOString() };
+  const notices = [];
+  if (unconfirmed) {
+    const subject = unconfirmed === 1 ? '1 invoice has' : `${unconfirmed} invoices have`;
+    notices.push(`${subject} unconfirmed payment history in this scope. Only confirmed activity is shown. The full total is unknown.`);
+    for (const metric of presentation.metrics) metric.valueStatus = 'partial';
+  }
+  return { title: label, ...(unconfirmed ? {comparisonCoverage:'partial'} : {}), scope: { companyId: authorized.companyId, companyName: authorized.company.name, locations: authorized.locations, period: plan.period, timezone: plan.timezone, currency: plan.currency || undefined }, ...presentation, tables: [{ id: plan.metric, title: label, overview, columns, rows:orderAskRows(rows,plan.order) }], notices: [...notices, basis, ...(plan.groupBy.includes('vehicle') || filters.vehicleId ? ['Vehicle identity comes from the issued invoice revision. Invoices without a saved vehicle are grouped as unassigned.'] : []), 'Voided and superseded current revisions are excluded. Payment history is attached to the permanent invoice across revisions. Currencies are never converted.', ...(plan.metric === 'outstanding_balance' ? ['A group with unconfirmed opening payment history is unknown; it is not reported as zero.'] : [])], sources: [{ label: 'Issued customer invoices and recorded payment events', href: askSourceHref(plan.metric) }], definition: plan, asOf: new Date().toISOString() };
 }

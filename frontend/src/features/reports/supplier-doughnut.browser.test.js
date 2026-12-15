@@ -67,24 +67,30 @@ test("supplier slices and the legend show exact amounts and activate the origina
     await page.goto(baseURL);
     const ring = page.getByRole("group", { name: "Recorded purchase share by supplier" });
     await ring.waitFor({ timeout: 2000 });
-    const major = ring.getByRole("button", { name: "Filter receipts for Major Supply" });
+    const major = ring.getByRole("button", { name: "Preview Major Supply" });
     const { x, y } = await sliceCenter(major);
     await page.mouse.move(x, y);
     const tooltip = page.getByRole("tooltip");
     await tooltip.waitFor({ timeout: 2000 });
     assert.match(await tooltip.textContent(), /Major Supply.*USD 3,703\.7037.*75%/);
     await page.mouse.click(x, y);
+    assert.equal(await page.locator("output").textContent(), "");
+    await page.getByRole("button",{name:"View receipts"}).click();
     assert.equal(await page.locator("output").textContent(), "received-purchase-suppliers:USD:major");
 
-    const minor = ring.getByRole("button", { name: "Filter receipts for Minor Supply" });
+    const minor = ring.getByRole("button", { name: "Preview Minor Supply" });
     await minor.focus();
     assert.match(await tooltip.textContent(), /Minor Supply.*USD 1,234\.5679.*25%/);
     await page.keyboard.press("Space");
+    assert.equal(await page.evaluate(() => document.activeElement.textContent), "View receipts");
+    await page.keyboard.press("Enter");
     assert.equal(await page.locator("output").textContent(), "received-purchase-suppliers:USD:minor");
     await page.keyboard.press("Escape");
     assert.equal(await tooltip.count(), 0);
 
     await page.getByRole("list", { name: "Suppliers" }).getByRole("button", { name: "Major Supply" }).focus();
+    await page.keyboard.press("Enter");
+    assert.equal(await page.evaluate(() => document.activeElement.textContent), "View receipts");
     await page.keyboard.press("Enter");
     assert.equal(await page.locator("output").textContent(), "received-purchase-suppliers:USD:major");
   } finally {
@@ -112,12 +118,14 @@ test("390px touch opens remaining suppliers and keeps their aggregate within the
     assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= 390, JSON.stringify(bounds));
 
     await page.getByRole("button", { name: "Last Supply" }).tap();
+    await page.getByRole("button",{name:"View receipts"}).click();
     assert.equal(await page.locator("output").textContent(), "received-purchase-suppliers:USD:last");
 
-    const supplier = ring.getByRole("button", { name: "Filter receipts for Supplier 1" });
+    const supplier = ring.getByRole("button", { name: "Preview Supplier 1" });
     await supplier.scrollIntoViewIfNeeded();
     const { x, y } = await sliceCenter(supplier);
     await page.touchscreen.tap(x, y);
+    await page.getByRole("button",{name:"View receipts"}).click();
     assert.equal(await page.locator("output").textContent(), "received-purchase-suppliers:USD:supplier-1");
   } finally {
     await page.close();
@@ -129,7 +137,7 @@ test("one positive supplier fills the ring and zero or unknown values do not cre
   try {
     await page.goto(`${baseURL}/?fixture=single`);
     const ring = page.getByRole("group", { name: "Recorded purchase share by supplier" });
-    const minor = ring.getByRole("button", { name: "Filter receipts for Minor Supply" });
+    const minor = ring.getByRole("button", { name: "Preview Minor Supply" });
     await minor.waitFor({ timeout: 2000 });
     assert.equal(await ring.getByRole("button").count(), 1);
     await minor.focus();
@@ -148,4 +156,19 @@ test("one positive supplier fills the ring and zero or unknown values do not cre
   } finally {
     await page.close();
   }
+});
+
+test("reopening the same supplier during close returns keyboard focus to its action", async () => {
+  const page = await browser.newPage({reducedMotion:"no-preference"});
+  page.setDefaultTimeout(3000);
+  try {
+    await page.goto(baseURL);
+    const supplier = page.getByRole("button", { name:"Major Supply", exact:true });
+    await supplier.press("Enter");
+    await page.getByRole("button", { name:"Close preview" }).click();
+    await page.keyboard.press("Enter");
+    assert.equal(await page.evaluate(() => document.activeElement.textContent), "View receipts");
+    await page.keyboard.press("Enter");
+    assert.equal(await page.locator("output").textContent(), "received-purchase-suppliers:USD:major");
+  } finally { await page.close(); }
 });

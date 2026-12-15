@@ -151,6 +151,7 @@ for(const width of [1440,390]) test(`Minimized trend selects daily receipt detai
     const compact=page.locator('.reports-compact-actions [role="slider"]');
     await compact.focus();
     await compact.press('Home'); await compact.press('ArrowRight'); await compact.press('Enter');
+    await page.getByRole('button',{name:'View receipts'}).click();
     await page.getByRole('button',{name:'Show full period',exact:true}).waitFor();
     assert.match(await page.locator('.reports-detail-title').textContent(),/2026-11-02/);
     assert.equal(await page.locator('.reports-daily-bars .reports-day-bar').count(),3);
@@ -205,6 +206,7 @@ for (const width of [1440, 390]) test(`Full-chart keyboard focus stays visible d
     assert.ok(state.compact === 'false' || state.focus >= state.covered - 1, 'Sticky metrics must not cover the focused full chart: ' + JSON.stringify(state));
     await page.keyboard.press('End');
     await page.keyboard.press('Enter');
+    await page.getByRole('button',{name:'View receipts'}).click();
     await page.getByRole('button', { name: 'Show full period' }).waitFor();
     assert.match(await page.locator('.reports-detail-title').textContent(), /2026-11-03/);
   } finally { await page.close(); }
@@ -226,5 +228,92 @@ for (const reducedMotion of ['no-preference', 'reduce']) test(`Summary return ow
     await page.waitForFunction(() => document.querySelector('.reports-records-heading').dataset.compact === 'false');
     assert.deepEqual(await page.locator('.reports-result-heading h2').evaluate(e => e.scrollCalls),
       [{ block: 'start', behavior: reducedMotion === 'reduce' ? 'instant' : 'smooth' }], 'Focus handling must not preempt the explicit Summary return');
+  } finally { await page.close(); }
+});
+
+for (const view of ['stock', 'stock-cost', 'expensive']) test(`Native ${view} keeps the overview inside the desktop report panel`, async () => {
+  const page = await browser.newPage();
+  try {
+    const parts = Array.from({ length: 10 }, (_, i) => ({
+      catalogPartId: String(i), partNumber: 'QA-PART-' + i, manufacturer: 'QA Analytics',
+      knownCostTotal: String(1000 - i), workorderCount: 10 - i,
+    }));
+    await page.route('**/api/office/inventory/reports?*', route => route.fulfill({ json: {
+      items: [], page: 1, pageCount: 1, total: 0, tasks: { summary: [] }, noPo: { items: [] },
+      costCoverage: { receipt_lines: 105, unknown_cost_lines: 1 },
+      mostUsedParts: parts, highestPartsCost: parts,
+      coverage: { unknownCostUsageCount: 2, legacyRemovalWithoutInstallEvidenceCount: 1 },
+      usageOverTime: [1, 2].map(n => ({ periodStart: '2026-11-0' + n, workorderCount: n })),
+    } }));
+    const points = [1, 2].map(n => ({ key: String(n), label: 'QA Reports ' + n, value: String(n) }));
+    await page.route('**/api/office/reports/run', route => route.fulfill({ json: { result: {
+      ...result, kind: 'expensive_received_purchases',
+      purchaseHighlights: Array.from({ length: 7 }, (_, i) => ({ label: 'Highest unit cost · unit ' + i, name: 'QA-PART-010 · QA Reports', value: '300.0000', currency: 'USD' })),
+      charts: ['trend', 'suppliers'].map(name => ({ id: 'received-purchase-' + name + ':USD', kind: name === 'trend' ? 'line' : 'bar', title: name, currency: 'USD', points })),
+    } } }));
+    await page.goto(`${base}/?reportLocation=first&reportView=${view}&reportCurrency=USD&reportMinUnitPrice=1`);
+    await page.addStyleTag({ content: `
+      * { box-sizing:border-box }
+      body { margin:0; font:16px/1.5 sans-serif }
+      @media(min-width:1001px) {
+        .inventory-section-surface { width:calc(100vw - 240px); height:calc(100vh - 74px) }
+      }` });
+    await page.locator('.reports-chart').last().waitFor();
+    if (view === 'expensive') {
+      assert.equal(await page.locator('.report-highlights dt').count(), 7);
+      assert.match(await page.locator('.reports-summary-grid').innerText(), /1 missing cost/);
+    } else assert.equal(await page.locator('.chart-bar-row').count(), 10);
+    for (const [width, height] of [[1200, 756], [1366, 768], [1440, 900], [1920, 1080]]) {
+      await page.setViewportSize({ width, height });
+      const clipped = await page.locator('.reports-tab-content').evaluate(panel => {
+        const boundary = panel.getBoundingClientRect().bottom;
+        return [...panel.querySelectorAll('.stock-report-overview,.reports-summary-grid,.report-highlights,.reports-charts,.stock-usage-coverage')]
+          .filter(el => el.getBoundingClientRect().bottom > boundary + 1).map(el => el.className + " " + (el.getBoundingClientRect().bottom - boundary));
+      });
+      assert.deepEqual(clipped, [], `${width}px: ${clipped.join(', ')} below the fold`);
+    }
+    if (view === 'stock-cost') {
+      await page.setViewportSize({ width: 375, height: 667 });
+      const note = page.getByText(/Known USD recorded cost only/);
+      assert.ok((await note.boundingBox()).y < (await page.locator('.reports-charts').boundingBox()).y);
+      const last = page.locator('.chart-bar-row').last();
+      await last.click();
+      await page.getByRole('button', { name: 'View workorders' }).waitFor({ timeout: 3000 });
+    }
+  } finally { await page.close(); }
+});
+
+for (const width of [1440, 390]) test(`current low stock and overdue reports retain only their own criteria at ${width}px`, async () => {
+  const page = await browser.newPage({ viewport: { width, height: 844 }, hasTouch: width < 500 });
+  const calls = [];
+  try {
+    await page.route('**/api/office/reports/attention', route => {
+      const body = route.request().postDataJSON();
+      calls.push(body);
+      const title = body.metric === 'low_stock' ? 'Low stock' : 'Overdue invoices';
+      return route.fulfill({json: {title, definition: body, scope: {locations: [{name:'Second shop'}]}, metrics: [{id:'count',label:'Matches',value:'2'}], charts:[], tables:[], notices:[], sources:[]}});
+    });
+    for (const [view, title, label, key, value] of [
+      ['low-stock','Low stock','Available at or below','threshold',3.125],
+      ['overdue-invoices','Overdue invoices','Fallback net days','netDays',0],
+    ]) {
+      await page.goto(`${base}/?reportLocation=second&reportView=${view}&reportFrom=2020-01-01&reportCurrency=CAD&reportPart=old`);
+      const heading = page.getByRole('heading',{name:title,exact:true});
+      await heading.waitFor({timeout:3000});
+      const scope = {companyId:'company',locationId:'second',timezone:await page.evaluate(()=>Intl.DateTimeFormat().resolvedOptions().timeZone),metric:view.replace('-','_')};
+      assert.deepEqual(calls.at(-1),scope);
+      assert.doesNotMatch(await page.locator('body').innerText(),/2020-01-01|CAD/);
+      if (key === "netDays") assert.match(await page.locator("#report-criterion-help").innerText(), /cannot determine a due date/);
+      const input=page.getByRole('spinbutton',{name:label});
+      await input.fill(String(value));
+      await page.getByRole('button',{name:'Apply',exact:true}).click();
+      await heading.waitFor();
+      assert.deepEqual(calls.at(-1),{...scope,[key]:value});
+      await page.reload();
+      await heading.waitFor();
+      assert.equal(await input.inputValue(),String(value));
+      assert.deepEqual(calls.at(-1),{...scope,[key]:value});
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+    }
   } finally { await page.close(); }
 });

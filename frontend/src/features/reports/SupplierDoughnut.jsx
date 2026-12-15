@@ -1,34 +1,10 @@
 import { useId, useState } from "react";
+import { decimalValue, percentage, scaledPoints } from "./chart-values.js";
+import { ChartPreview, useChartPreview } from "./ChartPreview.jsx";
 
 const COLORS = ["#2455ac", "#08776c", "#97510f", "#7a4b9f", "#a83c66", "#52677c"];
 const CENTER = 90;
 const RADIUS = 68;
-
-function supplierAmounts(points) {
-  const decimals = points.map(point => /^(-?\d+)(?:\.(\d+))?$/.exec(String(point.value ?? "")));
-  const scale = decimals.reduce((maximum, match) => Math.max(maximum, match?.[2]?.length || 0), 0);
-  return {
-    scale,
-    suppliers: points.map((point, index) => {
-      const match = decimals[index];
-      const units = match ? BigInt(`${match[1]}${(match[2] || "").padEnd(scale, "0")}`) : null;
-      return { id: `supplier:${point.key}`, label: point.label, point, units, value: match ? point.value : null };
-    }),
-  };
-}
-
-function decimalValue(units, scale) {
-  if (!scale) return String(units);
-  const digits = String(units).padStart(scale + 1, "0");
-  return `${digits.slice(0, -scale)}.${digits.slice(-scale)}`;
-}
-
-function percentage(units, total) {
-  if (units * 1000n < total) return "<0.1%";
-  if (units < total && units * 1000n > total * 999n) return ">99.9%";
-  const tenths = (units * 1000n + total / 2n) / total;
-  return `${Number(tenths) / 10}%`;
-}
 
 function arcPoint(turn) {
   const angle = turn * 2 * Math.PI;
@@ -42,11 +18,11 @@ function arcPath(start, end) {
 }
 
 export function SupplierDoughnut({ chart, onPointAction, formatValue }) {
-  const [activeId, setActiveId] = useState(null);
+  const preview = useChartPreview();
   const [expanded, setExpanded] = useState(false);
-  const tooltipId = useId();
+
   const remainderId = useId();
-  const { suppliers, scale } = supplierAmounts(chart.points || []);
+  const { items: suppliers, scale } = scaledPoints(chart.points || []);
   const positive = suppliers.filter(supplier => supplier.units > 0n).sort((left, right) => {
     if (left.units === right.units) return 0;
     return left.units > right.units ? -1 : 1;
@@ -59,34 +35,41 @@ export function SupplierDoughnut({ chart, onPointAction, formatValue }) {
     const units = remainder.reduce((sum, supplier) => sum + supplier.units, 0n);
     slices.push({ id: "others", label: "Others", units, value: decimalValue(units, scale) });
   }
-  const active = slices.find(slice => slice.id === activeId);
+  const items = [...slices, ...noShare, ...remainder];
+  const active = items[preview.state?.index];
+  const activeId = active?.id;
+  const share = item => item.units > 0n && chart.shareComplete !== false ? percentage(item.units, total) : null;
+  const previewChart = { ...chart, points: items.map(item => ({
+    ...item.point, label: item.label, value: item.value, aggregate: item.id === "others",
+    share: item.id === "others" ? [share(item), `${remainder.length} suppliers`].filter(Boolean).join(" · ") : share(item),
+  })) };
   let angleUnits = 0n;
 
-  const canActivate = item => item.id === "others" || Boolean(onPointAction);
-  const interaction = item => ({
-    onFocus: () => setActiveId(item.id),
-    onBlur: () => setActiveId(id => id === item.id ? null : id),
-    onPointerEnter: event => { if (event.pointerType !== "touch") setActiveId(item.id); },
-    onPointerLeave: event => {
-      if (event.currentTarget !== document.activeElement) setActiveId(id => id === item.id ? null : id);
-    },
-    onClick: () => {
-      setActiveId(item.id);
-      if (item.id === "others") setExpanded(value => !value);
-      else onPointAction?.(chart, item.point);
-    },
-    "aria-describedby": active?.id === item.id ? tooltipId : undefined,
-    "aria-expanded": item.id === "others" ? expanded : undefined,
-    "aria-controls": item.id === "others" ? remainderId : undefined,
-  });
-
+  const interaction = item => {
+    const index = items.indexOf(item);
+    return {
+      onFocus: event => {
+        if (!preview.state?.locked || preview.state.index !== index) preview.show(index, event.currentTarget);
+      },
+      onBlur: preview.leave,
+      onPointerEnter: event => preview.hover(index, event),
+      onPointerLeave: preview.leave,
+      onClick: event => {
+        preview.select(index, event.currentTarget);
+        if (item.id === "others") setExpanded(value => !value);
+      },
+      "aria-describedby": activeId === item.id ? preview.id : undefined,
+      "aria-expanded": item.id === "others" ? expanded : undefined,
+      "aria-controls": item.id === "others" ? remainderId : undefined,
+    };
+  };
   const legendRow = (item, color) => {
     const label = <>{color ? <span className="reports-supplier-key" style={{ "--supplier-color": color }} aria-hidden="true" /> : null}{item.label}</>;
     return <li className="reports-supplier-legend-row" key={item.id}><div>
-      {canActivate(item) ? <button type="button" {...interaction(item)}>{label}</button> : <span>{label}</span>}
+      <button type="button" {...interaction(item)}>{label}</button>
       <span className="reports-supplier-values">
         <strong>{formatValue(item.value)}</strong>
-        {item.units > 0n ? <small>{percentage(item.units, total)}</small> : null}
+        {share(item) ? <small>{share(item)}</small> : null}
       </span>
     </div></li>;
   };
@@ -99,34 +82,31 @@ export function SupplierDoughnut({ chart, onPointAction, formatValue }) {
           angleUnits += slice.units;
           const end = Number(angleUnits) / Number(total);
           const events = interaction(slice);
-          const actionable = canActivate(slice);
+
           const label = slice.id === "others" ? `${expanded ? "Hide" : "Show"} remaining suppliers`
-            : actionable ? `Filter receipts for ${slice.label}` : slice.label;
+            : `Preview ${slice.label}`;
           return <path key={slice.id} d={arcPath(start, end)} fill="none" stroke={COLORS[index]} strokeWidth="30"
             className={`reports-supplier-slice${activeId === slice.id ? " is-active" : ""}`}
-            role={actionable ? "button" : "img"} tabIndex={0} aria-label={label} {...events}
+            role="button" tabIndex={0} aria-label={label} {...events}
             onKeyDown={event => {
-              if (actionable && (event.key === "Enter" || event.key === " ")) {
+              if (event.key === "Enter" || event.key === " ") {
                 event.preventDefault();
-                events.onClick();
-              } else if (event.key === "Escape") setActiveId(null);
+                events.onClick(event);
+              }
             }} />;
         })}
         <text className="reports-supplier-ring-label" x={CENTER} y="88" textAnchor="middle" aria-hidden="true">{chart.currency}</text>
         <text className="reports-supplier-ring-label" x={CENTER} y="104" textAnchor="middle" aria-hidden="true">Recorded purchases</text>
       </svg>
-      {active ? <span id={tooltipId} role="tooltip" className="reports-chart-tooltip reports-supplier-tooltip">
-        <span>{active.label}</span><strong>{formatValue(active.value)}</strong><small>{percentage(active.units, total)}</small>
-      </span> : null}
     </div> : <p className="reports-empty">No positive recorded purchase value.</p>}
-    <ol className="reports-supplier-legend" aria-label="Suppliers" onKeyDown={event => {
-      if (event.key === "Escape") setActiveId(null);
-    }}>
+    <ol className="reports-supplier-legend" aria-label="Suppliers">
       {slices.map((slice, index) => legendRow(slice, COLORS[index]))}
       {noShare.map(item => legendRow(item))}
     </ol>
     {remainder.length ? <div className="reports-supplier-remainder" id={remainderId} hidden={!expanded}>
       <ol className="reports-supplier-remainder-list" aria-label="Remaining suppliers">{remainder.map(item => legendRow(item))}</ol>
     </div> : null}
+    <ChartPreview preview={preview} chart={previewChart} formatValue={formatValue}
+      onPointAction={onPointAction ? () => onPointAction(chart, active.point) : undefined} />
   </div>;
 }

@@ -6,10 +6,19 @@ import "./ask-assistant.css";
 
 const AskContext = createContext(null);
 const AskWorkspace = lazy(() => import("../features/ask/AskWorkspace.jsx").then(module => ({ default: module.AskWorkspace })));
-export function AskAssistantButton() {
+export function useAskCompanyRole(companyId) {
+  return useContext(AskContext)?.memberships?.find(entry => entry.companyId === companyId)?.role;
+}
+
+export function useOpenAskAssistant() {
   const assistant = useContext(AskContext);
-  if (!assistant) return null;
-  return <Button className="ask-assistant-launcher" onClick={() => assistant.setOpen(true)} aria-haspopup="dialog">Ask</Button>;
+  return assistant ? () => assistant.setOpen(true) : null;
+}
+
+export function AskAssistantButton() {
+  const openAsk = useOpenAskAssistant();
+  if (!openAsk) return null;
+  return <Button className="ask-assistant-launcher" onClick={openAsk} aria-haspopup="dialog">Ask</Button>;
 }
 
 export function AskAssistantProvider({ actor, children }) {
@@ -31,7 +40,7 @@ export function AskAssistantProvider({ actor, children }) {
     return () => { cancelled = true; };
   }, [open]);
   const enabled = actor && !actor.isKiosk && !actor.kiosk;
-  return <AskContext.Provider value={enabled ? { setOpen } : null}>{children}{enabled ? <ModalFrame isOpen={open} onOpenChange={setOpen} ariaLabel="Ask assistant" overlayClassName="ask-assistant-overlay" modalClassName="ask-assistant-modal" dialogClassName="ask-assistant-dialog">
+  return <AskContext.Provider value={enabled ? { setOpen, memberships: actor.companyMemberships } : null}>{children}{enabled ? <ModalFrame isOpen={open} onOpenChange={setOpen} ariaLabel="Ask assistant" overlayClassName="ask-assistant-overlay" modalClassName="ask-assistant-modal" dialogClassName="ask-assistant-dialog">
     <div className="ask-assistant-toolbar">{scope?.companies?.length > 1 ? <AnchoredSelect label="Company" value={companyId} onChange={setCompanyId} options={scope.companies.map(company => ({value:company.id,label:company.name}))} /> : <span>Ask</span>}<Button onClick={() => setOpen(false)}>Close</Button></div>
     {error ? <p role="alert">{error}</p> : scope ? <Suspense fallback={<p role="status">Loading Ask…</p>}><AskWorkspace locations={scope.locations || []} companyId={companyId} context={context} variant="panel" /></Suspense> : <p role="status">Loading Ask…</p>}
   </ModalFrame> : null}</AskContext.Provider>;

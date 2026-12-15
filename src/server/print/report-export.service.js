@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { AuthError } from "../auth/errors.js";
+import { workbookNumber, writeReportWorkbook } from "./report-workbook.js";
 
 const known = (value) => value === null || value === undefined ? "Unknown" : String(value);
 const escape = (value) => known(value).replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[character]));
@@ -38,12 +39,29 @@ function metadata(result) {
     ...result.summaries.map((summary) => [summary.label, `${summary.currency ? `${summary.currency} ` : ""}${known(summary.value)} (${summary.status})`])];
 }
 
-export function reportCsv(result) {
+function reportTable(result) {
   const trend = result.kind === "received_purchase_trend";
   const headings = trend ? ["Period", "Currency", "Received purchase value", "Contributing receipt lines"] : columns;
   const rows = trend ? result.rows.map((row) => [row.label, row.currency, row.value, row.evidenceIds?.length || 0]) : result.rows.map(rowValues);
+  return { headings, rows, numericColumns: trend ? [2, 3] : [8, 10, 11, 12, 14, 15] };
+}
+
+export function reportCsv(result) {
+  const { headings, rows } = reportTable(result);
   return "\uFEFF" + [...metadata(result), [], headings, ...rows]
     .map((row) => row.map(csvCell).join(",")).join("\r\n") + "\r\n";
+}
+
+export function reportXlsx(result) {
+  const { headings, rows, numericColumns } = reportTable(result);
+  const filters = result.definition?.filters || {};
+  const summary = [...metadata(result),
+    ...(filters.currency ? [["Currency filter", filters.currency]] : []),
+    ...(filters.catalogPartId ? [["Part filter", result.rows.find(row => row.part)?.part.partNumber || filters.catalogPartId]] : []),
+    ...(filters.supplierId ? [["Supplier filter", result.options?.suppliers?.find(supplier => supplier.id === filters.supplierId)?.name || filters.supplierId]] : []),
+    ...(filters.minUnitPrice != null ? [["Minimum unit cost", workbookNumber(filters.minUnitPrice)]] : []),
+  ];
+  return writeReportWorkbook(summary, [{ headings, rows: rows.map(row => row.map((value, index) => numericColumns.includes(index) ? workbookNumber(value) : value)) }]);
 }
 
 export function reportHtml(result) {

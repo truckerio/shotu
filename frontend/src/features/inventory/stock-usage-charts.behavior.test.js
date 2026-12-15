@@ -39,6 +39,8 @@ test("usage charts show job labels and bounded evidence can page and close", asy
     assert.equal(await page.getByRole("heading", { name: "Usage over time" }).count(), 1);
     assert.match(await page.locator(".reports-chart").first().innerText(), /27 jobs/);
     await page.locator(".reports-chart").first().getByRole("button", { name: /MOST-USED/ }).click();
+    assert.equal(await page.getByRole("grid", { name: "Recorded usage workorders" }).count(),0);
+    await page.getByRole("button", { name: "View workorders" }).click();
     await page.getByRole("grid", { name: "Recorded usage workorders" }).waitFor();
     assert.equal(requests.at(-1).searchParams.get("catalogPartId"), "part-1");
     await page.getByRole("button", { name: "Next" }).click(); await page.getByRole("link", { name: "WO-2" }).waitFor();
@@ -47,7 +49,7 @@ test("usage charts show job labels and bounded evidence can page and close", asy
 });
 
 for (const [name, check] of [
-  ["part labels omit long descriptions", async page => assert.equal(await page.locator(".reports-chart").first().getByRole("button", { name: /MOST-USED/ }).innerText(), "MOST-USED · Maker")],
+  ["part labels omit long descriptions", async page => assert.equal(await page.locator(".reports-chart").first().getByRole("button", { name: /MOST-USED/ }).locator("span").first().innerText(), "MOST-USED · Maker")],
   ["cost labels keep all nonzero precision", async page => {
     const chart = page.locator(".reports-chart").first();
     assert.equal(await chart.getByText("USD 1,000.50", { exact: true }).count(), 1);
@@ -56,6 +58,7 @@ for (const [name, check] of [
   ["missing installation history is visible", async page => assert.match(await page.locator(".stock-usage-charts").innerText(), /1 removal record.*not counted.*installation history is missing/)],
   ["evidence identifies its selected timezone", async page => {
     await page.locator(".reports-chart").first().getByRole("button", { name: /MOST-USED/ }).click();
+    await page.getByRole("button", { name: "View workorders" }).click();
     await page.getByRole("grid", { name: "Recorded usage workorders", exact: true }).waitFor();
     assert.match(await page.locator(".stock-usage-evidence").innerText(), /America\/Los_Angeles/);
   }],
@@ -74,6 +77,7 @@ test("cost view exposes selected-currency evidence and partial coverage", async 
     await page.goto(`${base}/?cost`); await page.getByRole("heading", { name: "Highest parts cost" }).waitFor();
     assert.match(await page.locator(".stock-usage-coverage").filter({ hasText: /^Known USD/ }).innerText(), /2 unknown · 3 other-currency · 1 partial/);
     await page.locator(".reports-chart").first().getByRole("button", { name: /MOST-USED/ }).click();
+    await page.getByRole("button", { name: "View workorders" }).click();
     await page.getByRole("grid", { name: "Recorded usage workorders" }).waitFor();
     assert.match(await page.locator('[role="grid"]').innerText(), /Recorded cost[\s\S]*USD 1,000\.50/);
     assert.match(await page.locator('[role="grid"]').innerText(), /Nov 1, 2026/, "UTC timestamp renders on the preceding Los Angeles date");
@@ -117,8 +121,10 @@ test("late evidence cannot replace a newer part selection or a different shop", 
     });
     await page.goto(base);
     await page.locator(".reports-chart").first().getByRole("button", { name: /MOST-USED/ }).click();
+    await page.getByRole("button", { name: "View workorders" }).click();
     await waitStarted;
     await page.locator(".reports-chart").first().getByRole("button", { name: /OTHER-PART/ }).click();
+    await page.getByRole("button", { name: "View workorders" }).click();
     await page.getByRole("link", { name: "CURRENT-JOB", exact: true }).waitFor();
     release(); await waitFinished;
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)));

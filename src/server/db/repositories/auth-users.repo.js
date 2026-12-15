@@ -1,7 +1,7 @@
 import { query } from "../pool.js";
 
-export async function getAuthActorByAuthUserId(authUserId) {
-  const result = await query(
+export async function getAuthActorByAuthUserId(authUserId, runQuery = query) {
+  const result = await runQuery(
     `
       select
         u.id,

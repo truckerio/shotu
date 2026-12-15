@@ -157,3 +157,48 @@ test('monthly purchases keep a single exact total and expose dated columns witho
  assert.equal(result.charts[0].points[1].valueStatus,'partial');
  assert.deepEqual(result.charts[0].points[1].filter,{period:{from:'2026-12-04',to:'2026-12-04'},currency:'USD'});
 });
+
+test('chart previews expose only scoped counts, sole supplier and unknown costs',async()=>{
+ const result=await executeAskPlan({...plan,metric:'received_value',groupBy:[]},scope,context,{client:client([
+  {group_day:'2026-12-01',unit:'USD',value:'11.00',receipt_count:'3',supplier_count:'1',supplier_name:'Vendor',unknown_count:'1'},
+  {group_day:'2026-12-02',unit:'USD',value:'7.00',receipt_count:'4',supplier_count:'2',supplier_name:null,unknown_count:'0'},
+ ])});
+ assert.deepEqual(result.charts[0].points.map(p=>[p.receiptCount,p.supplierCount,p.supplierName,p.unknownCount]),[['3','1','Vendor','1'],['4','2',undefined,'0']]);
+ assert.equal(result.tables[0].rows[0].value,'18.00');
+ assert.ok(!JSON.stringify(result.tables).includes('Vendor'));
+});
+test('usage preview retains distinct counts only for an unambiguous group',async()=>{
+ const row={group_day:'2026-12-01',unit:'gal',value:'11.00',job_count:'3',vehicle_count:'2'};
+ const run=rows=>executeAskPlan({...plan,metric:'consumed_quantity'},scope,context,{client:client(rows)});
+ const point=(await run([row])).charts[0].points[0];
+ assert.deepEqual([point.jobCount,point.vehicleCount],['3','2']);
+ const merged=(await run([row,row])).charts[0].points[0];
+ assert.deepEqual([merged.jobCount,merged.vehicleCount],[undefined,undefined]);
+});
+
+test('only purchase spend and known usage cost show missing-cost coverage in analytics tables', async () => {
+ for (const metric of [
+  'received_value','consumed_known_cost','received_quantity','workorder_count','workorder_turnaround_hours',
+  'inspection_count','inspection_due_count','service_plan_count','stock_on_hand','stock_available','consumed_quantity','consumed_jobs',
+ ]) {
+  const result = await executeAskPlan({...plan,metric,groupBy:[],currency:'USD'},scope,context,{client:client()});
+  const coverage = result.tables[0].columns.find(column => column.id === 'unknownCount');
+  assert.equal(coverage?.label, ['received_value','consumed_known_cost'].includes(metric) ? 'Rows with unknown cost' : undefined, metric);
+ }
+});
+
+test('current attention reports require one authorized shop and reject unsupported comparisons and parameters', async () => {
+ for (const metric of ['low_stock','overdue_invoices']) {
+  const current = {...plan,metric,groupBy:[]};
+  await assert.rejects(executeAskPlan(current,scope,{...context,locationIds:new Set()},{client:client()}));
+  await assert.rejects(executeAskPlan(current,scope,{...context,companyRoles:new Map([[companyId,'mechanic']])},{client:client()}));
+  for (const change of [{comparisonPeriod:{from:'2026-10-01',to:'2026-10-31'}},{groupBy:['day']},{filters:{partId:yard}},{threshold:-1},{netDays:3.1}]) {
+   assert.equal((await executeAskPlan({...current,...change},scope,context,{client:client()})).type,'unavailable');
+  }
+  const all = await executeAskPlan(current,{...scope,locationIds:[yard,companyId]},context,{client:client()});
+  assert.match(all.text,/one shop/i);
+ }
+ await assert.rejects(executeAskPlan({...plan,metric:'overdue_invoices',groupBy:[]},scope,context,{
+  client:client(),authorizeProductModule:async()=>{throw new Error('workorders denied')},
+ }),/workorders denied/);
+});

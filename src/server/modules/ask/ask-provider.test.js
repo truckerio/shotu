@@ -77,3 +77,92 @@ test('provider setup errors stay distinct from transient failures without exposi
  await interpretAsk({question:'What can Ask do?'},{env:{OPENAI_API_KEY:'private-test-key',OPENAI_MODEL:'fallback',REPORTS_OPENAI_MODEL:'qa-configured-model'},fetchImpl:async(_url,request)=>{sent=JSON.parse(request.body);return new Response(JSON.stringify({output_text:JSON.stringify(output)}));}});
  assert.equal(sent.model,'qa-configured-model');
 });
+
+test('verified stock and invoice choices cannot acquire model-selected ordering, grouping or limits', async () => {
+  for (const [question, attention] of [
+    ['Inventory report — show low stock using saved minimums', {metric:'low_stock'}],
+    ['Show low stock at or below 4', {metric:'low_stock', threshold:4}],
+    ['Overdue invoices in Chino Net 30', {metric:'overdue_invoices', netDays:30}],
+  ]) {
+    const location = question.includes('Chino') ? 'Chino' : null;
+    const ask = output => interpretAsk({question,attention}, {
+      env:{OPENAI_API_KEY:'test'}, now:()=>new Date('2026-12-15T03:00:00Z'),
+      fetchImpl:async (_url,request) => {
+        const schema = JSON.parse(request.body).text.format.schema;
+        assert.deepEqual(Object.keys(schema.properties).sort(), ['location','unsupported']);
+        return new Response(JSON.stringify({output_text:JSON.stringify(output)}));
+      },
+    });
+    const result = await ask({location,unsupported:false});
+    assert.deepEqual(result.metrics,[attention.metric]);
+    assert.deepEqual(result.groupBy,[]);
+    assert.deepEqual(result.entitySearch,location ? [{kind:'location',text:location}] : []);
+    assert.deepEqual(result.period,{from:'2026-12-15',to:'2026-12-15'});
+    assert.ok((await ask({location:null,unsupported:true})).clarification);
+    await assert.rejects(ask({location,unsupported:false,threshold:9}),{code:'ASK_PROVIDER_INVALID'});
+  }
+});
+
+test('guided price choices constrain interpretation to a price by part and keep the active period',async()=>{
+  const period={from:'2026-12-01',to:'2026-12-31'};
+  for(const [prefix,metric] of [['minimum ','received_min_unit_cost'],['maximum ','received_max_unit_cost'],['','received_unit_cost']]){
+    const question='Price report — show '+prefix+'received unit cost by part';
+    const result=await interpretAsk({question,period},{env:{OPENAI_API_KEY:'test'},fetchImpl:async(_url,request)=>{
+      const schema=JSON.parse(request.body).text.format.schema;
+      // Reproduce the original misclassification whenever help is selectable.
+      const output=schema.properties.intent ? {intent:{type:'help',topic:null}}
+        : {entitySearch:[],period:{from:'2026-01-01',to:'2026-12-31'},currency:'EUR',order:null,clarification:'Which report?',comparisonPeriod:null};
+      return new Response(JSON.stringify({output_text:JSON.stringify(output)}));
+    }});
+    assert.equal(result.intent,'report');
+    assert.deepEqual(result.metrics,[metric]);
+    assert.deepEqual(result.groupBy,['part']);
+    assert.deepEqual(result.period,period);
+    assert.equal(result.currency,null);
+    assert.equal(result.clarification,null);
+  }
+});
+
+test('guided lowest price retains supplied filters and rejects scope injection',async()=>{
+  const question='Price report for December 2026 — show minimum received unit cost by part';
+  const selection={entitySearch:[{kind:'supplier',text:'QA'}],period:{from:'2026-12-01',to:'2026-12-31'},currency:'USD',order:null,comparisonPeriod:null,clarification:null};
+  const run=output=>interpretAsk({question},{env:{OPENAI_API_KEY:'test'},fetchImpl:async()=>new Response(JSON.stringify({output_text:JSON.stringify(output)}))});
+  const result=await run(selection);
+  assert.deepEqual(result,{intent:'report',metrics:['received_min_unit_cost'],groupBy:['part'],assetType:null,...selection});
+  await assert.rejects(run({...selection,companyId:'other'}),{code:'ASK_PROVIDER_INVALID'});
+});
+
+test('the Report category picker also preserves Lowest price, without classifying free-form help as a report',async()=>{
+  const period={from:'2026-12-01',to:'2026-12-31'};
+  const run=question=>interpretAsk({question,period},{env:{OPENAI_API_KEY:'test'},fetchImpl:async(_url,request)=>{
+    const schema=JSON.parse(request.body).text.format.schema;
+    const output=schema.properties.intent ? {intent:{type:'help',topic:null}}
+      : {entitySearch:[],period,currency:'EUR',order:null,clarification:'Which report?',comparisonPeriod:null};
+    return new Response(JSON.stringify({output_text:JSON.stringify(output)}));
+  }});
+  for(const draft of ['Report','Create a report','Show me a price report']){
+    const result=await run(draft+' — show minimum received unit cost by part');
+    assert.deepEqual(result.metrics,['received_min_unit_cost']);
+    assert.deepEqual(result.groupBy,['part']);
+    assert.equal(result.currency,null);
+    assert.equal(result.clarification,null);
+  }
+  assert.equal((await run('How do I see the lowest price report?')).intent,'help');
+});
+
+test('guided inventory quantities do not echo the selection as a clarification or ask for currency',async()=>{
+  const period={from:'2026-12-01',to:'2026-12-31'};
+  for (const [option,metric] of [['current available stock by part','stock_available'],['current stock on hand by part','stock_on_hand']]) {
+    const question='Inventory report — show '+option;
+    const selection={entitySearch:[],period,currency:null,order:null,clarification:option+'.',comparisonPeriod:null};
+    const result=await interpretAsk({question,period},{env:{OPENAI_API_KEY:'test'},fetchImpl:async(_url,request)=>{
+      const schema=JSON.parse(request.body).text.format.schema;
+      const output=schema.properties.intent ? {intent:{type:'report',metrics:[metric],groupBy:['part'],assetType:null,...selection}} : selection;
+      return new Response(JSON.stringify({output_text:JSON.stringify(output)}));
+    }});
+    assert.equal(result.clarification,null);
+    assert.deepEqual(result.metrics,[metric]);
+    assert.deepEqual(result.groupBy,['part']);
+    assert.equal(result.currency,null);
+  }
+});

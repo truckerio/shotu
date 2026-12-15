@@ -48,6 +48,7 @@ export async function readAskFillConsumptionRows(plan, companyId, locationId, cl
     from inventory_bulk_fill_cost_allocations c where c.company_id=e.company_id and c.fill_event_id=e.id
   ) cost on true` : '';
   const fields = money ? ["$10::text as unit", 'sum(cost.selected_cost)::text as value', 'count(*) filter(where coalesce(cost.allocated_quantity,0)<>e.quantity or coalesce(cost.incomplete,true))::text as unknown_count'] : ['e.uom_code as unit', 'sum(e.quantity)::text as value', "'0'::text as unknown_count"];
+  fields.push('count(distinct e.id)::text as standalone_records');
   const sql = `/* ask standalone fill consumption */ select ${[...selections, ...fields].join(', ')} ${fillSource(plan,costs)}
     ${grouping.length ? `group by ${grouping.join(', ')}` : ''} having count(e.id)>0
     order by ${groups.length ? groups.map(key => `"${key}_id"`).join(', ') + ', ' : ''}unit limit 5001`;
@@ -95,17 +96,22 @@ export async function executeAskFillPlan(plan, scope, context, dependencies = {}
   const selections = groups.flatMap(key => [`${fillDimensions[key][0]} as "${key}_id"`, `${fillDimensions[key][1]} as "group_${key}"`]);
   const groupExpressions = groups.flatMap(key => fillDimensions[key]);
   const quantity = plan.metric === 'fill_quantity';
-  const select = [...selections, `${quantity ? 'e.uom_code' : "'fills'::text"} as unit`, `${quantity ? 'sum(e.quantity)' : 'count(distinct (e.source_kind,e.id))'}::text as value`];
+  const select = [...selections, "to_char(max(e.occurred_at) at time zone $5,'YYYY-MM-DD') as last_fill", "count(distinct (e.source_kind,e.id))::text as events", `${quantity ? 'e.uom_code' : "'fills'::text"} as unit`, `${quantity ? 'sum(e.quantity)' : 'count(distinct (e.source_kind,e.id))'}::text as value`];
   const grouping = [...groupExpressions, ...(quantity ? ['e.uom_code'] : [])];
   const sql = `select ${select.join(', ')} ${fillSource(plan,'',true)}
     ${grouping.length ? `group by ${grouping.join(', ')}` : ''}
     order by ${groups.length ? groups.map(key => `"${key}_id"`).join(', ') + ', ' : ''}unit limit 5001`;
   let rows = [];
-  let needsReview = false;
+  let needsReview = false, lastFill;
+  let eventCount = 0n;
   for (const location of authorized.locations) {
     const parameters=[authorized.companyId, location.id, plan.period.from, plan.period.to, plan.timezone, filters.partId || null, filters.vehicleId || null, familyMatch?.partIds || null, filters.assetType || null];
     const result = await client.query(sql, parameters);
     if (!useAskRowBudget(dependencies, result.rows.length)) return unavailable('This report exceeds the 5,000-row result limit. Narrow the period or filters.');
+    for (const row of result.rows) {
+      if (row.last_fill && (!lastFill || row.last_fill>lastFill)) lastFill=row.last_fill;
+      if (row.events!=null) eventCount+=BigInt(row.events);
+    }
     rows.push(...result.rows.map((row, index) => ({ id: `${location.id}:${index}`, yard: location.name, yardId: location.id, ...Object.fromEntries(groups.flatMap(key => [[key, row[`group_${key}`]], [`${key}Id`, row[`${key}_id`]]])), unit: row.unit, value: row.value == null ? null : String(row.value), unknownCount: '0' })));
     const review = await client.query(`select exists(select 1 from inventory_bulk_fill_evidence e join assets a on a.company_id=e.company_id and a.id=e.asset_id
       where e.company_id=$1 and e.location_id=$2 and e.evidence_status='needs_review'
@@ -116,12 +122,18 @@ export async function executeAskFillPlan(plan, scope, context, dependencies = {}
   }
   rows = aggregateAskRows(rows, plan.groupBy, plan.metric);
   for (const row of rows) row.href = askFillSourceHref(plan, row);
+  const overview = [];
+  if (lastFill) {
+    overview.push({label:'Latest fill',name:lastFill});
+    if (quantity) overview.push({label:'Recorded fills',name:String(eventCount)});
+  }
+  if (needsReview) overview.push({label:'Excluded fills',name:'Review needed'});
   return {
     title: capability.label,
     ...(needsReview ? {comparisonCoverage:'partial'} : {}),
     scope: { companyId: authorized.companyId, companyName: authorized.company.name, locations: authorized.locations, period: plan.period, timezone: plan.timezone, assetType:filters.assetType, family:familyMatch?.family.label },
     ...presentAskReport({ metric: plan.metric, label: capability.label, rows, groupBy: plan.groupBy, order: plan.order, period:plan.period }),
-    tables: [{ id: plan.metric, title: capability.label, columns: [{ id: 'yard', label: 'Yard' }, ...groups.map(key => ({ id: key, label: key==='partFamily'?'Part family':key[0].toUpperCase() + key.slice(1) })), { id: 'value', label: capability.label, format: 'quantity' }, { id: 'unit', label: 'Unit' }], rows: orderAskRows(rows, plan.order) }],
+    tables: [{ id: plan.metric, title: capability.label, overview, columns: [{ id: 'yard', label: 'Yard' }, ...groups.map(key => ({ id: key, label: key==='partFamily'?'Part family':key[0].toUpperCase() + key.slice(1) })), { id: 'value', label: capability.label, format: 'quantity' }, { id: 'unit', label: 'Unit' }], rows: orderAskRows(rows, plan.order) }],
     notices: [...(needsReview ? ['Some fill entries need review after their workorder source changed. They are excluded from these confirmed totals; open Fill history to reconcile them.'] : []), 'Only explicitly recorded physical fills are included, either posted standalone fills or verified annotations of existing workorder consumption. Corrections are excluded.', 'Existing workorder usage, purchases and stock movements are not inferred as individual fills. No recorded fills does not establish that no historical fills occurred.', 'Fills use the recorded occurrence date and event yard. Different quantity units remain separate; no conversion is assumed.',
       ...(filters.assetType ? [`Vehicle type: ${filters.assetType}.`] : []),
       ...(familyMatch ? [askFamilyScopeNotice(familyMatch, filters.partId)] : []),

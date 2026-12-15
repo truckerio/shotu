@@ -78,6 +78,14 @@ test('stock and workorder totals reconcile on isolated temporary records', {skip
    ('80000000-0000-4000-8000-000000000001',$1,$2,'55555555-5555-4555-8555-555555555555',$3,1.500,0,'gal','2026-12-01Z','consumed'),
    ('80000000-0000-4000-8000-000000000002',$1,$2,'55555555-5555-4555-8555-555555555555',$3,2.500,-0.500,'gal','2026-12-01Z','consumed'),
    ('80000000-0000-4000-8000-000000000003',$1,'44444444-4444-4444-8444-444444444444','55555555-5555-4555-8555-555555555555',$3,99,0,'gal','2026-12-01Z','consumed')`,[companyId,yard,part]);
+  await db.query("create temporary table locations(id uuid,company_id uuid,name text) on commit drop");
+  await db.query("insert into locations values ($1,$2,'Test yard')",[yard,companyId]);
+  await db.query(`alter table inventory_purchase_orders add column created_by uuid, add column number text, add column currency text;
+    alter table inventory_purchase_lines add column unit_price numeric, add column description text;
+    alter table inventory_purchase_deliveries add column invoice_run_id uuid, add column reference text;
+    alter table inventory_purchase_delivery_lines add column outcome text, add column held_quantity numeric, add column rejected_quantity numeric, add column expected_quantity numeric, add column reason text;
+    alter table inventory_receipt_lines add column line_total numeric, add column cost_source text;
+    alter table parts_catalog add column manufacturer text`);
   const client={query:async(sql,values)=>sql.includes('from companies')?{rows:[{id:companyId,name:'Test'}]}:sql.includes('from locations')?{rows:[{id:yard,company_id:companyId,name:'Test yard'}]}:db.query(sql,values)};
   const base={groupBy:[],filters:{},period:{from:'2026-12-01',to:'2026-12-02'},timezone:'UTC'};
   const run=metric=>executeAskPlan({...base,metric},scope,context,{client,authorizeProductModule:async()=>({})});
@@ -89,7 +97,11 @@ test('stock and workorder totals reconcile on isolated temporary records', {skip
   const receiptValue=await executeAskPlan({...base,metric:'received_value',groupBy:['day']},scope,context,{client,authorizeProductModule:async()=>({})});
   assert.equal(receiptValue.tables[0].rows[0].value,'7.82');
   assert.equal(receiptValue.metrics[0].value,'7.82');
+  assert.ok(receiptValue.purchaseHighlights.some(x=>x.label==='Largest PO · known value' && x.value==='7.82' && x.currency==='USD'));
+  assert.ok(receiptValue.purchaseHighlights.some(x=>x.label==='Most purchased part' && x.name==='DEF' && x.value==='4.125' && x.unit==='gal'));
   assert.equal(receiptValue.charts.find(chart=>chart.title.includes('by day')).points[0].value,'7.82');
+  const posted=receiptValue.charts[0].points[0];
+  assert.deepEqual([posted.receiptCount,posted.supplierCount,posted.supplierName],['1','1','Vendor'],'Two posted lines share a delivery');
   await db.query('savepoint monthly_summary');
   await db.query(`insert into inventory_purchase_deliveries values ('10000000-0000-4000-8000-000000000051',$1,$2,'10000000-0000-4000-8000-000000000002','posted','2026-12-02Z')`,[companyId,yard]);
   await db.query(`insert into inventory_purchase_delivery_lines values ('10000000-0000-4000-8000-000000000052',$1,'10000000-0000-4000-8000-000000000051','10000000-0000-4000-8000-000000000003','10000000-0000-4000-8000-000000000005',2,'gal')`,[companyId]);
@@ -120,6 +132,8 @@ test('stock and workorder totals reconcile on isolated temporary records', {skip
   assert.equal(unsupportedCurrency.value,null); assert.equal(unsupportedCurrency.unknownCount,'1');
   const partial=await run('received_value'); assert.equal(partial.metrics.find(metric=>metric.currency==='ZZZ').value,null);
   assert.equal((await run('stock_available')).tables[0].rows[0].value,'11.875');
+  assert.deepEqual((await run('workorder_count')).tables[0].overview,[{label:'Currently closed',name:'2'}]);
+  assert.deepEqual((await run('stock_available')).tables[0].overview,[{label:'Stock records',name:'2'},{label:'Records at zero',name:'0'}]);
   assert.equal((await run('workorder_count')).tables[0].rows[0].value,'3');
   assert.equal(Number((await run('workorder_turnaround_hours')).tables[0].rows[0].value),12);
   await db.query(`insert into inventory_receipt_lines values ('10000000-0000-4000-8000-000000000011',$1,$2,'USD',null)`,[companyId,part]);
@@ -132,6 +146,16 @@ test('stock and workorder totals reconcile on isolated temporary records', {skip
   await db.query(`insert into workorder_aggregate_part_usages values ('90000000-0000-4000-8000-000000000004',$1,$2,'90000000-0000-4000-8000-000000000001',$4,6,0,'gal','2026-12-01Z','consumed'),('90000000-0000-4000-8000-000000000005',$1,$3,'90000000-0000-4000-8000-000000000002',$4,6,0,'gal','2026-12-01Z','consumed'),('90000000-0000-4000-8000-000000000006',$1,$2,'90000000-0000-4000-8000-000000000003',$4,10,0,'gal','2026-12-01Z','consumed')`,[companyId,yard,yard2,part]);
   const multiContext={...context,locationIds:new Set([yard,yard2])}; const multiScope={companyId,locationIds:[yard,yard2]};
   const multiClient={query:async(sql,values)=>sql.includes('from companies')?{rows:[{id:companyId,name:'Test'}]}:sql.includes('from locations')?{rows:[{id:yard,company_id:companyId,name:'Chino'},{id:yard2,company_id:companyId,name:'Pomona'}]}:db.query(sql,values)};
+  await db.query('savepoint preview_counts');
+  await db.query(`insert into inventory_purchase_lines values ('10000000-0000-4000-8000-000000000063',$1,'10000000-0000-4000-8000-000000000002',$2,'OLD-DEF')`,[companyId,part]);
+  await db.query(`insert into inventory_purchase_deliveries values ('10000000-0000-4000-8000-000000000061',$1,$2,'10000000-0000-4000-8000-000000000002','posted','2026-12-01Z')`,[companyId,yard2]);
+  await db.query(`insert into inventory_purchase_delivery_lines values ('10000000-0000-4000-8000-000000000062',$1,'10000000-0000-4000-8000-000000000061','10000000-0000-4000-8000-000000000063','10000000-0000-4000-8000-000000000005',2,'gal')`,[companyId]);
+  for(const metric of ['received_quantity','received_value']) {
+   const report=await executeAskPlan({...base,metric,groupBy:['day','part']},multiScope,multiContext,{client:multiClient,authorizeProductModule:async()=>({})});
+   const point=report.charts.find(chart=>chart.currency==='USD'||chart.unit==='gal').points[0];
+   assert.deepEqual([point.receiptCount,point.supplierCount,point.supplierName],['2','1','Vendor']);
+  }
+  await db.query('rollback to savepoint preview_counts');
   const ranking=await executeAskPlan({...base,metric:'consumed_quantity',groupBy:['vehicle'],order:'value_desc'},multiScope,multiContext,{client:multiClient,authorizeProductModule:async()=>({})});
   assert.deepEqual(ranking.tables[0].rows.filter(row=>row.vehicleId).slice(0,2).map(row=>[row.vehicle,row.value]),[['Truck A','12'],['Truck B','10']]);
   const truckA=ranking.charts.find(chart=>chart.title.includes('by vehicle')).points.find(point=>point.label==='Truck A');

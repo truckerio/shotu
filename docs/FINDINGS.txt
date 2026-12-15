@@ -9,6 +9,29 @@ Fixed history retains the original ID and evidence. Reopen an ID if it returns.
 OPEN FINDINGS
 =============
 
+F-20261215-PINUUIDTEST01 — Pinned-report test looks for digits in the entire response
+Status: Open test reliability concern. Staging Excel candidate verification,
+December 15, 2026. The Ask DB suite failed once in ask-pins.integration.test.js
+line 31, then passed 61/61 against the same candidate. The assertion searches all
+serialized pin fields for the old snapshot value "777", including random UUIDs
+that can also contain those digits. A future regression should compare the
+specific returned fields. This run established no product leak.
+
+F-20261215-REPORTPHONEWAIT01 — Intermittent mobile chart restore timeout
+Status: Open test reliability concern, local Chromium 2026-12-15. In one npm run
+test:unit run reports-workspace.browser.test.js at 390px timed out waiting for
+Show full period after View receipts. Passed twice earlier, in the focused
+keyboard and PDF retry run (3/3) and with test concurrency 3. Trace minimization
+and focus timing under load before concluding there is a product issue.
+
+F-20261215-PRESETFOCUS01 — Workorder service preset focus after Apply
+Status: Open, local Chromium 2026-12-15. service-preset-selector.browser.test.js
+line 105 saw null instead of Service preset for active element aria-label after
+the two parts appeared. Reproduced with test concurrency 3 and isolated node
+--test filtering for preset selector is directly available. Passed in a prior
+full run. Inspect focus restoration timing in the workorder editor separately.
+No change to that component in this report task.
+
 F-20261209-ASKCOVERAGE01 — Ask cannot promise every arbitrary field or calculation
 Status: Open capability boundary — expanded supported coverage verified locally
 The Dec13 build now supports17 record kinds, verified app help, day/week/month
@@ -314,6 +337,345 @@ and wider offline workflow guidance. Unknown workflows still clarify safely.
 
 FIXED HISTORY
 =============
+
+F-20261215-ASKSTART01 — Mobile automation entered a draft before shop selection settled
+Original status: Investigating. Localhost:64741 Chromium 390×844 on December 15.
+An automated low-stock check typed while the scope still read All authorized
+locations. When Chino appeared the composer was empty and Send stayed disabled.
+No message was sent. Waiting for Chino before entering text succeeded on the
+first submission. AskWorkspace clears drafts on scope changes. Preserve that
+boundary. Check slow initial loading before attributing this to a product
+defect. See /tmp/wo-fresh15/before-shop.json and the audit journal.
+
+
+Status: Fixed locally December 15, 2026. On localhost:50635 a held office
+template response reproduced the lost draft in touch Chromium. Reports
+mounted Ask with a temporary empty company and location list. The real shop
+triggered the normal scope reset. InventoryWorkspace now reports loading and
+failure, and ReportsWorkspace waits for a valid company and shop. Explicit
+shop links survive tab changes. Drafts still clear on real shop changes.
+Two new behavior tests failed on the baseline. All three new checks passed
+afterward. On localhost:50818 delayed startup accepted the first low-stock
+question for Chino on desktop and touch. A separate synthetic 503 allowed
+a successful Retry on both layouts. See Shop-startup-audit.html and the
+journal. No physical device or deployment tested.
+
+F-20261215-ASKLOWPRICE01 — Guided lowest price occasionally loses the request
+Original status: Open. On December 15, 2026 at localhost:59888, 1440×900, selecting
+Price report → Lowest price sent “show minimum received unit cost by part”.
+Live Ask asked which report to use instead of requesting the currency.
+USD then prompted another question. The same desktop retry and 390×844
+first run asked for currency and returned correct prices. This can force a
+restart of an unambiguous request. Check the intent fallback for guided
+selections. First and repeated captures are in Financial-fixes-retest.html.
+
+Status: Fixed locally December 15, 2026. The general classifier could return
+help or a different report after a specific picker choice. ask-provider.js
+now fixes the selected measure and part grouping and requests only scope.
+Both the category and direct price menus preserve the current period for
+bare requests. The pricing service asks for currency. Provider regressions
+failed before the changes and passed afterward. The final fresh localhost
+audit covered both routes on desktop and touch, including average, lowest
+and highest. All six minimum prices matched posted receipt data.
+
+F-20261215-ASKAVAIL01 — Available stock echoed as a clarification
+Status: Fixed locally December 15, 2026. In the initial localhost:62293
+desktop check, Ask echoed “Current available stock by part” as a question.
+The harness then replied USD, which did not test the requested quantities.
+That run was retained as a failure. The same constrained scope handling now
+preserves available and on-hand stock selections. A provider regression
+failed then passed. Both fresh layouts returned the stock rows immediately.
+See First-attempt-audit.html and the journal for final run details. Neither
+fix has been verified on a deployed environment.
+
+F-20261215-ASKRECEIPTS01 — Confirmed receipts are hidden in a mixed ledger
+Original status: Open reporting limitation, December 15, 2026. Localhost:58179, Chino,
+Chromium 1440×900 and 390×844 touch, live Ask. December 12 has two recorded
+receipts on QA-261215-2 and -6 for USD 300.25 and 250.00. Payments collected
+returned unavailable for that day, December and November–December. Six older
+invoices have unconfirmed opening histories. ask-financial.service.js checks
+all scoped invoices before reading payment events. It correctly avoids an
+unsupported complete figure, but the user cannot see even the known activity.
+Consider showing a clearly partial recorded amount and coverage warning
+while keeping the complete figure unknown. Recheck all three periods against
+the ledger. See All-report-retest.html in the local evidence folder.
+
+F-20261215-ASKLINKED01 — Customer count can be mistaken for named rows
+Original status: Open clarity concern, December 15, 2026. Same Chino localhost run,
+both layouts. Charges and balance show 2 identified customers against 8 names
+in November–December and 4 in December. The six QA invoice snapshots have
+names but no customer IDs. ask-financial.service.js counts only linked IDs
+while preserving separate invoice rows for unlinked customers. Arithmetic
+matches the source. Consider labeling the count as linked customers and
+reporting unlinked invoice count. Do not merge identities by display name.
+
+Local resolution for ASKRECEIPTS01 and ASKLINKED01, December 15, 2026.
+Status: Fixed locally. ask-financial.service.js retains dated activity from
+confirmed ledgers and flags incomplete coverage without claiming a full
+total. Empty unconfirmed periods stay unavailable. Linked customer IDs
+and unlinked invoices are counted separately, once per invoice for the
+latter. Unconfirmed row counts remain on balances. The financial service
+tests failed before the changes and passed afterward (8 with PostgreSQL).
+Live Chino tests on desktop and touch showed USD 550.25 for December 12,
+December and November–December. The full charge report had 12 invoices,
+2 linked customers and 6 unlinked invoices. See journal and the financial
+retest audit. No staging or production verification.
+
+F-20261215-PRICELOCAL01 — Price history shifts receipts to the next day
+Status: Open. 2026-12-15 localhost DEMO Chino, Chromium 1440x900 and 390x844.
+All three DEMO-FS19915 rows show Dec 6 at 17:41:31 PST. Price points and
+low/high highlights say Dec 7. USD 356 and 18 ea reconcile. reports.service.js
+uses receivedAt.slice(0,10) on UTC values. Use the same local date as the rows
+and test both sides of local midnight so price comparisons use the correct day.
+
+Status: Fixed locally 2026-12-15, Chromium localhost:53225.
+Price points and extrema now use receivedLocalDate. Three Dec 6 Chino
+receipts match their local timestamps on both layouts. The local midnight
+test failed on the earlier point before this change and now passes. See the
+live retest journal entry and Reports-retest.html for commands and limits.
+Excel export follow-up retained that date calculation. The regression restores
+the old UTC label via a test-only import hook and fails for the earlier day.
+With the fix, both dates pass and CSV shows both the local and UTC timestamps.
+The signed-in browser regression confirms the chart and receipt table match
+the local Excel timestamp at desktop and touch-mobile sizes.
+Staging verified on 8557c8c, Railway deployment
+7e7c3c36-5aa7-4ec8-a32a-d6dbc34c60a9. An existing demo receipt dated December 6
+UTC belongs to December 7 in the Tokyo report timezone. Before deployment, all
+three price points said December 6. After deployment, chart, receipt table and
+parsed Excel showed December 7 on desktop and touch-mobile Chromium. The
+workbook retained the original UTC timestamp in its separate column.
+
+F-20261215-ASKARCHIVE01 — Archive prompts lack a reliable period and entry path
+Status: Open. 2026-12-15 localhost DEMO admin, live AI. Company-wide Service
+history report → Service orders returned ASK_PROVIDER_INVALID twice at 1440.
+Parts listed used only Dec 15 without asking. Explicit December dates returned
+the correct empty archive on both layouts. At 390 the admin Locations and Ops
+screens had no visible global launcher and Reports offered one shop at a time.
+Single-shop guidance correctly requires all shops. Verify phone-only access
+and require a clear period question for both undated choices. See Live-report-audit.html.
+
+Status: Fixed locally 2026-12-15, Chromium localhost:53225.
+Undated Odoo choices ask for dates. The admin mobile More menu now opens the
+existing assistant. Both choices retained December 2026 on desktop and
+phone, including launches from Locations and Ops. No local orders were
+treated as Odoo. The previously missing menu entry and date prompt have
+browser and service regressions. See the live retest journal entry and
+Reports-retest.html for commands and limits.
+
+F-20261215-ASKLIMITS01 — Direct questions bypass the guided capability explanation
+Status: Open. 2026-12-15 localhost Chino, live AI. “Which invoices are overdue?”
+returned unrelated workflow unavailability on both layouts. “Which parts are low
+on stock?” returned generic help at 1440 and a threshold request at 390. The
+reply “Fewer than 4 units on hand, each only” was echoed as another clarification.
+These unsupported calculations need the same limits and supported alternatives
+as the guided prompts, without requesting a threshold the report cannot apply.
+
+Status: Fixed locally 2026-12-15, Chromium localhost:53225.
+Explicit low-stock and overdue prompts now explain unavailable filters and
+suggest supported quantities or balances. Both direct questions passed on
+both layouts. Regression coverage includes quoted record names. No new
+calculation was added. See the live retest journal entry and Reports-
+retest.html for commands and limits.
+
+2026-12-15 local feature follow-up to ASKLIMITS01. The previous capability
+boundary was superseded by actual one-shop reports. See the stock and invoice
+journal entry. Original observations retained above.
+
+F-20261215-ATTENTION01 — Valid report choices sometimes failed in Ask
+Status: Fixed locally, Chromium 1440×900 and 390×844, 2026-12-15.
+An initial live run rejected a saved-minimum request and a threshold of 4
+as extra filters. The general provider contract allowed unrelated grouping
+and ordering. The snapshot-specific contract only accepts a named shop and
+an unsupported-request flag. The suggested reply “Use recorded invoice terms
+only” also lost the report because invoice was treated as a topic change.
+That exchange now retains the rule while a request for invoice charges can
+switch topics. The fallback hint now covers unrecognized free-text terms.
+Provider, capability and Reports browser tests failed before the respective
+fixes and passed after. All 16 final live Ask runs returned the selected report
+at localhost:57322. No staging or production verification.
+
+F-20261215-ASKCOSTLABEL01 — Activity reports imply a cost check
+Status: Open. 2026-12-15 localhost 1440 and 390. Workorder count, turnaround,
+inspections, plans, stock and usage counts show “Rows with unknown cost” in
+their breakdowns. ask-analytics.service.js builds a shared unknownCount column.
+Only show applicable coverage so a zero cannot imply cost completeness. Verify
+activity and spend tables separately. See Live-report-audit.html.
+
+Status: Fixed locally 2026-12-15, Chromium localhost:53225.
+Cost coverage now accompanies spend and known cost only in the shared
+analytics table. The nonfinancial column regression failed before the fix
+and passes for the tested lifecycle, inventory, count and cost measures. See
+the live retest journal entry and Reports-retest.html for commands and
+limits.
+
+F-20261215-REPORTSCREEN01 — First screen loses key report content
+Original status: Open, 2026-12-15 signed-in local Chromium, disposable DB sCDDb2.
+2026-12-15 clarification. First-screen fit applies to desktop and large
+screens only. Phone measurements below are descriptive. Vertical scrolling
+is expected on phones and does not count as a failure.
+Separate from the capped SVG fix REPORTFIT01. Native summary and charts fit
+7/7 at 1440x900, 5/7 at 1366x768, 0/7 at 390x844 and 375x667. Purchase
+charts start at y797 on 390. Across 102 part groups, the three Ask price
+measures repeat metrics and highlights per part. First average price chart
+starts y5572 at 1440. In Reports > Ask only 21/30 full highlights fit at
+375x667. Explanations of partial results can follow long tables. See journal
+and Viewport-audit.html. Next verify bounded highlights, primary visual and
+missing data reasons in the app shell with high cardinality before closing.
+
+Status: Fixed locally 2026-12-15. Native panels use compact desktop spacing
+and surface cost coverage before rankings. Ask stacks history over chat, displays
+partial explanations above details, and ranks single-period part prices by
+currency and unit while retaining original point actions. RED included 102
+charts for two bases, a zero axis for all-unknown dates, a missing valid action
+in a mixed-filter ranking and a hidden New conversation after resize. All
+passed after fixes. Desktop highlights, partial alerts and chart frames fit
+268/268 tested cases. Full lists, tables and source notes can still scroll.
+Regression: node --test frontend/src/features/ask/ask-report-layout.browser.test.js
+frontend/src/features/reports/reports-workspace.browser.test.js and npm run
+test:reports:browser. Local QA 4N73J8, workflow elYQOE. See journal for scope.
+
+Reopened 2026-12-15 on live localhost for the combined repair breakdown.
+Repair report → Cost breakdown → USD repeats Fully costed jobs, Known parts,
+Known labor and Known outside repairs three times on both layouts. Two charts
+say Missing values without naming the measure. At 1440x900 the third chart
+ends at y1046.875 in a pane ending at y870. Values reconcile. See the repair
+breakdown screenshots in Live-report-audit.html. Retain prior single-measure
+coverage and check one shared summary and labeled charts within the desktop pane.
+
+Status: Fixed locally 2026-12-15, Chromium localhost:53225.
+Combined repair highlights now appear once. Three named charts including
+four vehicle rows fit at 1366×768, 1440×900 and 1920×1080. The earlier
+repeated highlights, wrapped currency and clipped fourth row were reproduced
+before the layout fix. The browser regression covers 1366, 390 and 320.
+Vertical phone scrolling remains expected. See the live retest journal entry
+and Reports-retest.html for commands and limits.
+
+F-20261215-ASKFOCUSSCREEN01 — Report choices clipped and incomplete
+Original status: Open, same local run. In Reports > Ask at 375x667 none of the 25 broad
+requests showed a fully visible suggested button before internal scrolling.
+The standalone assistant fit all 25. At 390 the generic picker clipped categories.
+The focus picker offers archive queries to Office even though the analytics
+executor restricts Odoo to company admins. Invoice and inventory choices lack
+overdue and low-stock options. Broad natural language such as What did we
+purchase last month? bypasses local guidance. No live model result inferred.
+Next check available choices against role and data capability, and verify
+that scrolling reaches each choice and the composer does not obstruct taps.
+Initial phone visibility alone does not establish inaccessible choices.
+
+Status: Fixed locally 2026-12-15. Mobile question choices and composer can
+scroll together. General wording and role-aware archive eligibility are covered
+by report-focus.test.js and report-focus.browser.test.js, plus the short phone
+purchase case in ask-report-layout.browser.test.js. RED included a clipped
+first choice and out-of-scope archive suggestions. All passed after fixes.
+100 touch selections succeeded across two widths and two surfaces. Low-stock
+and overdue classifications remain unsupported. The picker explains this and
+offers quantities and balances. Live AI classification was not tested.
+
+F-20261215-REPORTALL01 — Non-purchase reports lacked contextual focus and prominent detail
+2026-12-15, local Chromium and disposable PostgreSQL. Original guided questions
+covered four families and generic chart maxima could not explain reports with
+customer/status tables only. Invoice overview fixture failed at 1440 and 390.
+DB tests failed without workorder close counts, stock records and distinct invoice
+evidence. Expensive items test failed without full-scope unit cost leaders.
+New report-specific questions and summaries use the existing authorized results.
+Metrics keep comparison sides, currencies and measurement units distinct. Unknown
+costs remain incomplete. Aggregate queries carry activity counts and source facts.
+Native stock shows task, exception and receipt coverage above the charts.
+Behavior checks: ask-report-layout.browser.test.js, report-focus.test.js,
+ask-report-insights.test.js, report-insights.test.js, inventory-reports.behavior.test.js,
+ask-analytics.integration.test.js, ask-financial.service.test.js and reports.service.test.js.
+Status: Fixed locally. 40 focused tests pass, all 30 measures covered by fixtures at
+1440 and 390. npm run test:ask:db passed 61, npm run test:reports:browser passed
+on CBE5OM including shares and inventory integrity. No staging or device claim.
+
+F-20261215-REPORTSHARE01 — Private Ask report links cannot support team edits
+Status: Verified on staging release fc376ce, December 15, 2026.
+The signed-in staging baseline showed only CSV/PDF. Existing Ask runs require
+the creator, so sharing that URL cannot open a report for another account.
+Named report roles now overlay existing company, yard and data permissions.
+Read-only report queries, versioned Ask preview/apply and owner revocation are
+covered by the real-route DB suite (60 passed) and disposable desktop/phone
+Reports browser workflow. The new DB case exposed a 400 for the supported
+legacy company identifier before the route adopted the existing UUID format.
+The review also caught an inaccurate error after a committed edit if refresh
+failed. A regression now confirms the saved revision and safe reload behavior.
+Inventory digests unchanged. SMTP and model interactions used QA fixtures.
+Shared report model previews, invitations and exports use the existing
+per-account generation limit. The focused limit test reproduces the missing
+route coverage and passes with the policy in place.
+Railway deployment d471148b-d770-4ad5-8b67-82460edcf965 served the pushed SHA;
+migration 236 matched the release checksum. Signed-in QA accounts verified the
+link, Can view restrictions, upgrade to Can edit, live Ask preview and Apply
+at desktop and mobile widths, version history and revocation. All 18,689 rows
+across 90 inventory tables matched before and after. QA used Grant access only.
+
+F-20261215-REPORTFIT01 — Ask report charts grew with the entire pane and hid key details
+2026-12-15 local Chromium, disposable PostgreSQL and QA fixtures. The unbounded
+640×184 SVG grew to 1086×312 at 1920px. Secondary charts, notes and rows
+required disclosure actions, and broad purchase questions skipped focus choice.
+The initial four regressions failed on the wide chart, missing phone facts,
+immediate send and absent full-scope highlights. See ask-report-layout.browser.test.js
+and reports.service.test.js. Capped plot and hit area together. Ask and pinned
+reports show breakdowns and comparison charts immediately. Purchase highlights
+rank usable posted receipts across matching rows before pagination, by currency
+and unit, with known PO values and documented PO creator. Missing costs stay
+excluded. Ask omits highlights above 5,000 receipt lines with a coverage note.
+Saved historical results retain their original data. Long tables still scroll.
+Status: Fixed locally. npm run test:unit 4551 passed, 205 guarded skips. npm run
+test:ask:db 59 passed. npm run test:reports:browser passed, local QA build
+u6YST7 with deterministic intent answers, real authenticated API and database.
+Tested the redesign snapshot separately from concurrent report sharing changes.
+No staging or physical-device claim.
+
+F-20261215-REPORTPDFWAIT01 — Intermittent pinned PDF retry menu timeout
+Baseline: local Chromium test reliability concern on 2026-12-15. Two npm run
+test:unit runs concurrent with other browser checks timed out at pinned-reports.browser.test.js
+after successful download while waiting for Export PDF to be visible again.
+The 40-test focused run and a standalone full-suite rerun passed this interaction.
+No failed production export confirmed. Capture a Playwright trace under parallel
+load before changing the menu or retry test. The report assertion remained unchanged in those runs.
+Status: Fixed in staging release fc376ce. A subsequent full run returned a null
+bounding box after the download. The revised test waits for the retry request,
+menu closure and completed export before the keyboard reopen. It still checks
+exactly two attempts, the PDF filename, clear error state and the 44px target.
+The focused test and final full local run passed. This test uses reduced motion.
+
+F-20261215-REPORTSUITE01 — Reports browser results differ between full and focused runs
+Status: Fixed for the invoice regressions in staging release fc376ce.
+The combined repository run at concurrency 4 passed 4,558 tests with 206
+skips. Both invoice overview tests timed out waiting for the North Fleet
+highlight at 1,440 and 390 pixels. A focused rerun passed both, and the full
+Ask report layout file passed all 17 tests. The cause of the combined-run
+failure remains unconfirmed. Earlier full runs had different browser timeouts,
+which also passed on focused reruns. This is separate from the authenticated
+shared report workflow result.
+The staging candidate gives each invoice test its own conversation response and
+waits for the exact report heading, customer highlight and successful Ask POST.
+Both widths passed in the candidate's full unit run. That run exposed a separate
+pinned PDF retry race and a missing migration in the disposable test database.
+The PDF test now waits for the retry request, menu exit and export completion
+before opening the menu again. The release gate reruns against a migrated
+disposable database.
+Final `npm run verify` passed with 4,569 unit tests, 206 configured skips and
+zero failures, including both invoice checks and the pinned PDF retry. The Ask
+database suite passed 61 tests and the full Reports API/browser suite passed.
+
+F-20261215-CHARTPREVIEW01 — Chart inspection immediately opened records or sent Ask actions
+Status: Fixed locally on 2026-12-15. No hosted deployment or physical device claim.
+Baseline: saved QA Ask December dates showed a fixed date/value card. First tap
+sent a message. Category bars lacked previews. Supplier actions navigated on tap.
+This prevented comparing points on touch and provided no receipt context.
+Change: shared ChartPreview, exact comparisons and authorized point metadata.
+First activation selects a point, explicit controls drill. Exact lists retain
+direct actions. Supplier focus and immediate reopening during close now work.
+RED: node --test --test-name-pattern='Ask inspects' frontend/src/features/ask/ask-report-layout.browser.test.js sent one message instead of zero at all three widths.
+Stock test 'usage charts show' opened a grid before confirmation. Three Ask and
+two classic Reports service regressions failed for missing point metadata.
+Supplier keyboard, same-supplier reopen, and timeline close/reopen failed before
+focus and transition-state fixes. GREEN: npm run test:unit passed 4545, skipped
+205 guarded tests. npm run test:ask:db passed 59/59. npm run test:reports:browser
+passed including signed-in isolated desktop and phone layouts, inventory digest
+and export checks. See product journal for boundaries.
 
 F-20261215-REPORTTOOLBAR01 — Report actions crowd the shared report surface
 Status: Fixed — staging8e1e25c verified2026-12-15

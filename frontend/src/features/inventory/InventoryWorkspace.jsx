@@ -123,6 +123,12 @@ export function InventoryWorkspace({ actorId = "", canApplyInventoryCount = fals
   const [stockSort, setStockSort] = useState(DEFAULT_STOCK_SORT);
   const [stockMode, setStockMode] = useState(() => initialParams.get("stockMode") === "location" ? "location" : "part");
   const [locations, setLocations] = useState([]);
+  const [shopStatus, setShopStatus] = useState("loading");
+  const [shopAttempt, setShopAttempt] = useState(0);
+  function retryShops() {
+    setShopStatus("loading");
+    setShopAttempt(attempt => attempt + 1);
+  }
   const [browseLocations, setBrowseLocations] = useState([]);
   const [refreshKey, setRefreshKey] = useState(0);
   const [selectedStockKey, setSelectedStockKey] = useState("");
@@ -189,12 +195,13 @@ export function InventoryWorkspace({ actorId = "", canApplyInventoryCount = fals
         ? (templateResult.value.locations || []).map((entry) => entry.location).filter(Boolean)
         : [];
       setLocations(writable);
+      setShopStatus(templateResult.status === "fulfilled" ? "ready" : "error");
       setBrowseLocations(browseResult.status === "fulfilled"
         ? browseResult.value.locations || []
         : writable.map((location) => ({ ...location, companyId: location.company_id, canManage: true, canManageCompany: false })));
     });
     return () => { active = false; };
-  }, []);
+  }, [shopAttempt]);
 
   const [stockQuery, setStockQuery] = useState(query);
   useEffect(() => {
@@ -696,7 +703,7 @@ export function InventoryWorkspace({ actorId = "", canApplyInventoryCount = fals
       </>}
       <section className="operational-collection-surface inventory-section-surface" aria-label={`${INVENTORY_SECTIONS.find((section) => section.id === inventorySection)?.label || "Stock"} workspace`}>
       {inventorySection==='purchases'?<InventoryPurchases locations={locations} actorId={actorId} view={inventorySection} initialReceiptHandoff={inboundReceiptHandoff} onReceiptHandoffConsumed={consumeInboundReceiptHandoff} initialPurchaseOrderId={reportPurchaseOrderId} initialPurchaseOrderNumber={reportPurchaseOrderNumber} initialPurchaseLocationId={reportPurchaseOrderLocationId} initialLocationId={purchaseLocationId} onLocationChange={changePurchaseLocation} initialInboundSource={inboundSource} initialInboundOpen={initialParams.get("inventorySection")==="inbound"||activeSection==="inbound"} initialInboundLocationId={initialParams.get("taskLocation")||""} onInvoice={(requestedLocationId,invoiceRunId="")=>openInvoiceWorkflow(invoiceRunId,requestedLocationId)} onStock={(requestedLocationId)=>setReceivingPart({receiptLocationId:requestedLocationId})}/>:null}
-      {inventorySection==='reports'?<Suspense fallback={<p role="status">Loading reports…</p>}><ReportsWorkspace locations={locations}/></Suspense>:null}
+      {inventorySection==='reports'?<Suspense fallback={<p role="status">Loading reports…</p>}><ReportsWorkspace locations={locations} shopStatus={shopStatus} retryShops={retryShops}/></Suspense>:null}
       {inventorySection==='tasks'?taskWorkflow?<section className="inventory-task-owner"><IconButton icon={ArrowLeft} label="Back to My work" onClick={closeTaskOwner} />{taskWorkflow.kind==='custody'?<InventoryCustodyWorkspace locations={locations} actorId={actorId} initialTab="returns" initialLocationId={taskLocationId} initialCaseId={taskWorkflow.task.sourceId} onCaseChange={changeCustodyCase} hidePrimaryTabs/>:<InventoryStockTasks
           key={taskSection}
           locations={locations}

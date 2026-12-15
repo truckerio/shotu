@@ -24,7 +24,7 @@ for(const width of [1440,390])test(`receipt source click retains the selected sh
  const page=await browser.newPage({viewport:{width,height:844}});
  try{
   await open(page);
-  await page.locator('.ask-report summary').filter({hasText:'View details'}).click();
+  assert.ok(await page.getByRole('grid').isVisible());
   const source=page.getByRole('grid').getByRole('link',{name:'All selected yards',exact:true});
   await Promise.all([page.waitForURL(url=>url.searchParams.get('inventorySection')==='reports'),source.click()]);
   const url=new URL(page.url());
@@ -33,5 +33,5 @@ for(const width of [1440,390])test(`receipt source click retains the selected sh
 });
 test('a multi-yard aggregate has no misleading single-shop receipt link',async()=>{
  setRows(['qa-yard','other-yard']);const page=await browser.newPage({viewport:{width:390,height:844}});
- try{await open(page);await page.locator('.ask-report summary').filter({hasText:'View details'}).click();assert.equal(await page.getByRole('grid').getByRole('link').count(),0);}finally{await page.close();}
+ try{await open(page);assert.ok(await page.getByRole('grid').isVisible());assert.equal(await page.getByRole('grid').getByRole('link').count(),0);}finally{await page.close();}
 });

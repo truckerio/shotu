@@ -13,12 +13,13 @@ import {
   routeStartsLoading,
   workspaceSearchForRole,
   workorderDetailSearch,
+  sharedReportReturnTarget,
 } from "./route-state.js";
 
 test("report route state restores only an accessible shop and preserves report filters", () => {
   const shops = [{ id: "first" }, { id: "second" }];
   assert.deepEqual(reportRouteState(new URLSearchParams("reportLocation=second&reportView=prices&reportPart=part-1&reportPage=3"), shops), {
-    pinId: "", locationId: "second", unavailableLocation: false, tab: "reports", view: "prices", from: "", to: "", partId: "part-1", partQuery: "", supplierId: "", minUnitPrice: "", currency: "", page: 3,
+    sharedId: "", pinId: "", locationId: "second", unavailableLocation: false, tab: "reports", view: "prices", from: "", to: "", partId: "part-1", partQuery: "", supplierId: "", minUnitPrice: "", threshold: "", netDays: "", currency: "", page: 3,
   });
   assert.equal(reportRouteState(new URLSearchParams("reportLocation=missing"), shops).locationId, "");
   assert.equal(reportRouteState(new URLSearchParams("reportLocation=missing"), shops).unavailableLocation, true);
@@ -122,4 +123,17 @@ test("pinned report route retains built-in scope and selection separately", () =
   assert.equal(state.view, "prices");
   assert.equal(state.supplierId, "supplier");
   assert.equal(state.from, "2026-12-01");
+});
+
+
+test("shared report links preserve a valid report across sign in and drop unrelated routing values", () => {
+  const id = "13738b5b-3121-4a81-aeda-9b5d2ef1024c";
+  const target = sharedReportReturnTarget(`?reportShared=${id}&returnTo=https://elsewhere.example&reportTab=ask`);
+  const url = new URL(target, "https://workorders.example");
+  assert.equal(url.origin, "https://workorders.example");
+  assert.equal(url.searchParams.get("reportShared"), id);
+  assert.equal(url.searchParams.get("inventorySection"), "reports");
+  assert.equal(url.searchParams.get("reportTab"), "reports");
+  assert.equal(url.searchParams.has("returnTo"), false);
+  assert.equal(sharedReportReturnTarget("?reportShared=not-a-report"), "");
 });
