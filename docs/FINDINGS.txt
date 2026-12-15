@@ -9,30 +9,6 @@ Fixed history retains the original ID and evidence. Reopen an ID if it returns.
 OPEN FINDINGS
 =============
 
-F-20261215-REPORTTOOLBAR01 — Report actions crowd the shared report surface
-Status: Awaiting staging verification — local implementation and checks passed
-Evidence: signed-in Purchases this month report Dec1–15 shows2679USD and five
-text actions Refresh/Edit report/Unpin/CSV/PDF flush inside the workspace. User
-requests a rounded inner report card, icon-only pin/export/more, Edit under More,
-and one pushpin shape with distinct insert/pull animations. Pin toggle must
-reflect actual saved state on reopened Ask reports; preserve PDF retry behavior.
-Reason: report actions need less space and clearer visual separation on phones.
-Change in progress: shared existing renderer/menu controls, no animation package
-or inventory writes. Online animation reference: beui.dev/micro-interactions/pin-button
-(MIT, Saurabh Chauhan2026); retain notice for adapted motion.
-Baseline stock digests captured: local4173/4174/4175 each90tables; staging90tables
-18689rows. Existing historical-source/OpenAI/CI capability findings remain open.
-Local evidence: 64Askfrontendtests and59realAskDBchecks pass; fullverify before
-concurrentchartaddition4529pass/205guardedskips; independentreview38checksPASS.
-MotionregressionchecksidenticalSVGpaths, distinctinsert/pullandnonewhenreduced.
-Live4175desktop1358x949 nooverflow,16pxinnercard,3~44pxicons; PDF40(onepage2679USD)
-andCSV19download; More→Edit→Cancel; freshAIreport2679USD pin/unpinQA succeeds.
-Phonepreview400x613showscard/controls; nativeclickautomationinemulationblocked,
-phoneinteractionscoveredautomaticallyat390/320px. Existinginventory3x90tables
-unchanged. Concurrentautomaticchartworkretained; combinedchecks/reviewinprogress.
-Next: buildcombinedsource, rerunactualpreview, commit/pushstagingasauthorized,
-thenverifyRailwayexactSHA/CI/hosteddownloadsandinventory.
-
 F-20261209-ASKCOVERAGE01 — Ask cannot promise every arbitrary field or calculation
 Status: Open capability boundary — expanded supported coverage verified locally
 The Dec13 build now supports17 record kinds, verified app help, day/week/month
@@ -339,8 +315,47 @@ and wider offline workflow guidance. Unknown workflows still clarify safely.
 FIXED HISTORY
 =============
 
+F-20261215-REPORTTOOLBAR01 — Report actions crowd the shared report surface
+Status: Fixed — staging8e1e25c verified2026-12-15
+Evidence: signed-in Purchases this month report Dec1–15 shows2679USD and five
+text actions Refresh/Edit report/Unpin/CSV/PDF flush inside the workspace. User
+requests a rounded inner report card, icon-only pin/export/more, Edit under More,
+and one pushpin shape with distinct insert/pull animations. Pin toggle must
+reflect actual saved state on reopened Ask reports; preserve PDF retry behavior.
+Reason: report actions need less space and clearer visual separation on phones.
+Change in progress: shared existing renderer/menu controls, no animation package
+or inventory writes. Online animation reference: beui.dev/micro-interactions/pin-button
+(MIT, Saurabh Chauhan2026); retain notice for adapted motion.
+Baseline stock digests captured: local4173/4174/4175 each90tables; staging90tables
+18689rows. Existing historical-source/OpenAI/CI capability findings remain open.
+Local evidence: 64Askfrontendtests and59realAskDBchecks pass; fullverify before
+concurrentchartaddition4529pass/205guardedskips; independentreview38checksPASS.
+MotionregressionchecksidenticalSVGpaths, distinctinsert/pullandnonewhenreduced.
+Live4175desktop1358x949 nooverflow,16pxinnercard,3~44pxicons; PDF40(onepage2679USD)
+andCSV19download; More→Edit→Cancel; freshAIreport2679USD pin/unpinQA succeeds.
+Phonepreview400x613showscard/controls; nativeclickautomationinemulationblocked,
+phoneinteractionscoveredautomaticallyat390/320px. Existinginventory3x90tables
+unchanged. Concurrentautomaticchartworkretained; combinedchecks/reviewinprogress.
+Next: buildcombinedsource, rerunactualpreview, commit/pushstagingasauthorized,
+thenverifyRailwayexactSHA/CI/hosteddownloadsandinventory.
+
+Staging evidence: Railway58edd541SUCCESSat8e1e25c. RealadminQAshopNov1–30
+report20USD: sharedAskcard→pin→Reportsselector→fresh20USD→MoreEditname→reload
+freshnewrun→unpin→reopenedAskshowsunpressed. Desktop1707x960andphone391x844,
+nohorizontaloverflow;3exact44pxcontrols,16px/12pxcardradii. ExportPDF41/42
+validonepage20USD;CSV20/21download. Recordedphonedetailsrow20USDandchart
+accessibleamount. Temporaryviewportreset. Nativepreviewblockerabovewas
+supersededbyactualhostedphonebrowserchecks; no physical-device claim.
+DemoQAAPIrollingDec1–15andfixedDec1–31both2174USD,CSV/PDFHTTP200,newrun
+onreopen. UnauthorizedpinsGET401. All90stagingstocktables18689rowsunchanged.
+CI49607615590foundstaleReportsintegrationdirectCSV/PDFlinkcountatline689,
+0!=1afterintentionalmenuUI. Testnowopensthemenu/checksitemsandCSVrunhref,
+retainingAPIbytes/dates/value/scopeassertionsandStockRefresh. Isolatedfeature
+archive+testfixfullReportsAPI/browserPASS;independentreviewPASS. FinalCIpending.
+
+
 F-20261215-ASKCHART01 — Ask uses category bars for dated purchase totals
-Status: Fixed locally on 2026-12-15. Hosted retest outstanding.
+Status: Fixed — local multi-date and staged8e1e25cQA checks verified2026-12-15.
 Cause: every Ask axis was a horizontal bar. Local browser replay of saved QA
 December purchases showed 17 horizontal rows, no columns. Metric and grain now
 select columns, trend lines or ranked category bars. Short ungrouped PO summaries
@@ -352,7 +367,7 @@ including the temporary two-date receipt fixture. Browser replay showed 17
 columns and 17 exact values after change. See workflow journal for scope.
 
 F-20261214-PINSPDF01 — Intermittent shared PDF renderer produced no file
-Status: Fixed locally — not committed, pushed or deployed
+Status: Fixed — staged8e1e25c, live verification2026-12-15
 Confirmed cause: the12sprocess deadline could interrupt a valid18.264srender.
 Chrome can handle deadline SIGTERM and exit0, causing Node execFile callback
 errornull even though child.killedtrue. Old renderer accepted exit0 without
@@ -438,7 +453,7 @@ safely; no universal failure-free guarantee is claimed.
 
 
 F-20261214-PINS01 — Ask reports cannot yet be pinned as fresh reusable reports
-Status: Fixed locally — not committed, pushed or deployed
+Status: Fixed — staged8e1e25c, live verification2026-12-15
 Reason: users must reopen/re-ask in history to repeat an analysis. A saved run is
 a snapshot and cannot truthfully represent fresh data without execution.
 Evidence: localhost4174 signed-in DEMO office, Dec14: report has Refresh/CSV/PDF
@@ -2571,3 +2586,12 @@ PASS. CItracked separately; no claimofpassing untilterminalGitHubresult.
 Postfollowup snapshot381544preexistingrows/258tables unchanged; no hosteddatawrites,
 no syntheticmonthimport.196preexistingartifactfilehashes unchanged, excludedfromGit.
 Full evidence private final-followup-evidence.json in reports-staging-delivery-20261207.
+
+2026-12-15 delivery evidence for PINS01/PINSPDF01/ASKCHART01:
+Railway58edd541SUCCESScommit8e1e25c. HostedQAUIphone391x844/desktop1707x960
+pin/edit/reload/unpinandsource-statepersistverified20USD;PDF41/42onepagevalid,
+CSV20/21valid. DemoAPIrolling/fixed2174USDandfreshnewrunperopen,2PDF/2CSV200.
+Existingstagedsourcehaslimitedrecordeddates; no syntheticmonthreceiptsadded.
+Localmulti-datebars/keyboardandrollingdatescheckedseparately. Inventory90tables
+18689rowsunchanged. CIonlystaleintegrationexport-linkassertionfixedandisolated
+ReportsfullbrowserPASS;laterconcurrentchart/pricingchangesremainlocaluncommitted.

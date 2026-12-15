@@ -1950,3 +1950,18 @@ originaldatabase/storageconfigurationandhealth200, all90stocktablesoneachunchang
 196excludedgeneratedartifacts(includinginventoryspreadsheets) matchpriorhashes.
 PrecommitstagedcheckfoundonlyanextraemptyEOFlineinnewsharedviewer; trimmedit,
 reranaffectedAskbrowserchecksandbuild. No semantic code change. Hostedgatepending.
+
+2026-12-15 — Staging report delivery (F-20261215-REPORTTOOLBAR01, PINS01, PINSPDF01)
+Committed/pushed8e1e25c; Railway58edd541SUCCESSexactSHA/readiness200.
+ExistingadminQAStockReleaseShop1129Novemberreport20USD: savedQAtoolbarpin,
+openedfromReports,MoreEditnamepersisted,CSV/PDFdownload, reloadnewrun20USD,
+unpinremovedpinURLandAskrestoredunpressed. Desktop1707x960/phone391x844
+nooverflow;3controls44x44,card16/12px. PDF41/42onepage20USD;CSV20/21.
+Phonebrowseroverrideworkedonstagingtab(activecreatedtab), supersedingearlier
+local/nativepreviewcontrolblocker. Viewportreset. Physicaldevicesnotchecked.
+DemoofficeAPIrollingDec1–15/fixedDec1–31both2174USD;all4exports200/newrunon
+reopen;noauthpins401. All90stocktables18689rowsunchangedfrompredeploysnapshot.
+CI49607615590failedoldReportsUIexportlinkcount(line689);newmenuregressionkeeps
+APIstatus/bytes/date/valueandscopetests,addsCSVexactrunhref. Isolatedsource
+archiveof8eplusonlytestfixpassesfullReportsAPI/browserandindependentreview.
+Followuptest/docscommitwillnotincludeotherchat'slaterchart/pricingchanges.

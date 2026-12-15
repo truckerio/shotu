@@ -686,7 +686,11 @@ try {
     const bytes = Buffer.from(await exported.body());
     if (format === "csv") { assert.match(bytes.toString("utf8"), /2\.000/); assert.match(bytes.toString("utf8"), /2026-01-01/); }
     else assert.match(bytes.subarray(0, 5).toString("ascii"), /^%PDF-/);
-    assert.equal(await page.locator(".ask-report").getByRole("link", { name: format.toUpperCase(), exact: true }).count(), 1);
+    await page.locator(".ask-report").getByRole("button", { name: "Export report", exact: true }).click();
+    const item = page.getByRole("menuitem", { name: `Export ${format.toUpperCase()}`, exact: true });
+    assert.equal(await item.isVisible(), true);
+    if (format === "csv") assert.equal(await item.getAttribute("href"), `/api/ask/runs/${runId}/export?format=csv`);
+    await item.press("Escape");
   }
   await page.screenshot({ path: join(artifacts, "ask.png"), fullPage: false });
   askOnline = false;
