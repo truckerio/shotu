@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import ExcelJS from "exceljs";
 import { AuthError } from "../auth/errors.js";
 import { InventoryError } from "../modules/inventory/inventory.errors.js";
 import { handleReportsApi } from "./reports.routes.js";
@@ -64,9 +65,32 @@ test("PDF export renders only the current authorized result after hash validatio
   assert.match(h.result.body.toString(), /^%PDF-/);
 });
 
+test("Excel exports the full filtered result as a two-sheet workbook", async () => {
+  const r = report();
+  r.rows[0] = { part: { partNumber: "00123", description: "=1+1" }, unitCost: "18.2500",
+    receivedDisplay: "2026-11-15 23:59:59 -08:00", receivedAt: "2026-11-16T07:59:59.000Z" };
+  const h = harness("export", { definition, expectedContentHash: hash, format: "xlsx" });
+  await route(h, { runReport: async (input, actor, options) => {
+    assert.equal(input, definition); assert.equal(actor, context); assert.equal(options.fullExport, true);
+    return r;
+  } });
+  assert.equal(h.result.status, 200);
+  assert.equal(h.result.headers["content-type"], "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+  assert.match(h.result.headers["content-disposition"], /\.xlsx"$/);
+  const workbook = new ExcelJS.Workbook();
+  await workbook.xlsx.load(h.result.body);
+  assert.deepEqual(workbook.worksheets.map(sheet => sheet.name), ["Summary", "Details"]);
+  const details = workbook.getWorksheet("Details");
+  assert.equal(details.getCell("A2").value, r.rows[0].receivedDisplay);
+  assert.equal(details.getCell("F2").value, "00123");
+  assert.equal(details.getCell("G2").value, "=1+1");
+  assert.equal(details.getCell("O2").value, 18.25);
+  assert.equal(details.getCell("F151").value, "ROW-149");
+});
+
 test("stale or revoked exports fail before any bytes or PDF rendering", async () => {
-  for (const revoked of [false, true]) {
-    const h = harness("export", { definition, expectedContentHash: "b".repeat(64), format: "pdf" });
+  for (const [format, revoked] of [["pdf", false], ["pdf", true], ["xlsx", false], ["xlsx", true]]) {
+    const h = harness("export", { definition, expectedContentHash: "b".repeat(64), format });
     let rendered = false;
     await assert.rejects(route(h, { runReport: async () => {
       if (revoked) throw new AuthError(403, "PERMISSION_DENIED", "Permission denied.");

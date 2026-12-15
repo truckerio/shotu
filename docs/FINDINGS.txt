@@ -364,6 +364,24 @@ and wider offline workflow guidance. Unknown workflows still clarify safely.
 FIXED HISTORY
 =============
 
+F-20261215-PRICELOCAL01 — Price history shifts receipts to the next day
+Status: Open. 2026-12-15 localhost DEMO Chino, Chromium 1440x900 and 390x844.
+All three DEMO-FS19915 rows show Dec 6 at 17:41:31 PST. Price points and
+low/high highlights say Dec 7. USD 356 and 18 ea reconcile. reports.service.js
+uses receivedAt.slice(0,10) on UTC values. Use the same local date as the rows
+and test both sides of local midnight so price comparisons use the correct day.
+
+Status: Fixed locally 2026-12-15, Chromium localhost:53225.
+Price points and extrema now use receivedLocalDate. Three Dec 6 Chino
+receipts match their local timestamps on both layouts. The local midnight
+test failed on the earlier point before this change and now passes. See the
+live retest journal entry and Reports-retest.html for commands and limits.
+Excel export follow-up retained that date calculation. The regression restores
+the old UTC label via a test-only import hook and fails for the earlier day.
+With the fix, both dates pass and CSV shows both the local and UTC timestamps.
+The signed-in browser regression confirms the chart and receipt table match
+the local Excel timestamp at desktop and touch-mobile sizes.
+
 F-20261215-REPORTALL01 — Non-purchase reports lacked contextual focus and prominent detail
 2026-12-15, local Chromium and disposable PostgreSQL. Original guided questions
 covered four families and generic chart maxima could not explain reports with

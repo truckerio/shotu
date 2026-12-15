@@ -17,6 +17,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "playwright";
+import ExcelJS from "exceljs";
 import { DEFAULT_COMPANY_ID } from "../../src/server/db/company.js";
 import { seedInspectionMaintenanceBase } from "./inspection-maintenance-fixture.js";
 import { seedStockUsageAnalyticsFixture } from "./stock-usage-analytics-fixture.js";
@@ -274,7 +275,7 @@ async function receipt(f, { prefix, currency = "USD", count, special = {} }) {
   );
   assert.equal(recorded.recorded, true);
   // Different receipt months make trend layout and drill-down meaningful.
-  await pool.query("update inventory_purchase_deliveries set received_at=$2 where company_id=$1 and order_id=$3", [f.companyId, prefix === "USD" ? "2026-10-15T18:00:00Z" : "2026-11-15T18:00:00Z", saved.order.id]);
+  await pool.query("update inventory_purchase_deliveries set received_at=$2 where company_id=$1 and order_id=$3", [f.companyId, prefix === "USD" ? "2026-10-16T00:30:00Z" : "2026-11-15T18:00:00Z", saved.order.id]);
   const order = await readPurchaseOrderForReceipt({
     companyIds: [f.companyId],
     locationIds: [f.locationId],
@@ -504,6 +505,8 @@ try {
   assert.equal(partHistory.rows.length, 1, "A received PO part resolves to its recorded catalog identity.");
   assert.equal(partHistory.rows[0].part.catalogPartId, main.knownPartId);
   assert.equal(partHistory.charts[0].points.length, 1);
+  assert.equal(partHistory.charts[0].points[0].label, "2026-10-15");
+  assert.equal(partHistory.rows[0].receivedDisplay, "2026-10-15 17:30:00 -07:00");
   assert.ok(Array.isArray(partHistory.charts));
   const legacyDefinition = definition(legacy);
   r = await post(other, "/api/office/reports/run", legacyDefinition);
@@ -642,6 +645,28 @@ try {
   await page.getByRole("menuitem", { name: "Export CSV", exact: true }).click();
   const downloadedCsv = await download;
   assert.equal(await downloadedCsv.failure(), null);
+  const priceUrl = `${base}/?view=inventory&adminView=inventory&inventorySection=reports&reportLocation=${f.locationId}&reportFrom=2026-10-01&reportTo=2026-10-31&reportView=prices&reportPart=${main.knownPartId}&reportCurrency=USD`;
+  const pricePhone = await browser.newContext({ storageState: await office.storageState(), viewport: { width: 390, height: 844 }, timezoneId: "America/Los_Angeles", isMobile: true, hasTouch: true });
+  const priceMobile = await pricePhone.newPage();
+  for (const pricePage of [page, priceMobile]) {
+    await pricePage.goto(priceUrl);
+    await pricePage.getByRole("heading", { name: "Historical recorded part prices", exact: true }).waitFor();
+    await pricePage.locator('.reports-table [data-label="Received"]').getByText("2026-10-15 17:30:00 -07:00", { exact: true }).waitFor();
+    await pricePage.locator(".reports-chart").getByText("2026-10-15", { exact: true }).first().waitFor();
+    await pricePage.getByRole("button", { name: /^Export/ }).click();
+    const [excel] = await Promise.all([
+      pricePage.waitForEvent("download"),
+      pricePage.getByRole("menuitem", { name: "Export Excel", exact: true }).click(),
+    ]);
+    assert.match(excel.suggestedFilename(), /\.xlsx$/);
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.readFile(await excel.path());
+    assert.deepEqual(workbook.worksheets.map(sheet => sheet.name), ["Summary", "Details"]);
+    assert.equal(workbook.getWorksheet("Details").getCell("A2").value, "2026-10-15 17:30:00 -07:00");
+    assert.equal(workbook.getWorksheet("Details").getCell("F2").value, "USD-005");
+  }
+  await pricePhone.close();
+  await page.goto(`${base}/?view=inventory&adminView=inventory&inventorySection=reports&reportLocation=${f.locationId}&reportFrom=2026-01-01&reportTo=2026-12-31&reportView=purchases&reportCurrency=USD`);
   await page.getByRole("button", { name: "Filters", exact: true }).click();
   await page.getByRole("combobox", { name: "Part (optional)", exact: true }).fill("USD-005");
   const selectedReport = page.waitForResponse(response => response.url().endsWith("/api/office/reports/run") && response.request().method() === "POST" && JSON.parse(response.request().postData() || "{}").filters?.catalogPartId);
@@ -768,6 +793,26 @@ try {
   const sharedOwnerView = await sharedOwnerResult.json();
   assert.equal(sharedOwnerView.shared.version, 2);
   assert.ok(sharedOwnerView.report.tables[0].rows[0].day, "The editor’s grouping is visible to the owner");
+  const sharedDesktopContext = await browser.newContext({ storageState: await sharedPhone.storageState(), viewport: { width: 1440, height: 900 } });
+  const sharedDesktop = await sharedDesktopContext.newPage();
+  await sharedDesktop.goto(shareLink);
+  for (const viewerPage of [sharedDesktop, adminPage]) {
+    await viewerPage.getByRole("button", { name: "Share report", exact: true }).click();
+    const downloaded = viewerPage.waitForEvent("download");
+    downloaded.catch(() => {});
+    const [response] = await Promise.all([
+      viewerPage.waitForResponse(reply => reply.url().includes(`${sharedPath}/export?format=xlsx`)),
+      viewerPage.getByRole("menuitem", { name: "Export Excel", exact: true }).click(),
+    ]);
+    assert.equal(response.status(), 200);
+    const file = await downloaded;
+    assert.equal(file.suggestedFilename(), "shared-report.xlsx");
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.readFile(await file.path());
+    assert.ok(workbook.getWorksheet("Summary").getSheetValues().some(row => row[1] === "Version" && row[2] === 2));
+    assert.ok(workbook.getWorksheet("Details").getSheetValues().some(row => row.includes("2026-10-15") && row.includes(2)));
+  }
+  await sharedDesktopContext.close();
   for (const format of ["CSV", "PDF"]) {
     await adminPage.getByRole("button", { name: "Share report", exact: true }).click();
     const download = adminPage.waitForEvent("download", {timeout: 45000});

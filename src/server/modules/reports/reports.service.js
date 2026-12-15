@@ -420,7 +420,7 @@ function projectKind(rows, definition) {
       currency,
       points: sorted.filter((row) => row.currency === currency && row.unitCost !== null).map((row) => ({
         key: row.deliveryLineId,
-        label: row.receivedAt.slice(0, 10),
+        label: row.receivedLocalDate,
         value: row.unitCost,
         supplierName: row.supplier.name,
         quantity: row.usableQuantity,
@@ -513,7 +513,7 @@ export async function runReport(definition, context, dependencies = {}) {
     pagination,
     options: { suppliers: raw.suppliers },
     export: { rowCount: total, contentHash: exportHash, maximumRows: REPORT_EXPORT_MAX_ROWS },
-    capabilities: { csv: true, pdf: true },
+    capabilities: { csv: true, pdf: true, xlsx: true },
   };
   result.contentHash = digest({ definition: normalized, exportContentHash: exportHash, rows: pageRows, pagination });
   return result;

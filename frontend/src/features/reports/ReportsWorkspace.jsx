@@ -309,7 +309,7 @@ export function ReportsWorkspace({ locations = [] }) {
           {selectedSharedId && !sharedReports.some(report => report.id === selectedSharedId) && <option value={`shared:${selectedSharedId}`}>Shared report</option>}
         </Dropdown></div>
         {!selectedSavedReport ? filters : null}
-        {!selectedSavedReport && result ? <MenuTrigger><AriaButton className="reports-export-trigger" isDisabled={exportBusy || Boolean(detail && !detail.result)}>Export <span aria-hidden="true">⌄</span></AriaButton><Popover className="reports-export-popover" placement="bottom end"><Menu aria-label="Export report"><MenuItem onAction={() => download("csv")}>Export CSV</MenuItem><MenuItem onAction={() => download("pdf")}>Export PDF</MenuItem></Menu></Popover></MenuTrigger> : null}
+        {!selectedSavedReport && result ? <MenuTrigger><AriaButton className="reports-export-trigger" isDisabled={exportBusy || Boolean(detail && !detail.result)}>Export <span aria-hidden="true">⌄</span></AriaButton><Popover className="reports-export-popover" placement="bottom end"><Menu aria-label="Export report"><MenuItem onAction={() => download("csv")}>Export CSV</MenuItem><MenuItem onAction={() => download("pdf")}>Export PDF</MenuItem><MenuItem onAction={() => download("xlsx")}>Export Excel</MenuItem></Menu></Popover></MenuTrigger> : null}
       </div> : null}
     </header>
     {pinsError ? <p role="alert">{pinsError} <Button onClick={refreshPins}>Retry your reports</Button></p> : null}

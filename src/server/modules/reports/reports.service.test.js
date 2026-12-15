@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { runReport } from "./reports.service.js";
+import { reportCsv } from "../../print/report-export.service.js";
 
 const companyId = "10000000-0000-4000-8000-000000000001";
 const locationId = "20000000-0000-4000-8000-000000000001";
@@ -243,4 +244,23 @@ test("expensive items show the highest recorded unit cost for each unit across a
  const result=await runReport({...definition,kind:"expensive_received_purchases",filters:{currency:"USD",minUnitPrice:"1"}},{actor:{id:"a"}},dependencies(items));
  assert.equal(result.rows.length,1);
  assert.deepEqual(result.purchaseHighlights.filter(item=>item.label.startsWith("Highest unit cost")).map(item=>item.value),["22","14"]);
+});
+
+test("price history points follow the receipt's report date across local midnight", async () => {
+  const rows = [
+    source("1", { received_at: "2026-01-11T07:59:59Z" }),
+    source("2", { received_at: "2026-01-11T08:00:00Z" }),
+  ];
+  const report = await runReport({
+    ...definition, kind: "part_price_history", pageSize: 10,
+    filters: { catalogPartId: rows[0].catalog_part_id },
+  }, {}, dependencies(rows));
+  const points = report.charts.find(chart => chart.currency === "USD").points;
+  assert.deepEqual(Object.fromEntries(points.map(p => [p.key, p.label])), { 1: "2026-01-10", 2: "2026-01-11" });
+  for (const row of report.rows) {
+    assert.equal(points.find(p => p.key === row.deliveryLineId).label, row.receivedLocalDate);
+  }
+  const csv = reportCsv(report);
+  assert.match(csv, /"2026-01-10 23:59:59 -08:00","2026-01-11T07:59:59\.000Z"/);
+  assert.match(csv, /"2026-01-11 00:00:00 -08:00","2026-01-11T08:00:00\.000Z"/);
 });

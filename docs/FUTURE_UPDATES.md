@@ -27,7 +27,7 @@ completed items with a link to their implementation and verification.
 
 ## FUT-002 — Microsoft sign-in and Excel export for shared reports
 
-- Requested: December 15, 2026. Deferred to the next integration phase.
+- Requested: December 15, 2026. Direct XLSX export implemented and verified locally. Microsoft integration remains deferred.
 - Add Microsoft work account sign-in for report collaborators. Apply the app's existing company, shop and report permissions after sign-in.
 - Offer an Excel copy in OneDrive or SharePoint. The shared report in the app keeps its own Ask edits and version history.
 - Verify tenant sign-in and workbook sharing in a Microsoft 365 test account before release.

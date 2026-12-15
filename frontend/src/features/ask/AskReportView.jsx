@@ -124,31 +124,38 @@ function ManifestTable({ table, currency, runId, heading }) {
 export function Manifest({ report, runId, onFollowup, busy, historical, headingRef, recordLookup, onPin, pinned, pinBusy, onEdit, canShare, shared, exportUrl }) {
   const exportHref = format => exportUrl ? exportUrl(format) : `/api/ask/runs/${encodeURIComponent(runId)}/export?format=${format}`;
   const pdfEndpoint = runId || exportUrl ? exportHref("pdf") : null;
-  const [pdfState, setPdfState] = useState(null);
-  const pdfRequest = useRef(null);
+  const [downloadState, setDownloadState] = useState(null);
+  const downloadRequest = useRef(null);
   useEffect(() => () => {
-    pdfRequest.current?.controller.abort();
-    pdfRequest.current = null;
+    downloadRequest.current?.controller.abort();
+    downloadRequest.current = null;
   }, [pdfEndpoint]);
-  const pdfPending = pdfState?.endpoint === pdfEndpoint && pdfState.pending;
-  const pdfError = pdfState?.endpoint === pdfEndpoint ? pdfState.error : "";
-  const downloadPdf = async () => {
-    if (pdfRequest.current?.endpoint === pdfEndpoint) return;
-    pdfRequest.current?.controller.abort();
-    const pending = { endpoint: pdfEndpoint, controller: new AbortController() };
-    pdfRequest.current = pending;
-    setPdfState({ endpoint: pdfEndpoint, pending: true, error: "" });
+  const download = downloadState?.reportKey === pdfEndpoint ? downloadState : null;
+  const downloadReport = async format => {
+    if (downloadRequest.current?.reportKey === pdfEndpoint) return;
+    downloadRequest.current?.controller.abort();
+    const pending = { reportKey: pdfEndpoint, controller: new AbortController() };
+    const label = format === "xlsx" ? "Excel" : "PDF";
+    downloadRequest.current = pending;
+    setDownloadState({ reportKey: pdfEndpoint, label, pending: true });
     try {
       await downloadCustomerDocument(undefined, {
-        endpoint: pdfEndpoint,
+        endpoint: exportHref(format),
         method: "GET",
+        ...(format === "xlsx" && {
+          contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+          fileName: "report.xlsx",
+          invalidDownloadMessage: "The report download did not return an Excel workbook.",
+        }),
         fetchImpl: (endpoint, options) => fetch(endpoint, { ...options, signal: pending.controller.signal }),
       });
-      if (pdfRequest.current === pending) setPdfState({ endpoint: pdfEndpoint, pending: false, error: "" });
+      if (downloadRequest.current === pending) setDownloadState(null);
     } catch (failure) {
-      if (pdfRequest.current === pending && !pending.controller.signal.aborted) setPdfState({ endpoint: pdfEndpoint, pending: false, error: failure.message || "The PDF could not be downloaded." });
+      if (downloadRequest.current === pending && !pending.controller.signal.aborted) {
+        setDownloadState({ reportKey: pdfEndpoint, label, error: failure.message || `The ${label} could not be downloaded.` });
+      }
     } finally {
-      if (pdfRequest.current === pending) pdfRequest.current = null;
+      if (downloadRequest.current === pending) downloadRequest.current = null;
     }
   };
   const scope = report.scope || {};
@@ -220,8 +227,8 @@ export function Manifest({ report, runId, onFollowup, busy, historical, headingR
 
   return <section className="ask-report" aria-label={recordLookup ? "Results" : "Report"}>
     <header><div><h2 ref={headingRef} tabIndex={-1}>{title}</h2>{scopeLine ? <p>{scopeLine}</p> : null}</div>
-      {pdfEndpoint ? <ReportToolbar runId={runId} csvHref={exportHref("csv")} canShare={canShare} shared={shared} busy={busy} onPin={onPin} pinned={pinned} pinBusy={pinBusy} onEdit={onEdit} pdfPending={pdfPending} onPdf={downloadPdf} /> : null}</header>
-    {pdfError ? <p className="ask-error" role="alert">{pdfError} Select PDF to try again.</p> : null}
+      {pdfEndpoint ? <ReportToolbar runId={runId} csvHref={exportHref("csv")} canShare={canShare} shared={shared} busy={busy} onPin={onPin} pinned={pinned} pinBusy={pinBusy} onEdit={onEdit} exportPending={download?.pending} onDownload={downloadReport} /> : null}</header>
+    {download?.error ? <p className="ask-error" role="alert">{download.error} Select {download.label} to try again.</p> : null}
     {scope.comparisonPeriod || scope.assetType || scope.family ? <div className="ask-report-filters" role="group" aria-label="Report filters">
       {scope.comparisonPeriod ? <span>Comparison {dateRange(scope.comparisonPeriod)}</span> : null}
       {scope.assetType ? <span>Vehicle type · {scope.assetType}</span> : null}

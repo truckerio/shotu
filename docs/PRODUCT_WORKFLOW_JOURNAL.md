@@ -2037,3 +2037,23 @@ runs timed out on pinned PDF retry or phone chart restore. Both interactions
 passed a focused rerun (3/3) and the same discovered suite with Node
 --test-concurrency=3 (4568 pass, 206 skipped, 1 unrelated workorder service
 preset focus failure). See REPORTPDFWAIT01, REPORTPHONEWAIT01 and PRESETFOCUS01.
+
+### December 15, 2026 — Local receipt dates and Excel export
+
+Retained the report-timezone correction for PRICELOCAL01. Restored the old
+UTC chart label in a test-only import to verify the local-midnight regression
+fails, then passed the same test with the corrected label and added CSV
+timestamp assertions. The Reports API/browser fixture uses an October receipt
+whose UTC date differs from its Los Angeles date. The price chart, table and
+downloaded workbook agreed on both desktop and touch-mobile Chromium.
+
+Excel is available in the existing Ask Share menu and the built-in Reports
+Export menu. The downloaded workbooks contain Summary and Details and reuse
+the existing authorized data queries. Browser downloads from a version 2
+shared report matched the approved edit on both layouts. A route regression
+checked current, stale, cross-tenant and revoked workbook access. Scoped
+receipts, missing values, safe text and high-precision decimals were checked
+without writing to existing inventory. Reports browser, 61 Ask DB tests,
+45 focused tests, structure and build passed. Inventory checks matched across
+90 tables on each of the three existing local databases and the disposable
+browser fixture digest matched. See FUT-002 for Microsoft integration.

@@ -20,7 +20,7 @@ export function ReportMoreMenu({ disabled, onEdit }) {
   </MenuTrigger>;
 }
 
-export function ReportToolbar({ runId, busy, onPin, pinned, pinBusy, onEdit, pdfPending, onPdf, csvHref, canShare, shared }) {
+export function ReportToolbar({ runId, busy, onPin, pinned, pinBusy, onEdit, exportPending, onDownload, csvHref, canShare, shared }) {
   const [accessOpen, setAccessOpen] = useState(false);
   const [localShare, setLocalShare] = useState(null);
   const [copying, setCopying] = useState(false);
@@ -62,7 +62,7 @@ export function ReportToolbar({ runId, busy, onPin, pinned, pinBusy, onEdit, pdf
   return <div className="ask-report-toolbar" role="group" aria-label="Report actions">
     {onPin ? <ReportPinButton pinned={pinned} disabled={busy || pinBusy} onClick={onPin} /> : null}
     <MenuTrigger>
-      <AriaButton className={`shared-icon-button is-neutral${sharing ? " ask-share-trigger" : ""}`} aria-label={label} title={label} isDisabled={busy} aria-busy={pdfPending || undefined}>
+      <AriaButton className={`shared-icon-button is-neutral${sharing ? " ask-share-trigger" : ""}`} aria-label={label} title={label} isDisabled={busy} aria-busy={exportPending || undefined}>
         {sharing ? <Share02 aria-hidden="true" /> : <Download01 aria-hidden="true" />}
       </AriaButton>
       <Popover className={`ask-toolbar-popover${sharing ? " ask-share-popover" : ""}`} placement="bottom end">
@@ -70,7 +70,8 @@ export function ReportToolbar({ runId, busy, onPin, pinned, pinBusy, onEdit, pdf
           <MenuSection>
             {sharing && <Header>Export</Header>}
             <MenuItem href={csvHref}>Export CSV</MenuItem>
-            <MenuItem isDisabled={pdfPending} aria-busy={pdfPending || undefined} onAction={onPdf}>Export PDF</MenuItem>
+            <MenuItem isDisabled={exportPending} aria-busy={exportPending || undefined} onAction={() => onDownload("pdf")}>Export PDF</MenuItem>
+            <MenuItem isDisabled={exportPending} aria-busy={exportPending || undefined} onAction={() => onDownload("xlsx")}>Export Excel</MenuItem>
           </MenuSection>
           {sharing && <MenuSection aria-label="Share">
             {canInvite && <MenuItem textValue="Email" onAction={() => setAccessOpen(true)}><Mail01 aria-hidden="true" />Email</MenuItem>}

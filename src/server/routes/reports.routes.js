@@ -3,9 +3,10 @@ import { AuthError } from "../auth/errors.js";
 import { runReport } from "../modules/reports/reports.service.js";
 import { askReport } from "../modules/reports/reports-ask.service.js";
 import { InventoryError } from "../modules/inventory/inventory.errors.js";
-import { reportCsv, renderReportPdf } from "../print/report-export.service.js";
+import { reportCsv, reportXlsx, renderReportPdf } from "../print/report-export.service.js";
+import { reportExportFormats, reportExportMime } from "../print/report-workbook.js";
 
-const exportRequest = z.object({ definition: z.unknown(), expectedContentHash: z.string().regex(/^[a-f0-9]{64}$/), format: z.enum(["csv", "pdf"]) }).strict();
+const exportRequest = z.object({ definition: z.unknown(), expectedContentHash: z.string().regex(/^[a-f0-9]{64}$/), format: z.enum(reportExportFormats) }).strict();
 
 export async function handleReportsApi(req, res, url, helpers, dependencies = {}) {
   if (req.method !== "POST" || !["/api/office/reports/run", "/api/office/reports/ask", "/api/office/reports/export"].includes(url.pathname)) return false;
@@ -21,8 +22,9 @@ export async function handleReportsApi(req, res, url, helpers, dependencies = {}
       // Reauthorize and check the complete filtered result, as customer document exports do.
       const result = await (dependencies.runReport || runReport)(request.definition, helpers.requestContext, { ...dependencies, fullExport: true });
       if (result.export.contentHash !== request.expectedContentHash) throw new AuthError(409, "REPORT_EXPORT_STALE", "The report changed. Refresh it before downloading.");
-      const bytes = request.format === "csv" ? Buffer.from(reportCsv(result), "utf8") : await (dependencies.renderPdf || renderReportPdf)(result, dependencies);
-      res.writeHead(200, { "content-type": request.format === "csv" ? "text/csv; charset=utf-8" : "application/pdf",
+      const bytes = request.format === "xlsx" ? await reportXlsx(result)
+        : request.format === "csv" ? Buffer.from(reportCsv(result), "utf8") : await (dependencies.renderPdf || renderReportPdf)(result, dependencies);
+      res.writeHead(200, { "content-type": reportExportMime[request.format],
         "content-disposition": `attachment; filename="received-purchases.${request.format}"`,
         "content-length": bytes.length, "cache-control": "private, no-store", "x-content-type-options": "nosniff" });
       res.end(bytes);

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import pg from 'pg';
+import ExcelJS from 'exceljs';
 import { closePool } from '../../db/pool.js';
 import * as askRepo from '../../db/repositories/ask.repo.js';
 import { handleAskApi } from '../../routes/ask.routes.js';
@@ -173,6 +174,19 @@ test('shared report access, Ask version changes, and revocation use current staf
     assert.equal(pdf.status, 200);
     assert.equal(pdf.headers['content-type'], 'application/pdf');
     assert.match(String(pdf.bytes), /^%PDF-/);
+    const excelPath = path + '/export?format=xlsx&version=' + reread.shared.version;
+    const excel = await request(viewer.context, 'GET', excelPath);
+    assert.equal(excel.status, 200);
+    assert.equal(excel.headers['content-type'], 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    assert.equal(excel.headers['cache-control'], 'private, no-store');
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.load(excel.bytes);
+    const summary = workbook.getWorksheet('Summary').getSheetValues();
+    assert.ok(summary.some(row => row[1] === 'Version' && row[2] === reread.shared.version));
+    assert.ok(workbook.getWorksheet('Details').getSheetValues().some(row => row.includes('2026-12-14')));
+    assert.equal((await request(null, 'GET', excelPath)).status, 401);
+    assert.equal((await request(outsideTenant.context, 'GET', excelPath)).status, 404);
+    assert.equal((await request(viewer.context, 'GET', path + '/export?format=xlsx&version=' + question.version)).status, 409);
     assert.equal((await success(outsider.context, 'GET', list)).reports.length, 0);
 
     const { versions } = await success(editor.context, 'GET', path + '/history');
@@ -196,6 +210,7 @@ test('shared report access, Ask version changes, and revocation use current staf
     await success(owner.context, 'DELETE', access + '/' + viewer.id);
     assert.equal((await request(viewer.context, 'GET', path)).status, 404);
     assert.equal((await request(viewer.context, 'GET', exportPath)).status, 404);
+    assert.equal((await request(viewer.context, 'GET', excelPath)).status, 404);
     await pool.query('update user_location_memberships set active=false where user_id=$1 and location_id=$2', [editor.id, shop]);
     assert.equal((await request(editor.context, 'GET', path)).status, 404, 'An older request context cannot retain report access');
     const freshContext = await currentAskContext(editor.id, pool);

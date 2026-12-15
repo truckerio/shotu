@@ -1,7 +1,8 @@
 import { z, ZodError } from 'zod';
 import { AuthError } from '../auth/errors.js';
 import { InventoryError } from '../modules/inventory/inventory.errors.js';
-import { askReportCsv, askReportPdf } from '../modules/ask/ask-export.js';
+import { askReportFile } from '../modules/ask/ask-export.js';
+import { reportExportFormats, reportExportMime } from '../print/report-workbook.js';
 import { sharedReports } from '../modules/ask/ask-shared-reports.service.js';
 
 const root='/api/ask/shared-reports';
@@ -39,12 +40,12 @@ export async function handleAskSharedReportsApi(req,res,url,helpers,dependencies
       else if (action==='history' && rawUser===undefined && method==='GET') json({versions:await service.history(id)});
       else if (action==='restore' && rawUser===undefined && method==='POST') json(await service.restore(id,await body(restore)));
       else if (action==='export' && rawUser===undefined && method==='GET') {
-        const format=z.enum(['csv','pdf']).parse(url.searchParams.get('format'));
+        const format=z.enum(reportExportFormats).parse(url.searchParams.get('format'));
         const currentVersion=z.coerce.number().int().positive().parse(url.searchParams.get('version'));
         const {report}=await service.view(id,currentVersion);
-        const bytes=format==='csv' ? Buffer.from(askReportCsv(report),'utf8') : await askReportPdf(report,dependencies);
+        const bytes=await askReportFile(report,format,dependencies,currentVersion);
         await service.recheck(id,currentVersion);
-        res.writeHead(200,{'content-type':format==='csv'?'text/csv; charset=utf-8':'application/pdf',
+        res.writeHead(200,{'content-type':reportExportMime[format],
           'content-disposition':`attachment; filename="shared-report.${format}"`,'content-length':bytes.length,'x-content-type-options':'nosniff','cache-control':'private, no-store'});
         res.end(bytes);
       } else json({error:'This report action is unavailable.'},404);
