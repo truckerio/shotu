@@ -1,6 +1,7 @@
 import { betterAuth } from "better-auth";
 import { passkey } from "@better-auth/passkey";
 import { admin, username } from "better-auth/plugins";
+import { isSessionRead } from "../security/rate-limit.js";
 import { getPool } from "../db/pool.js";
 import { resolveAuthConfig } from "./config.js";
 import { kioskAuthPlugin } from "./kiosk-plugin.js";
@@ -89,6 +90,10 @@ export const auth = betterAuth({
     window: 60,
     max: 100,
     customRules: {
+      // server.js already enforces a fixed window before dispatching this GET.
+      // Better Auth's inactivity window otherwise grows with every page load.
+      "/get-session": (request, rule) =>
+        isSessionRead(request.method, new URL(request.url).pathname) ? false : rule,
       "/sign-in/email": { window: 60, max: 10 },
       "/sign-in/username": { window: 60, max: 10 },
       "/request-password-reset": { window: 60, max: 5 },

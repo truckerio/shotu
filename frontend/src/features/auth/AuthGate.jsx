@@ -47,7 +47,7 @@ function AccessUnavailable({ message }) {
 }
 
 export function AuthGate({ children }) {
-  const { data: session, isPending } = authClient.useSession();
+  const { data: session, isPending, error, refetch, isRefetching } = authClient.useSession();
   const [entryMode, setEntryMode] = useState(null);
   const signingIn = entryMode === "standard";
   const kioskEntryActive = entryMode === "kiosk";
@@ -181,6 +181,19 @@ export function AuthGate({ children }) {
     />
   </SignInHandoff>;
 
+  if (!session?.user && error?.status === 429) {
+    return (
+      <main className="auth-shell">
+        <section className="auth-panel auth-access-panel">
+          <h1>Session check paused</h1>
+          <p>Too many session checks. Wait a minute, then try again.</p>
+          <button type="button" className="auth-secondary-action" disabled={isRefetching} onClick={() => refetch()}>
+            {isRefetching ? "Checking…" : "Retry"}
+          </button>
+        </section>
+      </main>
+    );
+  }
   if (actorState === "error" && session?.user) return <AccessUnavailable message={actorError} />;
   if (signingIn) return signIn;
   if (kioskEntryActive) return kioskSignIn;

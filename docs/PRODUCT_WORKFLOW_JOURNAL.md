@@ -2331,3 +2331,45 @@ reset on shop change. npm run test:ask:db passed 66 and npm run
 test:reports:browser passed including exports and revocation.
 Shop-startup-audit.html beside First-attempt-audit.html has 159 verified
 screenshot links. See /tmp/wo-start15/first.py and final.py for comparisons.
+
+### 2026-12-15 · Staging release and hosted Reports audit
+
+Requested push to staging followed by a first-try audit with live AI and
+staging data. Pushed 64484fd after reconciling 8557c8c. Git remote and
+Railway staging reported the same SHA, readiness passed and the deployed
+JS/CSS entry assets matched the tested build. Signed-in Chromium 1440×900
+and touch emulation 390×844, December 2026 DEMO Chino office and admin
+service history. No data imported from localhost. No physical phone tested.
+
+Nine standard views per layout including saved rules, custom rules and
+reload for both attention views. Two pins and three shared views per layout.
+Read-only source comparisons found USD 2,174.00 received, six invoices for
+USD 2,353.78, 10 workorders (8 closed), three inspections and five of six
+parts available at or below 4. No enabled minimums, payment events or
+usable invoice terms. Zero confirmed overdue is not proof of no debt.
+No positive overdue or confirmed collections coverage on this fixture.
+Hover and tap matched the FS19915 receipt. Touch scrolling reached stock
+rows. See F-20261215-STAGESESSION01 for the initial 429 responses. All 11
+affected pages opened after pacing. No changes to rate limits. Desktop
+payment history captured from the same conversation after the initial
+screenshot caught the loading state.
+
+Staging configured for GPT-5.4 mini. Live provider-dependent paths ran
+without mocks. No provider-side billing or per-call trace inspected.
+All 92 Ask conversations (46 per layout across 32 measures) matched the
+expected scope and outcome. 126 accepted messages including 34 follow-ups,
+each with one server attempt. 90 reports and two expected unknown-payment
+answers. Source extracts unchanged. /tmp/wo-stage-report15/audit.py,
+attention.py and savedCheck.py passed. Staging-report-audit.html beside
+Shop-startup-audit.html has 132 verified screenshot links.
+
+### 2026-12-18 · Session checks during repeated report loads
+
+F-20261215-STAGESESSION01. Requested fixed session checks and hosted retest.
+node --test src/server/auth/session-window.test.js frontend/src/features/auth/session-window.browser.test.js
+failed twice on archived 64484fd with 429 instead of 200 and a password form
+instead of Retry. Both passed after the change. Local in-memory auth tests
+cover steady authenticated reads, excess traffic, IP isolation and revoked
+cookies. Chromium tests cover the real session client receiving a simulated
+429 then a valid session on desktop and touch. 98 auth and limiter tests
+passed. Build passed. Staging verification pending.

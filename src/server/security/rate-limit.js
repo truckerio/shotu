@@ -1,6 +1,7 @@
 import { RateLimitExceededError } from "./errors.js";
 
 export const SENSITIVE_RATE_LIMIT_POLICIES = Object.freeze({
+  sessionRead: Object.freeze({ limit: 100, windowMs: 60_000 }),
   auth: Object.freeze({ limit: 20, windowMs: 60_000 }),
   admin: Object.freeze({ limit: 60, windowMs: 60_000 }),
   integration: Object.freeze({ limit: 10, windowMs: 60_000 }),
@@ -81,6 +82,10 @@ export function createInMemoryRateLimiter({
   };
 }
 
+export function isSessionRead(method, path) {
+  return method === "GET" && path === "/api/auth/get-session";
+}
+
 export function sensitiveRateLimitPolicy(method, pathname) {
   const normalizedMethod = String(method || "GET").toUpperCase();
   const path = String(pathname || "");
@@ -95,6 +100,7 @@ export function sensitiveRateLimitPolicy(method, pathname) {
     if (normalizedMethod === "GET" && !action) return "reports";
   }
 
+  if (isSessionRead(normalizedMethod, path)) return "sessionRead";
   if (normalizedMethod === "POST" && path === "/api/auth/kiosk/unlock") {
     return "kiosk";
   }

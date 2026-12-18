@@ -1,5 +1,5 @@
 WORKORDER GENERATOR — FINDINGS AND FIXED HISTORY
-Updated: 2026-12-15 America/Los_Angeles
+Updated: 2026-12-18 America/Los_Angeles
 
 Purpose: one durable record of what is wrong, why it matters, the evidence,
 what changed, and what is actually verified. Read rules.md before updating.
@@ -8,6 +8,26 @@ Fixed history retains the original ID and evidence. Reopen an ID if it returns.
 
 OPEN FINDINGS
 =============
+
+F-20261215-STAGESESSION01 — Session checks throttled during concurrent staging audit
+Status: Open verification concern. Railway staging 64484fd, December 15,
+2026. During parallel cold Chromium page loads the staging app returned
+HTTP 429 on /api/auth/get-session six times at 390×844 and five at 1440×900.
+Five Ask entries and six saved or shared report loads showed Sign in.
+The failed Ask opens did not submit a prompt. src/server/auth/auth.js limits
+requests to 100 per 60 seconds. No evidence of ordinary single-user failure
+or of a shop-selection regression. Preserve the limit and pace future
+browser audits. Check handling of temporary session-check failures separately.
+Evidence in /tmp/wo-stage-report15/network and first-load/.
+All 11 pages loaded after pacing. All 126 Ask messages ran once. First-load
+reliability under the original burst remains unverified.
+
+December 18 · Fixed locally, awaiting staging verification. Better Auth
+extended its in-memory expiry on every allowed request. Session checks a
+second apart hit 429 at request 101 despite spanning two minutes. The exact
+GET now uses the existing fixed-window server limiter before auth dispatch,
+100 per minute per IP. AuthGate offers Retry on initial 429. Sign-in, reset
+and session validation stay in place. See journal for RED/GREEN evidence.
 
 F-20261215-PINUUIDTEST01 — Pinned-report test looks for digits in the entire response
 Status: Open test reliability concern. Staging Excel candidate verification,
