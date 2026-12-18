@@ -2421,3 +2421,20 @@ and uses the active period for a bare request. A qualified request keeps
 vehicle type and named shop clarification. The provider and report-focus
 tests passed 20/20. npm run test:ask:db passed 66/66. Hosted verification
 pending.
+
+December 18 hosted follow-up for F-20261218-ASKDUE01. Independent review
+and npm run test:reports:browser passed before push. origin/staging and
+Railway SHA 7989d28 matched, readiness and asset checks passed. Signed-in
+1440×900 desktop and 390×844 touch Chromium. First submissions passed for
+Inspection report, Inspections and Report → Inspections → Due inspections.
+All three Chino inspections lacked due dates. node --env-file=.env
+/tmp/due18/positive.mjs separately verified the hosted plan against temporary
+local tables, counting two due records and excluding completed, cancelled,
+future, missing-date and other-shop rows. Rolled back afterward.
+
+bash finalcheck from /tmp/due18 passed. Staging GPT-5.4 mini configured,
+live provider paths, no mocks or repeated submissions. 100 reports, 38
+expected follow-ups, one server attempt per message. 143 successful session
+checks. Nine standard, two pinned and three shared views on each layout.
+Source extracts unchanged. 141 verified image links in Due-inspection-retest.html
+beside Staging-positive-audit.html. No physical phone or provider-side trace.

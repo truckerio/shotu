@@ -9,23 +9,6 @@ Fixed history retains the original ID and evidence. Reopen an ID if it returns.
 OPEN FINDINGS
 =============
 
-F-20261218-ASKDUE01 — Guided due inspections echoed as a clarification
-Status: Open. Railway staging 5dd5cc1, December 18, 390×844 Chromium.
-Selecting Inspection report → Due inspections submitted “Inspection report
-— show inspections currently due by vehicle” for Chino in December. Ask
-returned “Show inspections currently due by vehicle” as a clarification.
-The identical second submission and desktop returned the expected empty
-report. No session error. Preserve first/inspection_due_count-390.json
-in /tmp/stagepositive18 as separate evidence. Investigate guided inspection
-intent handling before attributing this to a particular provider or UI.
-
-December 18 · Fixed locally, awaiting hosted verification. The Due inspections
-selection used the general intent schema and accepted the echoed clarification.
-Broad selections now use the guided scope schema with a fixed inspection
-metric and vehicle grouping. Explicit filters stay on the general schema.
-The archived 5dd5cc1 provider regression returned the echo, then passed
-with the fix. See journal for commands and hosted evidence.
-
 F-20261215-PINUUIDTEST01 — Pinned-report test looks for digits in the entire response
 Status: Open test reliability concern. Staging Excel candidate verification,
 December 15, 2026. The Ask DB suite failed once in ask-pins.integration.test.js
@@ -354,6 +337,29 @@ and wider offline workflow guidance. Unknown workflows still clarify safely.
 
 FIXED HISTORY
 =============
+
+F-20261218-ASKDUE01 — Guided due inspections echoed as a clarification
+Original status: Open. Railway staging 5dd5cc1, December 18, 390×844 Chromium.
+Selecting Inspection report → Due inspections submitted “Inspection report
+— show inspections currently due by vehicle” for Chino in December. Ask
+returned “Show inspections currently due by vehicle” as a clarification.
+The identical second submission and desktop returned the expected empty
+report. No session error. Preserve first/inspection_due_count-390.json
+in /tmp/stagepositive18 as separate evidence. Investigate guided inspection
+intent handling before attributing this to a particular provider or UI.
+
+December 18 · Fixed locally, awaiting hosted verification. The Due inspections
+selection used the general intent schema and accepted the echoed clarification.
+Broad selections now use the guided scope schema with a fixed inspection
+metric and vehicle grouping. Explicit filters stay on the general schema.
+The archived 5dd5cc1 provider regression returned the echo, then passed
+with the fix. See journal for commands and hosted evidence.
+
+Status: Fixed on staging 7989d28, December 18. Three guided entry paths
+per layout returned inspection_due_count grouped by vehicle without further
+questions. All staging due dates were null. A separate local temporary-table
+check using the hosted plan counted two open due inspections and excluded
+five nonqualifying rows. See Due-inspection-retest.html.
 
 F-20261215-STAGESESSION01 — Session checks throttled during concurrent staging audit
 Original status: Open verification concern. Railway staging 64484fd, December 15,
