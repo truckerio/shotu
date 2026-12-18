@@ -2373,3 +2373,51 @@ cover steady authenticated reads, excess traffic, IP isolation and revoked
 cookies. Chromium tests cover the real session client receiving a simulated
 429 then a valid session on desktop and touch. 98 auth and limiter tests
 passed. Build passed. Staging verification pending.
+
+Railway staging 5dd5cc1, December 18 hosted follow-up. Remote and deployed
+SHA matched, readiness passed and JS/CSS entry assets matched local build.
+134 session reads (68 desktop and 66 touch) returned 200. No second loads
+required. 1440×900 and emulated 390×844 Chromium. Nine standard, two pinned
+and three shared views on each layout. Staging GPT-5.4 mini configuration,
+no mocks. 92 first submissions and 34 expected follow-ups, one server attempt
+each. 90 reports and two correct unknown-payment answers. Chino demo data
+unchanged from December 15, same coverage limits for unconfirmed payments
+and missing stock rules. No provider-side trace or physical phone test.
+Read-only source comparisons, touch scroll and price previews passed.
+bash /tmp/session18/finalcheck from /tmp/session18 passed. Session-retest.html
+alongside Staging-report-audit.html contains 132 verified screenshot links.
+
+### 2026-12-18 · Staging positive overdue and minimum-stock audit
+
+Requested persistent staging test records and full live Ask and Reports
+retest. Railway 5dd5cc1, DEMO Chino only. After rollback rehearsal, a
+scoped QA database transaction reserved three invoice numbers and created
+three isolated test vehicles, closed workorders, historical invoices and
+issue events with automatic payment tracking. QA-261218-1 through -3.
+Office API recorded two simulated receipts and set minimums with alerts
+for FS19915 3, AIR 4, OIL 4 gal, TIRE 2 and LF14000NN 4. No target levels,
+outbound messages, real funds or stock movements. Three alerts. Existing
+records unchanged. Nine invoices USD 5,059.93, confirmed payments 550.25,
+confirmed overdue 2,155.90. Six prior histories unconfirmed. 13 workorders,
+11 closed. No production change.
+
+Chromium 1440×900 and touch emulation 390×844. Nine built-in views, two
+pins, three shared reports per layout. Staging GPT-5.4 mini configured,
+live requests without mocks. 95/96 Ask cases passed first time. See
+F-20261218-ASKDUE01 for one unexpected echo. 96 verified reports after
+one resubmission. 38 expected follow-ups. 141 successful session reads.
+bash finalcheck and python3 preserve.py passed in /tmp/stagepositive18,
+including explicit case inventory and after-run source comparison.
+Staging-positive-audit.html beside Session-retest.html, 137 links checked.
+No physical-device or provider-side trace verification.
+
+### 2026-12-18 · Ask due inspection selection
+
+F-20261218-ASKDUE01. Requested fix, staging push and live first-attempt
+audit. The earlier staging capture showed a valid office shop and period.
+node --test src/server/modules/ask/ask-provider.test.js failed the echo
+regression on archived 5dd5cc1. The guided schema now fixes the selection
+and uses the active period for a bare request. A qualified request keeps
+vehicle type and named shop clarification. The provider and report-focus
+tests passed 20/20. npm run test:ask:db passed 66/66. Hosted verification
+pending.

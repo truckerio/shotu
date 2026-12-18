@@ -166,3 +166,39 @@ test('guided inventory quantities do not echo the selection as a clarification o
     assert.equal(result.currency,null);
   }
 });
+
+test('Due inspections keeps the selected vehicle report when the provider echoes the picker', async () => {
+  const period = {from:'2026-12-01',to:'2026-12-31'};
+  const echo = 'Show inspections currently due by vehicle';
+  for (const draft of ['Inspection report', 'Inspections', 'Report', 'Show me an inspection report']) {
+    const result = await interpretAsk({question:draft+' — show inspections currently due by vehicle',period}, {
+      env:{OPENAI_API_KEY:'test'},
+      fetchImpl:async (_url,request) => {
+        const schema = JSON.parse(request.body).text.format.schema;
+        const scope = {entitySearch:[{kind:'vehicle',text:'invented'}], period:{from:'2026-01-01',to:'2026-12-31'}, currency:null, order:null, comparisonPeriod:null, clarification:echo};
+        const output = schema.properties.intent
+          ? {intent:{type:'report',metrics:['inspection_due_count'],groupBy:['vehicle'],assetType:null,...scope}}
+          : scope;
+        return new Response(JSON.stringify({output_text:JSON.stringify(output)}));
+      },
+    });
+    assert.equal(result.clarification,null);
+    assert.deepEqual(result.metrics,['inspection_due_count']);
+    assert.deepEqual(result.groupBy,['vehicle']);
+    assert.deepEqual(result.period,period);
+    assert.deepEqual(result.entitySearch,[]);
+  }
+});
+
+test('due inspection selection does not erase an explicit scope or unresolved filter', async () => {
+  const period = {from:'2026-12-01',to:'2026-12-31'};
+  const intent = {type:'report',metrics:['inspection_due_count'],groupBy:['vehicle'],assetType:'Truck',
+    entitySearch:[{kind:'location',text:'North'}],period,currency:null,order:null,comparisonPeriod:null,clarification:'Which North shop?'};
+  const result = await interpretAsk({question:'Inspection report for North trucks — show inspections currently due by vehicle',period}, {
+    env:{OPENAI_API_KEY:'test'},
+    fetchImpl:async () => new Response(JSON.stringify({output_text:JSON.stringify({intent})})),
+  });
+  assert.equal(result.clarification,intent.clarification);
+  assert.equal(result.assetType,'Truck');
+  assert.deepEqual(result.entitySearch,intent.entitySearch);
+});
