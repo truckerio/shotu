@@ -356,3 +356,34 @@ test('combined repair costs share coverage and keep three named charts visible',
     await page.close();
   }
 });
+
+test('due inspection labels agree with each count in the summary, chart, preview and highlights', async () => {
+  kind = 'report';
+  const previous = { ...report };
+  const id = 'inspection_due_count', unit = 'inspections', label = 'Inspections currently due';
+  const points = ['Truck A', 'Truck B', 'Truck C'].map(key => ({ key, label: key, value: '1' }));
+  Object.assign(report, {
+    title: label,
+    metrics: [{ id, label, unit, value: '3' }],
+    charts: [{ id, title: 'By vehicle', unit, kind: 'bar', points }],
+    tables: [{ id, title: label, columns: [{ id: 'vehicle', label: 'Vehicle' }, { id: 'value', label }],
+      rows: points.map(p => ({ id: p.key, vehicle: p.label, unit, value: p.value })) }],
+  });
+  try {
+    for (const width of [1440, 390]) {
+      const page = await browser.newPage({ viewport: { width, height: 900 }, hasTouch: width === 390 });
+      try {
+        await open(page);
+        const region = page.locator('.ask-report');
+        const bars = region.locator('.chart-bar-row');
+        await bars.first().waitFor({ timeout: 3000 });
+        assert.equal(await region.locator('.ask-metrics dd').innerText(), '3 inspections');
+        assert.equal(await bars.getByText('1 inspection', { exact: true }).count(), 3);
+        assert.equal(await region.locator('.report-highlights strong').first().innerText(), '1 inspection');
+        if (width === 390) await bars.first().tap();
+        else await bars.first().hover();
+        assert.equal(await page.getByRole('tooltip').locator('strong').first().innerText({ timeout: 3000 }), '1 inspection');
+      } finally { await page.close(); }
+    }
+  } finally { Object.assign(report, previous); }
+});

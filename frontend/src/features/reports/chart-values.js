@@ -1,3 +1,8 @@
+export function formatReportQuantity(value, unit) {
+  const label = unit === "inspections" && String(value) === "1" ? "inspection" : unit;
+  return label ? `${value} ${label}` : String(value);
+}
+
 export function scaledPoints(points) {
   const decimals = points.map(point => /^(-?\d+)(?:\.(\d+))?$/.exec(String(point.value ?? "")));
   const scale = decimals.reduce((maximum, match) => Math.max(maximum, match?.[2]?.length || 0), 0);

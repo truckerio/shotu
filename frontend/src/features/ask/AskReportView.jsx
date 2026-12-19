@@ -1,3 +1,4 @@
+import { formatReportQuantity } from "../reports/chart-values.js";
 import { priceOverview } from "./price-overview.js";
 import { reportMeasures } from "../reports/report-insights.js";
 import { ReportHighlights } from "../reports/ReportHighlights.jsx";
@@ -11,7 +12,7 @@ import { ReportChart, formatReportMoney } from "../reports/ReportChart.jsx";
 import { downloadCustomerDocument } from "../customer-documents/customer-document-export.js";
 import { findServiceOrderSource, recordSourceNavigation } from "./record-source-navigation.js";
 import { askRequest as request } from "./pinned-reports.js";
-const display = (value, currency, unit) => value == null ? "Unknown" : currency ? formatReportMoney(currency, value) : `${value}${unit ? ` ${unit}` : ""}`;
+const display = (value, currency, unit) => value == null ? "Unknown" : currency ? formatReportMoney(currency, value) : formatReportQuantity(value, unit);
 function ServiceOrderSource({ identity, label, runId }) {
   const [evidence, setEvidence] = useState(null);
   const pendingRequest = useRef(null);

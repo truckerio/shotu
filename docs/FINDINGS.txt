@@ -9,6 +9,25 @@ Fixed history retains the original ID and evidence. Reopen an ID if it returns.
 OPEN FINDINGS
 =============
 
+F-20261218-ASKDUE02 — Direct overdue inspection prompt stalls
+Status: Open. Railway staging 67e1286, December 18, 2026, Chino demo shop.
+“Which inspections are overdue by vehicle in December 2026?” returned
+needs_clarification on both 1440×900 and 390×844 touch Chromium. Desktop
+described the closest report. Mobile repeated the requested scope. Neither
+asked an actionable question or returned the three matching QA trucks.
+One submission and one worker attempt per layout. See /tmp/duepositive18/
+direct-cases/dueDirect-{1440,390}.json and the conversation screenshots.
+The guided route from ASKDUE01 still passed. Check the free-text planner
+and cover both prompts with regression tests. Expect an accurate result
+for past due dates or an explicit question if a distinction is needed.
+
+F-20261218-ASKDUE03 — Singular inspection counts use plural labels
+Status: Open. Same staging build and date. The due report chart and
+highlight show “1 inspections” for one item on both layouts. See
+/tmp/duepositive18/inspection_due_count-{1440,390}.png. The values are
+correct. Test singular and plural display in the chart and summary so
+one reads “1 inspection” while three still reads “3 inspections”.
+
 F-20261215-PINUUIDTEST01 — Pinned-report test looks for digits in the entire response
 Status: Open test reliability concern. Staging Excel candidate verification,
 December 15, 2026. The Ask DB suite failed once in ask-pins.integration.test.js

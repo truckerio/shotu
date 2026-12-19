@@ -202,3 +202,41 @@ test('due inspection selection does not erase an explicit scope or unresolved fi
   assert.equal(result.assetType,'Truck');
   assert.deepEqual(result.entitySearch,intent.entitySearch);
 });
+
+test('direct overdue inspection questions by vehicle use the requested month without asking again', async () => {
+  const period = {from:'2026-11-01',to:'2026-11-30'};
+  for (const [question,expected] of [
+    ['Which inspections are overdue by vehicle in December 2026?', {from:'2026-12-01',to:'2026-12-31'}],
+    ['Show me overdue inspections by vehicle for February 2024', {from:'2024-02-01',to:'2024-02-29'}],
+    ['Which inspections are overdue by vehicle?', period],
+  ]) {
+    const result = await interpretAsk({question,period}, {
+      env:{OPENAI_API_KEY:'test'},
+      fetchImpl:async (_url,request) => {
+        const schema = JSON.parse(request.body).text.format.schema;
+        const scope = {entitySearch:[],period,currency:null,order:null,comparisonPeriod:null,
+          clarification:'Closest available is inspections currently due, grouped by vehicle.'};
+        const output = schema.properties.intent
+          ? {intent:{type:'report',metrics:['inspection_due_count'],groupBy:['vehicle'],assetType:null,...scope}}
+          : scope;
+        return new Response(JSON.stringify({output_text:JSON.stringify(output)}));
+      },
+    });
+    assert.equal(result.clarification,null);
+    assert.deepEqual(result.metrics,['inspection_due_count']);
+    assert.deepEqual(result.groupBy,['vehicle']);
+    assert.deepEqual(result.period,expected);
+  }
+});
+
+test('direct overdue inspection questions preserve unresolved shop filters', async () => {
+  const period = {from:'2026-12-01',to:'2026-12-31'};
+  const intent = {type:'report',metrics:['inspection_due_count'],groupBy:['vehicle'],assetType:null,
+    entitySearch:[{kind:'location',text:'North'}],period,currency:null,order:null,comparisonPeriod:null,clarification:'Which North shop?'};
+  const result = await interpretAsk({question:'Which inspections are overdue by vehicle in December 2026 at North?',period}, {
+    env:{OPENAI_API_KEY:'test'},
+    fetchImpl:async () => new Response(JSON.stringify({output_text:JSON.stringify({intent})})),
+  });
+  assert.deepEqual(result.entitySearch,intent.entitySearch);
+  assert.equal(result.clarification,intent.clarification);
+});

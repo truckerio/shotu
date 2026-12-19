@@ -2438,3 +2438,30 @@ expected follow-ups, one server attempt per message. 143 successful session
 checks. Nine standard, two pinned and three shared views on each layout.
 Source extracts unchanged. 141 verified image links in Due-inspection-retest.html
 beside Staging-positive-audit.html. No physical phone or provider-side trace.
+
+### 2026-12-18 — Staging overdue inspection fixtures and full Reports and Ask retest
+
+Railway staging 67e1286, Chino demo shop. Created unassigned weekly
+INS-000004 through INS-000006 on QA-261218-1 through -3 via the office API,
+due December 8, 12 and 16 respectively. All open and past due in PostgreSQL.
+Three prior inspections unchanged. Only the inspections extract changed
+during setup. The fixtures remain on staging.
+
+Signed-in Chromium desktop 1440×900 and emulated touch 390×844. Nine standard,
+two pinned and three shared views each. Live Ask with GPT-5.4 mini configured,
+no mocks. Of 102 first submissions, 100 yielded reports including 38 after
+expected follow-ups. Two direct overdue prompts stalled (ASKDUE02). All six
+guided due cases returned three, one per vehicle, oldest December 8. Singular
+copy issue ASKDUE03. Six inspections requested, three currently due. All 140
+messages had one worker attempt each, 148 successful session reads. No
+provider-side trace or physical phone. Outside repair chart ordered its seven
+unknown costs differently across layouts. Labels and values matched.
+
+In /tmp/duepositive18, python3 inspections.py and bash finalcheck validated
+the above outcomes including both failures, 148 chart points per layout and
+unchanged post-setup source extracts. The original 100-case interim checker
+excluded the extra direct conversations. The extended check includes both.
+Purchases USD 2,174.00, charges USD 5,059.93, known payments USD 550.25,
+confirmed overdue USD 2,155.90, six histories unconfirmed. Three low stock
+items. Empty results only verify absence. Overdue-inspections-staging.html
+includes 143 verified screenshot links. No product changes or deployment.

@@ -1,5 +1,5 @@
 import { reportInsights, priceInsights } from "./report-insights.js";
-import { scaledPoints } from "./chart-values.js";
+import { formatReportQuantity, scaledPoints } from "./chart-values.js";
 import { formatReportMoney } from "./ReportChart.jsx";
 
 function chartHighlights(chart) {
@@ -59,7 +59,7 @@ export function ReportHighlights({ chart, purchases = [], report, native }) {
               <strong>
                 {currency
                   ? formatReportMoney(currency, value)
-                  : [value, unit].filter(Boolean).join(" ")}
+                  : formatReportQuantity(value, unit)}
               </strong>
             )}
           </dd>
