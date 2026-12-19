@@ -1,5 +1,5 @@
 WORKORDER GENERATOR — FINDINGS AND FIXED HISTORY
-Updated: 2026-12-18 America/Los_Angeles
+Updated: 2026-12-19 America/Los_Angeles
 
 Purpose: one durable record of what is wrong, why it matters, the evidence,
 what changed, and what is actually verified. Read rules.md before updating.
@@ -8,25 +8,6 @@ Fixed history retains the original ID and evidence. Reopen an ID if it returns.
 
 OPEN FINDINGS
 =============
-
-F-20261218-ASKDUE02 — Direct overdue inspection prompt stalls
-Status: Open. Railway staging 67e1286, December 18, 2026, Chino demo shop.
-“Which inspections are overdue by vehicle in December 2026?” returned
-needs_clarification on both 1440×900 and 390×844 touch Chromium. Desktop
-described the closest report. Mobile repeated the requested scope. Neither
-asked an actionable question or returned the three matching QA trucks.
-One submission and one worker attempt per layout. See /tmp/duepositive18/
-direct-cases/dueDirect-{1440,390}.json and the conversation screenshots.
-The guided route from ASKDUE01 still passed. Check the free-text planner
-and cover both prompts with regression tests. Expect an accurate result
-for past due dates or an explicit question if a distinction is needed.
-
-F-20261218-ASKDUE03 — Singular inspection counts use plural labels
-Status: Open. Same staging build and date. The due report chart and
-highlight show “1 inspections” for one item on both layouts. See
-/tmp/duepositive18/inspection_due_count-{1440,390}.png. The values are
-correct. Test singular and plural display in the chart and summary so
-one reads “1 inspection” while three still reads “3 inspections”.
 
 F-20261215-PINUUIDTEST01 — Pinned-report test looks for digits in the entire response
 Status: Open test reliability concern. Staging Excel candidate verification,
@@ -356,6 +337,37 @@ and wider offline workflow guidance. Unknown workflows still clarify safely.
 
 FIXED HISTORY
 =============
+
+F-20261218-ASKDUE02 — Direct overdue inspection prompt stalls
+Status: Fixed on staging 2026-12-19. Original evidence from Railway staging 67e1286, December 18, 2026, Chino demo shop.
+“Which inspections are overdue by vehicle in December 2026?” returned
+needs_clarification on both 1440×900 and 390×844 touch Chromium. Desktop
+described the closest report. Mobile repeated the requested scope. Neither
+asked an actionable question or returned the three matching QA trucks.
+One submission and one worker attempt per layout. See /tmp/duepositive18/
+direct-cases/dueDirect-{1440,390}.json and the conversation screenshots.
+The guided route from ASKDUE01 still passed. Original next action was to check the free-text planner
+and cover both prompts with regression tests. Expect an accurate result
+for past due dates or an explicit question if a distinction is needed.
+The free-text planner could echo a complete request. In f0d25ea explicit
+overdue-by-vehicle prompts use the fixed report intent and requested calendar
+month or active range. Qualified filters stay on the full planner.
+node --test src/server/modules/ask/ask-provider.test.js reproduced the
+echo before the fix, then passed 17/17. Both direct and all six guided
+staging cases returned three correct vehicles without a second submission.
+
+F-20261218-ASKDUE03 — Singular inspection counts use plural labels
+Status: Fixed on staging 2026-12-19. Originally observed on 67e1286 December 18. The due report chart and
+highlight show “1 inspections” for one item on both layouts. See
+/tmp/duepositive18/inspection_due_count-{1440,390}.png. The values are
+correct. Test singular and plural display in the chart and summary so
+one reads “1 inspection” while three still reads “3 inspections”.
+The formatter printed raw unit labels. In f0d25ea the shared display
+formatter handles one inspection while retaining plural totals.
+node --test --test-name-pattern='due inspection labels' frontend/src/features/ask/ask-report-layout.browser.test.js
+failed before (0 of 3 singular bars) and passed after. Live staging showed
+one inspection per truck on the bars, highlight, hover and tap, with three
+inspections total. See the December 19 journal for evidence and limits.
 
 F-20261218-ASKDUE01 — Guided due inspections echoed as a clarification
 Original status: Open. Railway staging 5dd5cc1, December 18, 390×844 Chromium.

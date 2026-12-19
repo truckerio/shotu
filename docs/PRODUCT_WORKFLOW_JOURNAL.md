@@ -2465,3 +2465,20 @@ Purchases USD 2,174.00, charges USD 5,059.93, known payments USD 550.25,
 confirmed overdue USD 2,155.90, six histories unconfirmed. Three low stock
 items. Empty results only verify absence. Overdue-inspections-staging.html
 includes 143 verified screenshot links. No product changes or deployment.
+
+### 2026-12-19 — ASKDUE02 and ASKDUE03 staging verification
+
+Railway staging f0d25ea. Signed-in Chino demo office and authorized admin,
+Chromium 1440×900 and 390×844 touch emulation. Live Ask configured with
+GPT-5.4 mini. Both direct December by-vehicle questions and all six picker
+cases returned the three open inspections, one per QA truck. December 8
+was oldest. Chart, summary and hover/tap labels used the correct number.
+
+In /tmp/ask19, bash finalcheck passed 102 Ask cases, 38 expected follow-ups,
+140 messages with one worker attempt each, and 145 successful session reads.
+Nine standard, two pinned and three shared views per layout. 151 chart
+points checked per layout. Source extracts unchanged. USD 2,174 received,
+5,059.93 charged, 550.25 known payments, 2,155.90 confirmed overdue.
+Six payment histories remain unconfirmed. Three parts at saved minimums
+or below. No populated-case claim for empty sources, physical phone test
+or provider-side trace. Ask-staging-Dec19.html links 145 screenshots.
