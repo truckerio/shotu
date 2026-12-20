@@ -95,3 +95,13 @@ jobs:
       - run: node --test src/server/routes/workorder-repair-costs.routes.test.js frontend/src/features/workorder-modules/parts/workorder-repair-costs.browser.test.js src/server/modules/inventory/inventory.routes.test.js
       - run: npm run test:inventory:fills:browser
       - run: npm run test:repair-costs:browser
+
+  invoice-ocr-parser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install pypdfium2==4.30.0 pillow==11.3.0
+      - run: python -m unittest discover -s services/invoice-ocr -p test_parser_worker.py

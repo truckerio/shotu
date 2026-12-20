@@ -241,7 +241,8 @@ def extract_native_pdf_text(path: str) -> dict[str, Any]:
             try:
                 text_page = page.get_textpage()
                 try:
-                    text = str(text_page.get_text_range(0, remaining) or "").strip() if remaining > 0 else ""
+                    count = min(remaining, text_page.count_chars())
+                    text = str(text_page.get_text_range(0, count) or "").strip() if count > 0 else ""
                 finally:
                     text_page.close()
             except Exception as error:

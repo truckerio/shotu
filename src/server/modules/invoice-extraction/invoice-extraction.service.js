@@ -1,3 +1,4 @@
+import { nativeTableDraft } from "./invoice-native-table.js";
 import { randomUUID } from "node:crypto";
 import { effectiveCompanyRole } from "../../auth/company-role.js";
 import { getLocationById } from "../../db/repositories/locations.repo.js";
@@ -216,7 +217,7 @@ export async function executeInvoiceExtractionRun({
         retryable: false,
       });
     }
-    let nativeDocumentText = "";
+    let nativePdf;
     if (parsed.mimeType === "application/pdf" && invoiceExtractionConfig.ocrBaseUrl) {
       const native = await settledResult((dependencies.extractNativeText || extractNativePdfText)({
         bytes: document.bytes,
@@ -224,8 +225,9 @@ export async function executeInvoiceExtractionRun({
         fileName: parsed.fileName,
       }, dependencies.nativeTextOptions || {}));
       if (native.error && !(native.error instanceof InvoiceExtractionError)) throw native.error;
-      nativeDocumentText = native.value?.text || "";
+      nativePdf = native.value;
     }
+    const nativeDocumentText = nativePdf?.text || "";
     const canUseNativeFastPath = Boolean(invoiceExtractionConfig.openAiApiKey)
       && nativePdfTextIsUsable(nativeDocumentText);
     const runOcr = () => settledResult((dependencies.extractWithOcr || extractInvoiceWithLocalOcr)({
@@ -245,8 +247,9 @@ export async function executeInvoiceExtractionRun({
       : Promise.resolve({ value: null, error: null });
     const [initialOcr, openAiSettled] = await Promise.all([ocrPromise, providerPromise]);
     if (openAiSettled.error && !(openAiSettled.error instanceof InvoiceExtractionError)) throw openAiSettled.error;
-    // Native text avoids the raster pass only while the remote path succeeds.
-    const ocrResult = canUseNativeFastPath && openAiSettled.error?.code?.startsWith("provider_")
+    const retryLocally = canUseNativeFastPath && openAiSettled.error?.code?.startsWith("provider_");
+    const nativeDraft = retryLocally ? nativeTableDraft(nativePdf) : null;
+    const ocrResult = retryLocally && !nativeDraft
       ? await runOcr()
       : initialOcr;
     if (ocrResult.error && !(ocrResult.error instanceof InvoiceExtractionError)) throw ocrResult.error;
@@ -272,6 +275,11 @@ export async function executeInvoiceExtractionRun({
         model: `${remoteCandidate.model}+${localCandidate.model}`.slice(0, 120),
         promptVersion: `${remoteCandidate.promptVersion}+candidate-reconciliation-v1`,
       } : remoteCandidate;
+    } else if (nativeDraft) {
+      providerResult = {
+        draft: nativeDraft, provider: "local_generic", model: `pdfium:${nativePdf.providerVersion}`,
+        promptVersion: "native-table-v1", usage: {},
+      };
     } else if (localCandidate) {
       providerResult = invoiceExtractionConfig.openAiApiKey ? {
         ...localCandidate,

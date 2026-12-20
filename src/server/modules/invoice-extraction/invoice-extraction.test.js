@@ -551,7 +551,53 @@ test("usable native PDF text skips OCR and is passed as bounded provider context
   }
 });
 
-test("native PDF retries with local OCR when the configured remote provider rejects the request", async t => {
+const nativeInvoice = `SAMPLE PARTS INVOICE
+TEST ONLY - DO NOT RECEIVE
+Invoice number TEST-102
+Invoice date 12/20/2026
+Currency USD
+Part number Description Qty Price Amount
+P-124 Rear rotor 2 6.25 12.50
+Subtotal 12.50
+Tax 1.00
+Shipping 0.00
+Total USD 13.50`;
+
+test("a readable PDF table produces a review draft when the remote provider rejects the request", async t => {
+  const { result, calls } = await rejectedProviderPdf(t, nativeInvoice);
+  assert.deepEqual(calls, ["provider"]);
+  assert.equal(result.run.status, "needs_review");
+  const { draft } = result.run;
+  assert.equal(draft.invoiceNumber.value, "TEST-102");
+  assert.equal(draft.vendorName.value, "SAMPLE PARTS");
+  assert.equal(draft.invoiceDate.value, "12/20/2026");
+  assert.equal(draft.currency.value, "USD");
+  assert.equal(draft.total.value, 13.50);
+  assert.equal(draft.tax.value, 1);
+  assert.equal(draft.lines.length, 1);
+  assert.deepEqual(["partNumber", "description", "quantity", "unitPrice", "lineTotal"].map(key => draft.lines[0][key].value),
+    ["P-124", "Rear rotor", 2, 6.25, 12.5]);
+  assert.ok(draft.warnings.some(warning => warning.includes("PDF text")));
+});
+
+test("conflicting invoices still require OCR instead of combining native fields", async t => {
+  const { calls } = await rejectedProviderPdf(t, nativeInvoice + "\nInvoice number TEST-103");
+  assert.deepEqual(calls, ["provider", "ocr"]);
+});
+
+test("a mismatched native PDF total falls back to OCR", async t => {
+  const { calls } = await rejectedProviderPdf(t, nativeInvoice.replace("13.50", "99.99"));
+  assert.deepEqual(calls, ["provider", "ocr"]);
+});
+
+test("missing or duplicated charges cannot bypass PDF reconciliation", async t => {
+  for (const replacement of ["", "Shipping 0.00\nShipping 2.00"]) {
+    const { calls } = await rejectedProviderPdf(t, nativeInvoice.replace("Shipping 0.00", replacement).replace("13.50", "99.99"));
+    assert.deepEqual(calls, ["provider", "ocr"]);
+  }
+});
+
+async function rejectedProviderPdf(t, text) {
   const keys = ["INVOICE_OCR_BASE_URL", "INVOICE_EXTRACTION_REMOTE_ENABLED", "INVOICE_EXTRACTION_OPENAI_API_KEY"];
   for (const key of keys) {
     const previous = process.env[key];
@@ -573,7 +619,7 @@ test("native PDF retries with local OCR when the configured remote provider reje
     loadTemplates: async () => [],
     encryptDocument: encryptedSource,
     createRun: async input => ({ ...input, id: RUN_ID, inserted: true, status: "processing", version: 1 }),
-    extractNativeText: async () => ({ text: "Invoice number INV-10 Invoice date 2026-08-24 TOTAL 22.00 ".repeat(5) }),
+    extractNativeText: async () => ({ text, pageCount: 1, providerVersion: "4.30.0" }),
     extractWithProvider: async () => {
       calls.push("provider");
       throw new InvoiceExtractionError("Unavailable", { code: "provider_not_configured", statusCode: 503 });
@@ -586,6 +632,11 @@ test("native PDF retries with local OCR when the configured remote provider reje
     }),
     failRun: async () => {},
   });
+  return { result, calls };
+}
+
+test("native PDF retries with local OCR when the configured remote provider rejects the request", async t => {
+  const { result, calls } = await rejectedProviderPdf(t, "Invoice number INV-10 Invoice date 2026-08-24 TOTAL 22.00 ".repeat(5));
   assert.deepEqual(calls, ["provider", "ocr"]);
   assert.equal(result.run.status, "needs_review");
   assert.equal(result.run.provider, "local_generic");

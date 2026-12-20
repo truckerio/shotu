@@ -100,5 +100,16 @@ class ParserGateTests(unittest.TestCase):
         self.assertEqual(result["regions"][0]["pageNumber"], 1)
 
 
+class NativePdfTextTests(unittest.TestCase):
+    def test_short_and_empty_real_pdf_pages(self) -> None:
+        for content, expected in ((b'BT /F1 12 Tf 20 100 Td (Invoice 123) Tj ET', 'Invoice 123'), (b'', '')):
+            with self.subTest(expected=expected), tempfile.TemporaryDirectory() as directory:
+                source = Path(directory) / 'sample.pdf'
+                source.write_bytes(b'%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Count 1/Kids[3 0 R]>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]/Resources<</Font<</F1 4 0 R>>>>/Contents 5 0 R>>endobj\n4 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj\n5 0 obj<</Length ' + str(len(content)).encode() + b'>>stream\n' + content + b'\nendstream endobj\ntrailer<</Root 1 0 R>>\n%%EOF')
+                result = parser_worker.extract_native_pdf_text(str(source))
+                self.assertEqual(result['text'], expected)
+                self.assertEqual(result['characterCount'], len(expected))
+
+
 if __name__ == "__main__":
     unittest.main()
