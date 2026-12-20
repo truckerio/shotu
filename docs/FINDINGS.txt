@@ -9,6 +9,16 @@ Fixed history retains the original ID and evidence. Reopen an ID if it returns.
 OPEN FINDINGS
 =============
 
+F-20261220-BILLPANE01 — Purchasing bill blends into pane and original leaves context
+Awaiting verification on staging. Dec 20 user screenshot and local Chromium QA.
+Unbounded grid sheet measured 963px with 14px margins at 2016px. The original
+link targeted _blank. Centered white paper now caps at 720px on shaded pane.
+View original toggles shared viewer in place so operators can return to totals.
+RED 2/2 before and GREEN 2/2 after with
+node --test --test-name-pattern='supplier bill|View original' frontend/src/features/inventory/inventory-viewport.browser.test.js
+Local QA image decoded in one tab. Widths 2016/1366/390/320 fit. Retest hosted
+delivery image and PDF after deployment. No inventory writes.
+
 F-20261215-PINUUIDTEST01 — Pinned-report test looks for digits in the entire response
 Status: Open test reliability concern. Staging Excel candidate verification,
 December 15, 2026. The Ask DB suite failed once in ask-pins.integration.test.js

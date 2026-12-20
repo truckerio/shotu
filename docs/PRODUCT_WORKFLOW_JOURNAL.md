@@ -2517,3 +2517,10 @@ cases populated. 169 chart points per layout. The outside repair chart
 ordered unknown costs differently, with matching values by vehicle.
 Source extracts unchanged. Ask-staging-Display20.html links 147 screenshots.
 No physical phone test or provider-side trace.
+
+### 2026-12-20 — Purchasing bill and original (F-20261220-BILLPANE01)
+
+Requested centered, distinct bill and in-pane original. Local Chromium fixture
+verified bounded width and gutters at 2016, 1366, 390 and 320px. View original
+decoded the image without navigating. Back to invoice restored totals.
+No hosted or physical-device check. PDF display untested.

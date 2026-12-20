@@ -4,6 +4,8 @@ import { Button } from "../../components/ui/Button.jsx";
 import { OperationalDataCell, OperationalDataRow, OperationalDataTable } from "../../components/ui/OperationalDataTable.jsx";
 import { Dropdown } from "../../components/forms/Dropdown.jsx";
 import { invoiceDocumentChoices, invoiceDocumentState, invoiceField, invoiceNumber, invoiceQuantity, preferredInvoiceChoice } from "./inbound-invoice-document-model.js";
+import { InvoiceDocumentViewer } from "../office/InvoiceDocumentViewer.jsx";
+import "../office/invoice-extraction.css";
 import "./purchase-order-document.css";
 import "./inbound-invoice-document.css";
 
@@ -14,6 +16,7 @@ export function InboundInvoiceDocument({ item, refreshKey = 0, onOpenInvoice, on
   const [evidence, setEvidence] = useState(null);
   const [selection, setSelection] = useState(null);
   const [extraction, setExtraction] = useState(null);
+  const [previewUrl, setPreviewUrl] = useState("");
   const [reload, setReload] = useState(0);
   const [preparing, setPreparing] = useState(false);
   const [prepareError, setPrepareError] = useState("");
@@ -52,6 +55,8 @@ export function InboundInvoiceDocument({ item, refreshKey = 0, onOpenInvoice, on
   const documentTitle = invoiceField(draft?.documentType) === "credit_memo" ? "Supplier credit memo" : invoiceField(draft?.documentType) === "unknown" ? "Supplier document" : "Supplier invoice";
   const read = (key) => invoiceField(draft?.[key]);
   const sourceUrl = choice?.sourceUrl || (run?.sourceAvailable ? `/api/office/invoice-extractions/${encodeURIComponent(runId)}/source` : "");
+  const showingOriginal = Boolean(sourceUrl && sourceUrl === previewUrl);
+  const fileName = run?.fileName || choice?.fileName || "Uploaded invoice";
   async function prepareBill() {
     if (!choice?.billId || preparing) return;
     const selectedIdentity = identity;
@@ -65,13 +70,20 @@ export function InboundInvoiceDocument({ item, refreshKey = 0, onOpenInvoice, on
   const loading = !currentEvidence || currentEvidence.loading || (runId && (!currentExtraction || currentExtraction.loading));
   return <section className="inbound-invoice-document" aria-label="Uploaded supplier invoice">
     {uploadControl ? <div className="inbound-invoice-upload-control">{uploadControl}</div> : null}
-    {choices.length > 1 ? <label className="inbound-invoice-choice"><span>Bill</span><Dropdown aria-label="Supplier bill" value={choice?.key || ""} onChange={(event) => { setSelection({ identity, key: event.target.value }); setPrepareError(""); }}>{choices.map((entry, index) => <option value={entry.key} key={entry.key}>{entry.fileName || `Bill ${index + 1}`}</option>)}</Dropdown></label> : null}
+    {choices.length > 1 ? <label className="inbound-invoice-choice"><span>Bill</span><Dropdown aria-label="Supplier bill" value={choice?.key || ""} onChange={(event) => { setPreviewUrl(""); setSelection({ identity, key: event.target.value }); setPrepareError(""); }}>{choices.map((entry, index) => <option value={entry.key} key={entry.key}>{entry.fileName || `Bill ${index + 1}`}</option>)}</Dropdown></label> : null}
     {currentEvidence?.error ? <p role="alert" className="inbound-invoice-error">{currentEvidence.error} <Button onClick={() => setReload((value) => value + 1)}>Retry</Button></p> : null}
     {currentExtraction?.error ? <p role="alert" className="inbound-invoice-error">{currentExtraction.error} <Button onClick={() => setReload((value) => value + 1)}>Retry</Button></p> : null}
     <article className="purchase-order-document" aria-label={state === "ready" ? `Supplier invoice ${read("invoiceNumber") || "number not read"}` : "Supplier bill"}>
       <header className="purchase-order-document-header"><div><p className="purchase-order-document-kicker">{choice ? documentTitle : "Delivery"}</p><h3>{state === "ready" ? read("invoiceNumber") || "Number not read" : choice ? "Uploaded bill" : item.selectedDelivery?.reference || item.poNumber || "Delivery"}</h3></div>{run ? <span className={`inbound-invoice-state is-${state}`}>{state === "processing" ? "Reading bill" : state === "failed" ? "Could not read" : run.status === "reviewed" ? "Reviewed" : "Needs review"}</span> : null}</header>
-      {choice ? <div className="inbound-invoice-source"><span>{run?.fileName || choice.fileName || "Uploaded invoice"}</span>{sourceUrl ? <a href={sourceUrl} target="_blank" rel="noreferrer">{choice.billId ? "Download bill" : "View original"}</a> : run && !run.sourceAvailable ? <span>Original file unavailable</span> : null}</div> : null}
-      {loading ? <p role="status" className="inbound-invoice-message">Loading uploaded bill…</p>
+      {choice ? <div className="inbound-invoice-source">
+        <span>{fileName}</span>
+        {choice.billId ? <a href={sourceUrl} download>Download bill</a>
+          : sourceUrl ? <button type="button" aria-expanded={showingOriginal} onClick={() => setPreviewUrl(showingOriginal ? "" : sourceUrl)}>
+            {showingOriginal ? "Back to invoice" : "View original"}
+          </button> : run && !run.sourceAvailable ? <span>Original file unavailable</span> : null}
+      </div> : null}
+      {showingOriginal ? <InvoiceDocumentViewer sourceUrl={sourceUrl} fileName={fileName} mimeType={run?.mimeType} />
+        : loading ? <p role="status" className="inbound-invoice-message">Loading uploaded bill…</p>
         : state === "processing" ? <p role="status" className="inbound-invoice-message">Reading the uploaded bill. Its invoice details will appear here.</p>
         : state === "failed" ? <p role="status" className="inbound-invoice-message">The uploaded bill could not be read. Open the invoice to retry extraction.</p>
         : state === "ready" ? <>

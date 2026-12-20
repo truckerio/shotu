@@ -14,6 +14,7 @@ import React from 'react'; import {createRoot} from 'react-dom/client';
 import '../../typography.css'; import '../../styles.css';
 import '../office/office.css'; import './inventory-workspace.css'; import './inventory-workflows.css';
 import '../../styles/workspace-consistency.css';
+import {InboundInvoiceDocument} from './InboundInvoiceDocument.jsx';
 import {PageHeader} from '../../components/layout/PageHeader.jsx';
 import {OperationalCollectionPage,OperationalCollectionRow,OperationalCollectionCell} from '../../components/operations/OperationalCollectionPage.jsx';
 import {CheckpointCollection} from '../../components/ui/CheckpointCollection.jsx';
@@ -23,7 +24,7 @@ const rows=Array.from({length:count},(_,id)=>({id:String(id),name:'Part '+(id+1)
 function List({name}){const queue={pages:[{page:1,items:rows}],total:rows.length,pageCount:1,jumpRevision:0,loading:state==='loading',error:state==='error'?new Error('Unable to load records'):null,loadingMore:false,loadNext:async()=>{},loadPrevious:async()=>{},retry:()=>{}};
 return <CheckpointCollection queue={queue} pageSize={100} storageKey={mode+name+count} ariaLabel={name} label="records" columns={[{id:'name',label:'Part'},{id:'qty',label:'Quantity'}]} renderItem={row=><OperationalCollectionRow key={row.id}><OperationalCollectionCell label="Part"><button>{row.name}</button></OperationalCollectionCell><OperationalCollectionCell label="Quantity">1 ea</OperationalCollectionCell></OperationalCollectionRow>}/>;}
 function Content(){if(mode==='reports')return <ReportsWorkspace locations={[{id:'shop',name:'QA shop',companyId:'company'}]}/>;
-if(mode==='purchases')return <section className="inventory-workflows inventory-purchases-shell"><section className="inventory-workflows purchase-orders-page"><div className="inventory-workflow-toolbar"><button>Location: QA shop</button></div><div className="purchasing-split-view"><section className="purchasing-split-pane"><div className="purchasing-pane-list"><header className="purchasing-pane-header"><h3>Orders</h3></header><List name="Orders"/></div></section><div className="purchasing-split-divider"/><section className="purchasing-split-pane"><div className="inventory-inbound-workspace"><header className="purchasing-pane-header"><h3>Receipts</h3></header><List name="Receipts"/></div></section></div></section></section>;
+if(mode==='purchases')return <section className="inventory-workflows inventory-purchases-shell"><section className="inventory-workflows purchase-orders-page"><div className="inventory-workflow-toolbar"><button>Location: QA shop</button></div><div className="purchasing-split-view"><section className="purchasing-split-pane"><div className="purchasing-pane-list"><header className="purchasing-pane-header"><h3>Orders</h3></header><List name="Orders"/></div></section><div className="purchasing-split-divider"/><section className="purchasing-split-pane is-inbound"><div className="inventory-inbound-workspace"><header className="purchasing-pane-header"><h3>Receipts</h3></header>{params.has("bill") ? <InboundInvoiceDocument item={{id:"delivery",locationId:"shop",invoiceRunId:"qa"}}/> : <List name="Receipts"/>}</div></section></div></section></section>;
 return <><div className="operational-collection-tabs-wrap"><button>By part</button><button>By location</button></div><div className="operational-collection-toolbar"><label>Search<input aria-label="Search stock"/></label></div><List name="Stock"/></>;}
 const admin=params.get('role')==='admin';
 const workspace=<OperationalCollectionPage presentation={admin?'page':'embedded'} title={mode} showTitle={admin} className={'inventory-workspace '+(mode==='form'?'is-invoice-workflow':'is-section-root')}>{mode==='form'?<form>{Array.from({length:80},(_,i)=><p key={i}>Receipt field {i}</p>)}<button>Finish review</button></form>:<section className="operational-collection-surface inventory-section-surface" aria-label="Work surface"><Content/></section>}</OperationalCollectionPage>;
@@ -169,3 +170,51 @@ test('Receipt review remains scrollable inside the bounded Office shell', async 
 finally {
     await page.close();
 } });
+
+async function openBill() {
+    const page = await browser.newPage({ viewport: { width: 2016, height: 1139 } });
+    await page.route("**/invoice-extractions/qa", route => route.fulfill({ json: { run: {
+        fileName: "QA.png", mimeType: "image/png", status: "reviewed", sourceAvailable: true,
+        draft: { invoiceNumber: { value: "QA-42" }, total: { value: 125 }, lines: [{ partNumber: { value: "QA rotor" }, quantity: { value: 1 }, lineTotal: { value: 125 } }] },
+    } } }));
+    await page.route("**/invoice-extractions/qa/source", route => route.fulfill({
+        contentType: "image/png", body: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=", "base64"),
+    }));
+    await page.goto(base + "/?mode=purchases&role=admin&bill");
+    await page.getByText("QA-42").waitFor({ timeout: 5000 });
+    return page;
+}
+
+test("supplier bill stays centered and distinct on wide and narrow panes", async t => {
+    const page = await openBill();
+    t.after(() => page.close());
+    for (const width of [2016, 1366, 390, 320]) {
+        await page.setViewportSize({ width, height: 900 });
+        const layout = await page.getByRole("article").evaluate(sheet => {
+            const pane = sheet.closest(".purchasing-split-pane");
+            const rect = sheet.getBoundingClientRect(), bounds = pane.getBoundingClientRect();
+            return { width: rect.width, left: rect.left - bounds.left, right: bounds.right - rect.right,
+                paper: getComputedStyle(sheet).backgroundColor, surround: getComputedStyle(pane).backgroundColor,
+                overflow: sheet.scrollWidth - sheet.clientWidth };
+        });
+        await page.screenshot({ path: join(artifacts, "bill-" + width + ".png") });
+        assert.ok(layout.width <= 720 && layout.width > 220 && layout.overflow <= 1, JSON.stringify(layout));
+        assert.ok(Math.abs(layout.left - layout.right) < 3 && layout.left >= (width === 2016 ? 40 : 8), JSON.stringify(layout));
+        assert.notEqual(layout.paper, layout.surround);
+    }
+});
+
+test("View original shows uploaded image in place and returns to invoice", async t => {
+    const page = await openBill();
+    t.after(() => page.context().close());
+    const url = page.url();
+    await page.getByText("View original").click();
+    const image = page.getByRole("article").getByRole("img", { name: /QA.png/ });
+    await image.waitFor({ timeout: 2500 });
+    await image.evaluate(img => img.decode());
+    assert.equal(page.context().pages().length, 1);
+    assert.equal(page.url(), url);
+    await page.getByRole("button", { name: "Back to invoice" }).click();
+    assert.equal(await image.count(), 0);
+    assert.ok(await page.getByText("125.00").first().isVisible());
+});
