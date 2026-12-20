@@ -10,14 +10,43 @@ OPEN FINDINGS
 =============
 
 F-20261220-BILLPANE01 — Purchasing bill blends into pane and original leaves context
-Awaiting verification on staging. Dec 20 user screenshot and local Chromium QA.
+Open for PDF after staging retest. Dec 20 user screenshot and local Chromium QA.
 Unbounded grid sheet measured 963px with 14px margins at 2016px. The original
 link targeted _blank. Centered white paper now caps at 720px on shaded pane.
 View original toggles shared viewer in place so operators can return to totals.
 RED 2/2 before and GREEN 2/2 after with
 node --test --test-name-pattern='supplier bill|View original' frontend/src/features/inventory/inventory-viewport.browser.test.js
-Local QA image decoded in one tab. Widths 2016/1366/390/320 fit. Retest hosted
-delivery image and PDF after deployment. No inventory writes.
+Local QA image decoded in one tab. Widths 2016/1366/390/320 fit. Dec 20 staging f48e981 deployed,
+retested signed in on descendant 263f740. Image (4).jpeg decoded 900x1200,
+zoom 125%, same tab, Back restored 3,717.24. Equal 17.38px margins.
+QA-BILLPANE-1220.pdf showed only Open the uploaded PDF in the viewer.
+Downloaded original matched fixture byte for byte. InvoiceDocumentViewer
+uses object, blocked by deployed CSP object-src 'none'. Need inline renderer
+compatible with current policy and PDF regression before closing.
+Dec 20 local follow-up, awaiting staging verification. User reported the 720px
+sheet still too wide at 2016×1139 and the left order or unlinked card stretched.
+Both sides now cap at 540px with matching surrounds and minimum portrait height
+for documents. Confirmed RED at 720px invoice and 564.59px PO. Updated
+node --test frontend/src/features/inventory/inventory-viewport.browser.test.js
+passed divider extremes and mobile checks. Unlinked RED not isolated.
+node --test frontend/src/features/office/invoice-pdf.browser.test.js failed
+before the change and passed after replacing the object with lazy PDF.js.
+Verified two page colors, paging, bad PDF error and return with production CSP.
+Local minified Chromium fixture rendered the exact downloaded QA PDF at
+1855×2400 pixels, including its 12.50 total. No deployed retest yet.
+
+F-20261220-BILLPROVIDER01 — Staging invoice extraction unavailable for QA PDF
+Open Dec 20 on 263f740. AZ yard QA-BILLPANE-1220.pdf retained as failed.
+Extract 1 invoice showed generic failure. Read-only invoice_extraction_runs
+check found openai provider_not_configured. Blocks extracted PDF fields.
+Check staging provider configuration separately. No review or receipt posted.
+Dec 20 local follow-up. Usable native text skipped OCR even when the configured
+remote provider returned an error. Now try local OCR once on provider errors,
+using existing evidence and review requirements. Missing-key guard unchanged.
+node --test --test-name-pattern='native PDF retries' src/server/modules/invoice-extraction/invoice-extraction.test.js
+failed before and passed after. Provider error simulated. Staging key variable
+present, validity and actual fast-path selection unconfirmed. No credentials
+changed. Retest with new QA extraction after delivery.
 
 F-20261215-PINUUIDTEST01 — Pinned-report test looks for digits in the entire response
 Status: Open test reliability concern. Staging Excel candidate verification,

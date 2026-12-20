@@ -14,6 +14,7 @@ import React from 'react'; import {createRoot} from 'react-dom/client';
 import '../../typography.css'; import '../../styles.css';
 import '../office/office.css'; import './inventory-workspace.css'; import './inventory-workflows.css';
 import '../../styles/workspace-consistency.css';
+import {PurchasingSplitView} from './PurchasingSplitView.jsx'; import {PurchaseOrderDocument} from './PurchaseOrderDocument.jsx';
 import {InboundInvoiceDocument} from './InboundInvoiceDocument.jsx';
 import {PageHeader} from '../../components/layout/PageHeader.jsx';
 import {OperationalCollectionPage,OperationalCollectionRow,OperationalCollectionCell} from '../../components/operations/OperationalCollectionPage.jsx';
@@ -24,7 +25,7 @@ const rows=Array.from({length:count},(_,id)=>({id:String(id),name:'Part '+(id+1)
 function List({name}){const queue={pages:[{page:1,items:rows}],total:rows.length,pageCount:1,jumpRevision:0,loading:state==='loading',error:state==='error'?new Error('Unable to load records'):null,loadingMore:false,loadNext:async()=>{},loadPrevious:async()=>{},retry:()=>{}};
 return <CheckpointCollection queue={queue} pageSize={100} storageKey={mode+name+count} ariaLabel={name} label="records" columns={[{id:'name',label:'Part'},{id:'qty',label:'Quantity'}]} renderItem={row=><OperationalCollectionRow key={row.id}><OperationalCollectionCell label="Part"><button>{row.name}</button></OperationalCollectionCell><OperationalCollectionCell label="Quantity">1 ea</OperationalCollectionCell></OperationalCollectionRow>}/>;}
 function Content(){if(mode==='reports')return <ReportsWorkspace locations={[{id:'shop',name:'QA shop',companyId:'company'}]}/>;
-if(mode==='purchases')return <section className="inventory-workflows inventory-purchases-shell"><section className="inventory-workflows purchase-orders-page"><div className="inventory-workflow-toolbar"><button>Location: QA shop</button></div><div className="purchasing-split-view"><section className="purchasing-split-pane"><div className="purchasing-pane-list"><header className="purchasing-pane-header"><h3>Orders</h3></header><List name="Orders"/></div></section><div className="purchasing-split-divider"/><section className="purchasing-split-pane is-inbound"><div className="inventory-inbound-workspace"><header className="purchasing-pane-header"><h3>Receipts</h3></header>{params.has("bill") ? <InboundInvoiceDocument item={{id:"delivery",locationId:"shop",invoiceRunId:"qa"}}/> : <List name="Receipts"/>}</div></section></div></section></section>;
+if(mode==='purchases')return <section className="inventory-workflows inventory-purchases-shell"><section className="inventory-workflows purchase-orders-page"><div className="inventory-workflow-toolbar"><button>Location: QA shop</button></div><PurchasingSplitView actorId="qa" left={params.has('po') ? <div className="purchasing-inline-detail"><nav>All orders</nav><div className="inventory-workflows purchase-order-detail"><PurchaseOrderDocument order={{number:'QA-PO',status:'ordered',lines:[],currency:'USD',total:0}} statusLabel="Ordered" /></div></div> : params.has('unlinked') ? <section className="purchasing-pair-state"><h3>Purchase order</h3><p>No linked purchase order</p><button>All orders</button></section> : <div className="purchasing-pane-list"><header className="purchasing-pane-header"><h3>Orders</h3></header><List name="Orders"/></div>} right={<div className="inventory-inbound-workspace"><header className="purchasing-pane-header"><h3>Receipts</h3></header>{params.has("bill") ? <InboundInvoiceDocument item={{id:"delivery",locationId:"shop",invoiceRunId:"qa"}}/> : <List name="Receipts"/>}</div>}/></section></section>;
 return <><div className="operational-collection-tabs-wrap"><button>By part</button><button>By location</button></div><div className="operational-collection-toolbar"><label>Search<input aria-label="Search stock"/></label></div><List name="Stock"/></>;}
 const admin=params.get('role')==='admin';
 const workspace=<OperationalCollectionPage presentation={admin?'page':'embedded'} title={mode} showTitle={admin} className={'inventory-workspace '+(mode==='form'?'is-invoice-workflow':'is-section-root')}>{mode==='form'?<form>{Array.from({length:80},(_,i)=><p key={i}>Receipt field {i}</p>)}<button>Finish review</button></form>:<section className="operational-collection-surface inventory-section-surface" aria-label="Work surface"><Content/></section>}</OperationalCollectionPage>;
@@ -193,12 +194,13 @@ test("supplier bill stays centered and distinct on wide and narrow panes", async
         const layout = await page.getByRole("article").evaluate(sheet => {
             const pane = sheet.closest(".purchasing-split-pane");
             const rect = sheet.getBoundingClientRect(), bounds = pane.getBoundingClientRect();
-            return { width: rect.width, left: rect.left - bounds.left, right: bounds.right - rect.right,
+            return { width: rect.width, height:rect.height, bottomOverflow:sheet.scrollHeight - sheet.clientHeight, left: rect.left - bounds.left, right: bounds.right - rect.right,
                 paper: getComputedStyle(sheet).backgroundColor, surround: getComputedStyle(pane).backgroundColor,
                 overflow: sheet.scrollWidth - sheet.clientWidth };
         });
         await page.screenshot({ path: join(artifacts, "bill-" + width + ".png") });
-        assert.ok(layout.width <= 720 && layout.width > 220 && layout.overflow <= 1, JSON.stringify(layout));
+        assert.ok(layout.height > layout.width && layout.bottomOverflow <= 1, JSON.stringify(layout));
+        assert.ok(layout.width <= 540 && layout.width > 220 && layout.overflow <= 1, JSON.stringify(layout));
         assert.ok(Math.abs(layout.left - layout.right) < 3 && layout.left >= (width === 2016 ? 40 : 8), JSON.stringify(layout));
         assert.notEqual(layout.paper, layout.surround);
     }
@@ -217,4 +219,28 @@ test("View original shows uploaded image in place and returns to invoice", async
     await page.getByRole("button", { name: "Back to invoice" }).click();
     assert.equal(await image.count(), 0);
     assert.ok(await page.getByText("125.00").first().isVisible());
+});
+
+test("purchase order and unlinked state stay centered as divider moves", async t => {
+    for (const state of ["po", "unlinked"]) {
+        const page = await browser.newPage({ viewport: { width: 2016, height: 1139 } });
+        t.after(() => page.close());
+        await page.goto(base + "/?mode=purchases&role=admin&bill&" + state);
+        const divider = page.getByRole("separator", { name: "Resize purchasing panes" });
+        const left = state === "po" ? ".purchasing-inline-detail .purchase-order-document" : ".purchasing-pair-state";
+        for (const key of ["Home", "End"]) {
+            await divider.press(key);
+            for (const selector of [left, ".inbound-invoice-document article"]) {
+                const layout = await page.locator(selector).evaluate(el => {
+                    const pane = el.closest(".purchasing-split-pane");
+                    const r = el.getBoundingClientRect(), p = pane.getBoundingClientRect();
+                    return { width: r.width, height: r.height, left: r.left-p.left, right: p.right-r.right,
+                        paper: getComputedStyle(el).backgroundColor, surround: getComputedStyle(pane).backgroundColor };
+                });
+                assert.ok(layout.width <= 540 && Math.abs(layout.left-layout.right) < 3 && layout.left >= 8, JSON.stringify(layout));
+                if (selector !== ".purchasing-pair-state") assert.ok(layout.height > layout.width, JSON.stringify(layout));
+                assert.notEqual(layout.paper, layout.surround);
+            }
+        }
+    }
 });

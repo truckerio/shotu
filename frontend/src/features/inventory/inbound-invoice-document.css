@@ -24,19 +24,6 @@
 .inbound-delivery-evidence > summary { cursor: pointer; color: #475467; line-height: 1.5; }
 .inbound-delivery-evidence[open] > summary { margin-bottom: 12px; }
 
-.purchasing-split-pane.is-inbound:has(.inbound-invoice-document) {
-  background: #e9edf3;
-}
-.inbound-invoice-document > .purchase-order-document {
-  box-sizing: border-box;
-  width: min(720px, 100% - clamp(0px, 12% - 48px, 72px));
-  justify-self: center;
-  background: #fff;
-  border: 1px solid #d0d5dd;
-  border-radius: 3px;
-  box-shadow: 0 2px 4px #1018280d, 0 8px 20px #10182812;
-  padding: clamp(12px, 4%, 32px);
-}
 .inbound-invoice-source button {
   background: transparent;
   border: 0;

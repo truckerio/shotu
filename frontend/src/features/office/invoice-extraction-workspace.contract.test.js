@@ -246,7 +246,8 @@ test("document viewer toolkit keeps bounded controls and truthful unavailable st
   assert.match(source, /role="toolbar" aria-label="Document viewer tools"/);
   for (const label of ["Zoom out", "Zoom in", "Reset document view", "Rotate image clockwise", "Open fullscreen document view", "Open original invoice in a new tab", "Download original invoice"]) assert.match(source, new RegExp(label));
   assert.match(source, /Document source unavailable/);
-  assert.match(source, /isPdf[\s\S]*<object[\s\S]*<img/);
+  assert.match(source, /isPdf[\s\S]*<InvoicePdf[\s\S]*<img/);
+  assert.doesNotMatch(source, /<object/);
 });
 
 test("physical receipt confirmation requires explicit attestation and keeps exceptions write-free", async () => {

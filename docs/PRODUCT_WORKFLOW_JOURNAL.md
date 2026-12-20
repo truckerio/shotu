@@ -2540,6 +2540,23 @@ verified bounded width and gutters at 2016, 1366, 390 and 320px. View original
 decoded the image without navigating. Back to invoice restored totals.
 No hosted or physical-device check. PDF display untested.
 
+### 2026-12-20 — Staging Purchasing retest (BILLPANE01, BILLPROVIDER01)
+
+Pushed f48e981. Signed-in in-app browser tested descendant 263f740.
+Image opened in place, zoomed and returned to same total. PDF showed
+fallback only, though download matched upload. Test PDF remains failed
+in AZ yard after provider error. No approval or receipt submitted.
+
+### 2026-12-20 — Compact Purchasing documents and PDF preview
+
+BILLPANE01 and BILLPROVIDER01. User requested narrower paper on both sides.
+Local Chromium verified 540px cap at 2016×1139, divider extremes, matching
+unlinked card and mobile fit. Retained staging QA PDF rendered locally in
+the original pane under unchanged CSP even with failed extraction status.
+A separate provider failure test produced a review-required local OCR draft.
+Combined focused suite 114/114. Production build passed with chunk size warning.
+No hosted changes, physical device test or live OCR/provider call in this pass.
+
 ## 2026-12-20 — Floating Ask and staging report audit
 
 - Verified staging 263f740 with signed-in office and admin accounts, 1440×900 and emulated 390×844 touch. All 104 report answers and 38 expected clarifications ran once. Checked 172 chart points per layout, nine report views, two pinned and three shared reports. Source extracts unchanged. History opened left on desktop and briefly showed a false empty state. Evidence in /tmp/livefloat20/outcome.

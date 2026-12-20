@@ -228,12 +228,13 @@ export async function executeInvoiceExtractionRun({
     }
     const canUseNativeFastPath = Boolean(invoiceExtractionConfig.openAiApiKey)
       && nativePdfTextIsUsable(nativeDocumentText);
+    const runOcr = () => settledResult((dependencies.extractWithOcr || extractInvoiceWithLocalOcr)({
+      bytes: document.bytes,
+      mimeType: parsed.mimeType,
+      fileName: parsed.fileName,
+    }, dependencies.ocrOptions || {}));
     const ocrPromise = invoiceExtractionConfig.ocrBaseUrl && !canUseNativeFastPath
-      ? settledResult((dependencies.extractWithOcr || extractInvoiceWithLocalOcr)({
-        bytes: document.bytes,
-        mimeType: parsed.mimeType,
-        fileName: parsed.fileName,
-      }, dependencies.ocrOptions || {}))
+      ? runOcr()
       : Promise.resolve({ value: null, error: null });
     const providerPromise = invoiceExtractionConfig.openAiApiKey
       ? settledResult((dependencies.extractWithProvider || extractInvoiceWithOpenAI)(parsed, {
@@ -242,9 +243,13 @@ export async function executeInvoiceExtractionRun({
         nativeDocumentText,
       }, dependencies.providerOptions || {}))
       : Promise.resolve({ value: null, error: null });
-    const [ocrResult, openAiSettled] = await Promise.all([ocrPromise, providerPromise]);
-    if (ocrResult.error && !(ocrResult.error instanceof InvoiceExtractionError)) throw ocrResult.error;
+    const [initialOcr, openAiSettled] = await Promise.all([ocrPromise, providerPromise]);
     if (openAiSettled.error && !(openAiSettled.error instanceof InvoiceExtractionError)) throw openAiSettled.error;
+    // Native text avoids the raster pass only while the remote path succeeds.
+    const ocrResult = canUseNativeFastPath && openAiSettled.error?.code?.startsWith("provider_")
+      ? await runOcr()
+      : initialOcr;
+    if (ocrResult.error && !(ocrResult.error instanceof InvoiceExtractionError)) throw ocrResult.error;
     const localCandidate = ocrResult.value ? await localCandidateFromOcr(ocrResult.value, activeTemplates, dependencies) : null;
     let providerResult = null;
     if (openAiSettled.value) {

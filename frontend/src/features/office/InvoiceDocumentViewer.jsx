@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { InvoicePdf } from "./InvoicePdf.jsx";
 import { Download01, Expand01, FileSearch01, LinkExternal01, RefreshCw01, Scale01, ZoomIn, ZoomOut } from "@untitledui/icons";
 import {
   changeDocumentZoom,
@@ -51,7 +52,7 @@ export function InvoiceDocumentViewer({ sourceUrl = "", mimeType = "", fileName 
           <output aria-label="Document zoom">{documentZoomLabel(zoom)}</output>
           <button type="button" onClick={() => setZoom((current) => changeDocumentZoom(current, "in"))} disabled={!hasSource || zoom >= DOCUMENT_ZOOM_MAX} aria-label="Zoom in" title="Zoom in"><ZoomIn /></button>
           <button type="button" onClick={resetView} disabled={!hasSource || (zoom === 1 && rotation === 0)} aria-label="Reset document view" title="Reset view"><Scale01 /></button>
-          <button type="button" onClick={() => setRotation((current) => nextDocumentRotation(current))} disabled={!hasSource || isPdf} aria-label="Rotate image clockwise" title={isPdf ? "Use the PDF viewer to rotate pages" : "Rotate clockwise"}><RefreshCw01 /></button>
+          <button type="button" onClick={() => setRotation((current) => nextDocumentRotation(current))} disabled={!hasSource} aria-label="Rotate image clockwise" title="Rotate clockwise"><RefreshCw01 /></button>
           <button type="button" onClick={toggleFullscreen} disabled={!hasSource || !fullscreenAvailable} aria-label={fullscreen ? "Exit fullscreen document view" : "Open fullscreen document view"} title={fullscreen ? "Exit fullscreen" : "Fullscreen"}><Expand01 /></button>
           {hasSource ? <a href={sourceUrl} target="_blank" rel="noreferrer" aria-label="Open original invoice in a new tab" title="Open original"><LinkExternal01 /></a> : null}
           {hasSource ? <a href={sourceUrl} download={fileName} aria-label="Download original invoice" title="Download original"><Download01 /></a> : null}
@@ -61,7 +62,7 @@ export function InvoiceDocumentViewer({ sourceUrl = "", mimeType = "", fileName 
         {hasSource ? (
           <div className="invoice-document-content" style={{ width: `${zoom * 100}%`, transform: documentRotationTransform(rotation) }}>
             {isPdf
-              ? <object data={sourceUrl} type="application/pdf" title={`${title}: ${fileName}`}><a href={sourceUrl} target="_blank" rel="noreferrer">Open the uploaded PDF</a></object>
+              ? <InvoicePdf key={sourceUrl} sourceUrl={sourceUrl} fileName={fileName} />
               : <img src={sourceUrl} alt={`${title}: ${fileName}`} />}
           </div>
         ) : (

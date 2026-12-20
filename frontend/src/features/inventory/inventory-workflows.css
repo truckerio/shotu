@@ -312,3 +312,30 @@
 .purchasing-split-pane .is-footer-status > .checkpoint-collection-viewport { border:0; border-radius:0; }
 .purchasing-split-pane .is-footer-status .inventory-inbound-empty { border:0; border-radius:0; }
 .purchasing-split-pane:has(.checkpoint-collection) { padding-bottom:8px; }
+
+/* A wider comparison pane adds space around the paper. Lists keep their full width. */
+.purchasing-split-pane:has(.purchasing-inline-detail, .purchasing-pair-state, .inbound-invoice-document) {
+  background: #e9edf3;
+}
+.purchasing-inline-detail,
+.purchasing-pair-state,
+.inbound-invoice-document > .purchase-order-document {
+  box-sizing: border-box;
+  width: min(540px, 100% - clamp(0px, 12% - 48px, 72px));
+  margin-inline: auto;
+}
+.purchasing-split-pane :is(.purchase-order-document, .purchasing-pair-state) {
+  background: #fff;
+  border: 1px solid #d0d5dd;
+  border-radius: 3px;
+  box-shadow: 0 2px 4px #1018280d, 0 8px 20px #10182812;
+  padding: clamp(12px, 4%, 26px);
+}
+.purchasing-split-pane :is(.purchase-order-detail, .inbound-invoice-document) {
+  container-type: inline-size;
+}
+.purchasing-split-pane .purchase-order-document {
+  box-sizing: border-box;
+  /* Letter proportions are a minimum only. Long invoices grow with their lines. */
+  min-height: min(699px, 129.41cqi);
+}

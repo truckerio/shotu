@@ -551,6 +551,48 @@ test("usable native PDF text skips OCR and is passed as bounded provider context
   }
 });
 
+test("native PDF retries with local OCR when the configured remote provider rejects the request", async t => {
+  const keys = ["INVOICE_OCR_BASE_URL", "INVOICE_EXTRACTION_REMOTE_ENABLED", "INVOICE_EXTRACTION_OPENAI_API_KEY"];
+  for (const key of keys) {
+    const previous = process.env[key];
+    t.after(() => {
+      if (previous === undefined) delete process.env[key];
+      else process.env[key] = previous;
+    });
+  }
+  process.env.INVOICE_OCR_BASE_URL = "http://127.0.0.1:8091";
+  process.env.INVOICE_EXTRACTION_REMOTE_ENABLED = "true";
+  process.env.INVOICE_EXTRACTION_OPENAI_API_KEY = "configured-for-pdf-test";
+  const calls = [];
+  const result = await extractInvoice({
+    locationId: LOCATION_ID, fileName: "native.pdf", mimeType: "application/pdf",
+    dataUrl: pdfDataUrl(), idempotencyKey: "native-pdf-provider-unavailable",
+  }, context(), {
+    getLocationById: async () => ({ id: LOCATION_ID, company_id: COMPANY_ID }),
+    loadMemory: async () => ({ semanticFacts: [], playbooks: [], trainingExamples: [] }),
+    loadTemplates: async () => [],
+    encryptDocument: encryptedSource,
+    createRun: async input => ({ ...input, id: RUN_ID, inserted: true, status: "processing", version: 1 }),
+    extractNativeText: async () => ({ text: "Invoice number INV-10 Invoice date 2026-08-24 TOTAL 22.00 ".repeat(5) }),
+    extractWithProvider: async () => {
+      calls.push("provider");
+      throw new InvoiceExtractionError("Unavailable", { code: "provider_not_configured", statusCode: 503 });
+    },
+    extractWithOcr: async () => { calls.push("ocr"); return localOcrResult(); },
+    completeRun: async input => ({
+      id: RUN_ID, location_id: LOCATION_ID, file_name: "native.pdf", mime_type: "application/pdf", byte_size: 9,
+      status: input.status, version: 1, extracted_draft: input.draft, provider: input.provider,
+      model: input.model, prompt_version: input.promptVersion, retryable: false, created_at: "now",
+    }),
+    failRun: async () => {},
+  });
+  assert.deepEqual(calls, ["provider", "ocr"]);
+  assert.equal(result.run.status, "needs_review");
+  assert.equal(result.run.provider, "local_generic");
+  assert.equal(result.run.draft.invoiceNumber.value, "INV-10");
+  assert.ok(result.run.draft.warnings.some(warning => warning.includes("Remote extraction was unavailable")));
+});
+
 test("provider timeout completes a review-required local OCR draft instead of failing the run", async () => {
   const previousOcrUrl = process.env.INVOICE_OCR_BASE_URL;
   const previousOpenAiKey = process.env.OPENAI_API_KEY;
