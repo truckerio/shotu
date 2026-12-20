@@ -1,7 +1,6 @@
 import { useState } from "react";
-import { BarChart03, Briefcase02, CheckSquare, ClipboardCheck, Container, DotsVertical, LayersThree01, MarkerPin01, MessageCircle01, Package, Settings01, ShoppingCart01, Tool02, Truck01 } from "@untitledui/icons";
+import { BarChart03, Briefcase02, CheckSquare, ClipboardCheck, Container, DotsVertical, LayersThree01, MarkerPin01, Package, Settings01, ShoppingCart01, Tool02, Truck01 } from "@untitledui/icons";
 import { Button, Menu, MenuItem, MenuTrigger, Popover } from "react-aria-components";
-import { useOpenAskAssistant } from "../../../app/AskAssistant.jsx";
 import { ProfileMenu } from "../../../components/account/ProfileMenu.jsx";
 import { RoleNavigationRail } from "../../../components/layout/RoleNavigationRail.jsx";
 import { workorderTemplateStyles } from "../../../../../shared/workorder-template.js";
@@ -37,7 +36,6 @@ export function AdminWorkspaceShell({
   onInventorySectionChange,
   onInventorySectionTitleChange,
 }) {
-  const openAsk = useOpenAskAssistant();
   const [operationsProduct, setOperationsProduct] = useState("");
   const [unitsSection, setUnitsSection] = useState(() => unitsDirectorySectionFromSearch(window.location.search));
   const phonePrimaryDestinations = ADMIN_MOBILE_DESTINATIONS.slice(0, 4);
@@ -128,7 +126,6 @@ export function AdminWorkspaceShell({
           <Button className={`admin-mobile-more-trigger${phoneOverflowActive ? " active" : ""}`} aria-label="More admin destinations"><DotsVertical aria-hidden="true" /><span>More</span></Button>
           <Popover className="admin-mobile-more-popover" placement="top end">
             <Menu className="admin-mobile-more-menu" aria-label="More admin destinations">
-              {openAsk && <MenuItem id="ask" textValue="Ask" onAction={openAsk}><MessageCircle01 aria-hidden="true" /><span>Ask</span></MenuItem>}
               {phoneOverflowDestinations.map((destination) => {
                 const Icon = destination.key === "locations" ? MarkerPin01 : destination.key === "inventory" ? Package : destination.key === "modules" ? LayersThree01 : destination.key === "settings" ? Settings01 : Tool02;
                 const active = adminMobileDestinationState({ view, tab: locationDetailProps.tab, selectedId }, destination);

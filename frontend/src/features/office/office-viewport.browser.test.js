@@ -110,7 +110,11 @@ test('Inspection create form remains reachable inside desktop frame',async()=>{
  }finally{await page.close();}
 });
 
-for (const width of [320, 390]) test('Office mobile navigation opens Ask without crowding at '+width+'px',async()=>{
+for (const width of [320, 390]) test('Floating Ask clears Office mobile navigation at '+width+'px',async()=>{
  const page=await open('workorders',{width,height:844});
- try {const nav=page.getByRole('navigation',{name:'Office workspace'}).filter({visible:true});const ask=nav.getByRole('button',{name:'Ask',exact:true});await ask.waitFor({timeout:2000});const boxes=await nav.locator('button:visible').evaluateAll(buttons=>buttons.map(button=>button.getBoundingClientRect().toJSON()));assert.ok(boxes.every(box=>box.width>=44&&box.height>=44));await ask.click();await page.getByRole('dialog',{name:'Ask assistant'}).waitFor();} finally {await page.close();}
+ try {const nav=page.getByRole('navigation',{name:'Office workspace'}).filter({visible:true});assert.equal(await nav.getByRole('button',{name:'Ask',exact:true}).count(),0);
+ const ask=page.getByRole('button',{name:'Ask',exact:true});await ask.waitFor({timeout:2000});
+ const icon=await ask.boundingBox();
+ assert.ok(icon.y+icon.height < (await nav.boundingBox()).y);
+ const boxes=await nav.locator('button:visible').evaluateAll(buttons=>buttons.map(button=>button.getBoundingClientRect().toJSON()));assert.ok(boxes.every(box=>box.width>=44&&box.height>=44));await ask.click();await page.getByRole('dialog',{name:'Ask assistant'}).waitFor();} finally {await page.close();}
 });

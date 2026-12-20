@@ -2518,6 +2518,21 @@ ordered unknown costs differently, with matching values by vehicle.
 Source extracts unchanged. Ask-staging-Display20.html links 147 screenshots.
 No physical phone test or provider-side trace.
 
+### 2026-12-20 — Floating Ask launcher and bottom sheet
+
+Requested a bottom-right chat icon and centered, upward-opening Ask sheet.
+Replaced the staff rail, header, office phone and admin menu entries with
+one launcher. The Reports Ask tab retains its scoped workflow and suppresses
+the duplicate launcher. Kiosk exclusion retained. Global conversation
+history also opens from the bottom. Desktop and phone Chromium fixtures
+verified preserved draft and URL, focus return, navigation clearance,
+reduced motion and sheet entry/exit. Observed at 320, 390 and 1440 px.
+
+The four updated launcher checks failed on the prior layout and passed
+afterward. node --test --test-concurrency=3 frontend/src/app/ask-assistant.browser.test.js frontend/src/features/office/office-viewport.browser.test.js frontend/src/features/ask/*.test.js frontend/src/components/layout/role-navigation-rail.test.js
+passed 148/148. npm run build passed. Local UI fixtures only. No staging,
+physical phone or live model checks in this change.
+
 ### 2026-12-20 — Purchasing bill and original (F-20261220-BILLPANE01)
 
 Requested centered, distinct bill and in-pane original. Local Chromium fixture

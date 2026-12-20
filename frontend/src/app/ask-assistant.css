@@ -1,10 +1,93 @@
-.ask-assistant-overlay { position:fixed; inset:0; z-index:200; display:flex; justify-content:flex-end; background:rgb(0 0 0 / .18); }
-.ask-assistant-modal { width:min(760px, 100vw); height:100dvh; background:white; box-shadow:-8px 0 40px rgb(0 0 0 / .12); }
-.ask-assistant-dialog { display:flex; flex-direction:column; height:100%; outline:none; }
-.ask-assistant-toolbar { display:flex; align-items:center; justify-content:space-between; padding:12px 22px; border-bottom:1px solid #e7e7e7; }
-.ask-assistant-dialog > .ask-workspace { flex:1; min-height:0; }
-.ask-assistant-toolbar .anchored-select { max-width:280px; }
-.ask-assistant-launcher { min-height:44px; min-width:44px; white-space:nowrap; }
-.role-navigation-account .ask-assistant-launcher { display:none; }
-.role-navigation-rail[data-compact="true"] .role-navigation-list .ask-assistant-launcher { justify-content:center; }
-@media (max-width:700px) { .ask-assistant-modal { width:100%; } }
+.ask-assistant-launcher,
+.ask-assistant-close {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  cursor: pointer;
+}
+.ask-assistant-launcher {
+  position: fixed;
+  z-index: 45;
+  right: max(24px, env(safe-area-inset-right));
+  bottom: calc(24px + env(safe-area-inset-bottom));
+  width: 54px;
+  height: 54px;
+  color: white;
+  background: #0071e3;
+  box-shadow: 0 4px 14px rgb(0 75 155 / 24%), 0 1px 3px rgb(0 0 0 / 12%);
+}
+.ask-assistant-launcher svg { width: 26px; height: 26px; }
+.ask-assistant-launcher[aria-expanded="true"] { opacity: 0; }
+.ask-assistant-launcher:hover { background: #0064cb; }
+.ask-assistant-launcher:focus-visible,
+.ask-assistant-close:focus-visible { outline: 3px solid #0071e3; outline-offset: 3px; }
+.ask-assistant-overlay {
+  position: fixed;
+  inset: 0 0 auto;
+  height: var(--visual-viewport-height, 100dvh);
+  z-index: 120;
+  display: flex;
+  justify-content: center;
+  align-items: flex-end;
+  background: rgb(10 20 35 / 24%);
+}
+.ask-assistant-modal {
+  position: relative;
+  overflow: hidden;
+  width: min(760px, 100% - 48px);
+  height: min(720px, 86%);
+  background: white;
+  border-radius: 24px 24px 0 0;
+  box-shadow: 0 -8px 44px rgb(0 0 0 / 14%);
+}
+.ask-assistant-dialog {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding-bottom: env(safe-area-inset-bottom);
+  outline: none;
+}
+.ask-assistant-close {
+  position: absolute;
+  z-index: 2;
+  top: 12px;
+  right: 12px;
+  width: 44px;
+  height: 44px;
+  background: #f2f4f7;
+  color: #344054;
+}
+.ask-assistant-close:hover { background: #e4e7ec; }
+.ask-assistant-close svg { width: 20px; height: 20px; }
+.ask-assistant-toolbar,
+.ask-assistant-dialog > p { padding: 12px 68px 12px 20px; }
+.ask-assistant-toolbar .anchored-select { max-width: min(280px, 100%); }
+.ask-assistant-dialog > .ask-workspace { flex: 1; min-height: 0; }
+.ask-assistant-dialog > .ask-workspace--panel .ask-conversation-header {
+  align-items: center;
+  padding: 12px 68px 12px 20px;
+  gap: 8px;
+}
+/* Keep the report tools and the floating button clear of other actions. */
+.ask-assistant-dialog:not(:has(.ask-assistant-toolbar)):has(.is-report-open) { padding-top: 64px; }
+#root:has(.ask-workspace--workspace) .ask-assistant-launcher { display: none; }
+@media (max-width: 700px) {
+  .ask-assistant-launcher {
+    width: 48px;
+    height: 48px;
+    right: max(16px, env(safe-area-inset-right));
+    bottom: calc(74px + env(safe-area-inset-bottom));
+  }
+  .ask-assistant-modal { width: 100%; height: min(92%, 100% - env(safe-area-inset-top) - 12px); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ask-assistant-overlay[data-entering] { animation: ask-fade 200ms ease-out; }
+  .ask-assistant-overlay[data-exiting] { animation: ask-fade 160ms ease-in reverse; }
+  .ask-assistant-modal[data-entering] { animation: ask-rise 220ms cubic-bezier(.2,.8,.2,1); }
+  .ask-assistant-modal[data-exiting] { animation: ask-rise 160ms ease-in reverse; }
+}
+@keyframes ask-rise { from { transform: translateY(100%); } to { transform: translateY(0); } }
+@keyframes ask-fade { from { opacity: 0; } to { opacity: 1; } }

@@ -9,7 +9,6 @@ import { textEntryProps } from "../../components/forms/text-entry-policy.js";
 import { WorkspaceCreateActions } from "../../components/layout/WorkspaceCreateActions.jsx";
 import { RoleNavigationRail } from "../../components/layout/RoleNavigationRail.jsx";
 import { WorkspaceHeader } from "../../components/layout/WorkspaceHeader.jsx";
-import { AskAssistantButton } from "../../app/AskAssistant.jsx";
 import { ProfileMenu } from "../../components/account/ProfileMenu.jsx";
 import { WorkorderQueueTabs, WorkorderRow, WorkorderTableHeader, workorderMatchesSearch } from "../../components/workorders/WorkorderQueue.jsx";
 import { api } from "../../lib/api.js";
@@ -373,7 +372,6 @@ export function OfficeWorkspace({
       <button className={!['inventory', 'units'].includes(activeTab) ? "active" : ""} type="button" onClick={() => selectWorkspace("operations")}><Briefcase02 /><span>Operations</span></button>
       <button className={activeTab === "inventory" ? "active" : ""} type="button" onClick={() => selectWorkspace("inventory")}><Package /><span>Inventory</span></button>
       <button className={activeTab === "units" ? "active" : ""} type="button" onClick={() => selectWorkspace("units")}><Truck01 /><span>Units</span></button>
-      <AskAssistantButton />
       <ProfileMenu actor={actor} mobileNav />
     </nav>
   );

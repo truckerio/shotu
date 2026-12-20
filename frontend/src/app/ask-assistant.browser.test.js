@@ -6,10 +6,63 @@ import { buildSync } from 'esbuild';
 import { chromium } from 'playwright';
 
 test('global Ask opens without navigating away, restores focus and fits desktop and phone', async () => {
-  const {outputFiles}=buildSync({stdin:{contents:`import React from 'react';import{createRoot}from'react-dom/client';import{AskAssistantProvider,AskAssistantButton}from'./AskAssistant.jsx';import{RoleNavigationRail}from'../components/layout/RoleNavigationRail.jsx';createRoot(document.getElementById('root')).render(<AskAssistantProvider actor={{id:'staff'}}><input aria-label="Unsaved repair" defaultValue="Keep this draft"/>{location.search.includes("rail")?<RoleNavigationRail actor={{id:"staff",role:"office",displayName:"QA"}}/>:<AskAssistantButton/>}</AskAssistantProvider>);`,resolveDir:fileURLToPath(new URL('.',import.meta.url)),loader:'jsx'},bundle:true,write:false,outfile:'/virtual/launcher.js',platform:'browser',format:'esm',jsx:'automatic',logLevel:'silent'});
+  const {outputFiles}=buildSync({stdin:{contents:`import React from 'react';import{createRoot}from'react-dom/client';import{AskAssistantProvider}from'./AskAssistant.jsx';import{RoleNavigationRail}from'../components/layout/RoleNavigationRail.jsx';createRoot(document.getElementById('root')).render(<AskAssistantProvider actor={{id:"staff",isKiosk:location.search.includes("kiosk")}}><input aria-label="Unsaved repair" defaultValue="Keep this draft"/>{location.search.includes("rail")?<RoleNavigationRail actor={{id:"staff",role:"office",displayName:"QA"}}/>:null}</AskAssistantProvider>);`,resolveDir:fileURLToPath(new URL('.',import.meta.url)),loader:'jsx'},bundle:true,write:false,outfile:'/virtual/launcher.js',platform:'browser',format:'esm',jsx:'automatic',logLevel:'silent'});
   const server=createServer((req,res)=>{if(req.url.startsWith('/api/ask/')){res.setHeader('content-type','application/json');return res.end(JSON.stringify(req.url==='/api/ask/context'?{companies:[{id:'co',name:'QA'}],locations:[{id:'yard',companyId:'co',name:'Chino'}]}:{conversations:[]}));}const asset=outputFiles.find(file=>req.url===`/${file.path.split('/').at(-1)}`);res.setHeader('content-type',asset?(req.url.endsWith('.css')?'text/css':'text/javascript'):'text/html');res.end(asset?.contents||'<html><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/launcher.css"></head><body><div id="root"></div><script type="module" src="/launcher.js"></script></body></html>');});
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));const browser=await chromium.launch({headless:true});
-  try {for(const width of [1440,390]){const page=await browser.newPage({viewport:{width,height:844}});try{await page.goto(`http://127.0.0.1:${server.address().port}`);await page.getByLabel('Unsaved repair').fill('Unsubmitted repair');const launcher=page.getByRole('button',{name:'Ask',exact:true});await launcher.click();await page.getByRole('dialog',{name:'Ask assistant'}).waitFor();await page.getByLabel('Your question').waitFor();const box=await page.getByRole('dialog').boundingBox();assert.ok(box.x>=0&&box.x+box.width<=width+1);await page.keyboard.press('Escape');await page.getByRole('dialog').waitFor({state:'hidden'});assert.equal(await page.getByLabel('Unsaved repair').inputValue(),'Unsubmitted repair');await page.waitForFunction(()=>document.activeElement?.textContent==='Ask');}finally{await page.close();}}const railPage=await browser.newPage({viewport:{width:1440,height:844}});try{await railPage.addInitScript(()=>localStorage.setItem('workorder.navigation.desktopCollapsed','true'));await railPage.goto(`http://127.0.0.1:${server.address().port}/?rail`);const entry=railPage.getByRole('button',{name:'Ask',exact:true});await entry.waitFor();const geometry=await entry.evaluate(element=>{const span=element.querySelector('span');return{height:element.getBoundingClientRect().height,textHeight:span.getBoundingClientRect().height,width:element.getBoundingClientRect().width};});assert.ok(geometry.height<=48&&geometry.textHeight<=24&&geometry.width>=44,JSON.stringify(geometry));}finally{await railPage.close();}}finally{await browser.close();await new Promise(resolve=>server.close(resolve));}
+  const base = 'http://127.0.0.1:' + server.address().port;
+  try {
+    for (const width of [1440, 390]) {
+      const page = await browser.newPage({viewport:{width,height:844},hasTouch:width===390});
+      page.setDefaultTimeout(4000);
+      try {
+        await page.addInitScript(()=>localStorage.setItem('workorder.navigation.desktopCollapsed','true'));
+        await page.addInitScript(() => {
+          window.motion = [];
+          document.addEventListener('animationstart', event => {
+            if (event.target.matches('.ask-assistant-modal')) window.motion.push(event.animationName);
+          });
+        });
+        await page.goto(base+'/?rail');
+        await page.getByLabel('Unsaved repair').fill('Unsubmitted repair');
+        const launcher = page.getByRole('button',{name:'Ask',exact:true});
+        await launcher.waitFor();
+        assert.equal(await launcher.count(),1);
+        assert.equal(await page.locator('.role-navigation-rail .ask-assistant-launcher').count(),0);
+        const icon = await launcher.boundingBox();
+        assert.ok(icon.width>=44 && icon.height>=44 && icon.x+icon.width<=width && icon.x>width-100 && icon.y>690);
+        assert.equal(await launcher.locator('svg').count(),1);
+        if (width===390) await launcher.tap(); else await launcher.click();
+        const dialog = page.getByRole('dialog',{name:'Ask assistant'});
+        await dialog.getByLabel('Your question').waitFor();
+        await dialog.evaluate(el=>Promise.all(el.closest('.ask-assistant-overlay').getAnimations({subtree:true}).filter(a=>a.effect.getTiming().iterations===1).map(a=>a.finished)));
+        const box=await dialog.boundingBox();
+        assert.ok(Math.abs(box.x*2+box.width-width)<2 && box.x>=0 && box.y>20 && Math.abs(box.y+box.height-844)<2,JSON.stringify(box));
+        assert.equal(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth),true);
+        await dialog.getByRole('button',{name:'History'}).click();
+        const history = page.getByRole('dialog',{name:'Conversation history'});
+        await history.waitFor();
+        assert.equal(await history.evaluate(el=>Boolean(el.closest('.secondary-detail-overlay.is-bottom'))),true);
+        await history.getByRole('button',{name:'Close history'}).click({timeout:1800});
+        await history.waitFor({state:'hidden'});
+        await page.waitForFunction(()=>document.activeElement?.textContent==='History');
+        await dialog.getByLabel('Your question').waitFor();
+        await page.keyboard.press('Escape');
+        await dialog.waitFor({state:'hidden'});
+        assert.equal(await page.getByLabel('Unsaved repair').inputValue(),'Unsubmitted repair');
+        await page.waitForFunction(()=>document.activeElement?.matches('.ask-assistant-launcher'));
+        assert.deepEqual(await page.evaluate(()=>window.motion), ['ask-rise','ask-rise']);
+        await page.emulateMedia({reducedMotion:'reduce'});
+        await launcher.click();
+        await dialog.getByLabel('Your question').waitFor();
+        await dialog.getByRole('button',{name:'Close',exact:true}).click();
+        await dialog.waitFor({state:'hidden'});
+        assert.deepEqual(await page.evaluate(()=>window.motion), ['ask-rise','ask-rise']);
+        await page.goto(base+'/?kiosk');
+        await page.getByLabel('Unsaved repair').waitFor();
+        assert.equal(await launcher.count(),0);
+      } finally { await page.close(); }
+    }
+  } finally {await browser.close();await new Promise(resolve=>server.close(resolve));}
 });
 
 test('phone admins can launch company-wide Ask from Locations and Ops without leaving the page', async () => {
@@ -53,7 +106,9 @@ test('phone admins can launch company-wide Ask from Locations and Ops without le
       const more = page.getByRole('button', { name: 'More admin destinations' });
       await more.tap();
       await page.getByRole('menu', { name: 'More admin destinations' }).waitFor();
-      const ask = page.getByRole('menuitem', { name: 'Ask', exact: true });
+      assert.equal(await page.getByRole('menuitem', { name: 'Ask', exact: true }).count(), 0);
+      await page.keyboard.press('Escape');
+      const ask = page.getByRole('button', { name: 'Ask', exact: true });
       assert.equal(await ask.count(), 1, view);
       await ask.tap();
       const dialog = page.getByRole('dialog', { name: 'Ask assistant' });
