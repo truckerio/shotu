@@ -8,11 +8,11 @@ import { ReportToolbar } from "./ReportToolbar.jsx";
 import { Button } from "../../components/ui/Button.jsx";
 import { OperationalDataCell, OperationalDataRow, OperationalDataTable } from "../../components/ui/OperationalDataTable.jsx";
 import { SecondaryDetailPanel, SecondaryDetailSection } from "../../components/ui/SecondaryDetailPanel.jsx";
-import { ReportChart, formatReportMoney } from "../reports/ReportChart.jsx";
+import { ReportChart, formatReportAmount } from "../reports/ReportChart.jsx";
 import { downloadCustomerDocument } from "../customer-documents/customer-document-export.js";
 import { findServiceOrderSource, recordSourceNavigation } from "./record-source-navigation.js";
 import { askRequest as request } from "./pinned-reports.js";
-const display = (value, currency, unit) => value == null ? "Unknown" : currency ? formatReportMoney(currency, value) : formatReportQuantity(value, unit);
+const display = (value, currency, unit) => value == null ? "Unknown" : currency ? formatReportAmount(currency, value) : formatReportQuantity(value, unit);
 function ServiceOrderSource({ identity, label, runId }) {
   const [evidence, setEvidence] = useState(null);
   const pendingRequest = useRef(null);

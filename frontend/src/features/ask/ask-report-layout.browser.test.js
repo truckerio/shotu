@@ -387,3 +387,50 @@ test('due inspection labels agree with each count in the summary, chart, preview
     }
   } finally { Object.assign(report, previous); }
 });
+
+test('report count labels use singular nouns only for one counted item', async () => {
+  kind = 'report';
+  const previous = { ...report };
+  const cases = [['plans', 'plan'], ['orders', 'order'], ['workorders', 'workorder'], ['fills', 'fill'], ['jobs', 'job']];
+  const metrics = cases.flatMap(([unit]) => ['1','2'].map(value => ({id:unit+value, label:unit, value, unit})));
+  metrics.push({id:'volume', label:'Volume', value:'1', unit:'gal'});
+  Object.assign(report, {metrics, charts:[], tables:[]});
+  const page = await browser.newPage();
+  try {
+    await open(page);
+    const values = page.locator('.ask-metrics dd');
+    await values.first().waitFor({timeout:3000});
+    assert.deepEqual(await values.allInnerTexts(), [...cases.flatMap(([unit, singular]) => ['1 '+singular,'2 '+unit]), '1 gal']);
+  } finally { await page.close(); Object.assign(report, previous); }
+});
+
+test('usage dollars show cents on the summary, chart, tooltip, highlight and table', async () => {
+  kind = 'report';
+  const previous = { ...report };
+  const id = 'consumed_known_cost', label = 'Known actual part cost', currency = 'USD';
+  const points = ['224.0000000','353.5000000'].map((value,i) => ({key:String(i),label:'Part '+i,value}));
+  Object.assign(report, {
+    title:label, scope:{...report.scope, currency},
+    metrics:[{id:id+':USD',label,currency,value:'577.5000000'}],
+    charts:[{id:id+':USD:part',title:'By part',currency,kind:'bar',points}],
+    tables:[{id,title:label,columns:[{id:'part',label:'Part'},{id:'value',label,format:'money'}],
+      rows:points.map(p => ({id:p.key,part:p.label,value:p.value,unit:currency}))}],
+  });
+  try {
+    for (const width of [1440,390]) {
+      const page = await browser.newPage({viewport:{width,height:900},hasTouch:width===390});
+      try {
+        await open(page);
+        const region = page.locator('.ask-report'), bar = region.locator('.chart-bar-row').first();
+        await bar.waitFor({timeout:3000});
+        assert.equal(await region.locator('.ask-metrics dd').innerText(),'USD 577.50');
+        assert.match(await bar.innerText(), /USD 224\.00\b/);
+        assert.match(await region.locator('.report-highlights').innerText(), /USD 353\.50\b/);
+        assert.match(await region.locator('.ask-table').innerText(), /USD 224\.00\b/);
+        assert.doesNotMatch(await region.innerText(), /USD \d+\.\d{3}/);
+        if (width===390) await bar.tap(); else await bar.hover();
+        assert.equal(await page.getByRole('tooltip').locator('strong').first().innerText({timeout:3000}),'USD 224.00');
+      } finally { await page.close(); }
+    }
+  } finally { Object.assign(report, previous); }
+});

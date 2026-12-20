@@ -1,5 +1,5 @@
 WORKORDER GENERATOR — FINDINGS AND FIXED HISTORY
-Updated: 2026-12-19 America/Los_Angeles
+Updated: 2026-12-20 America/Los_Angeles
 
 Purpose: one durable record of what is wrong, why it matters, the evidence,
 what changed, and what is actually verified. Read rules.md before updating.
@@ -8,6 +8,21 @@ Fixed history retains the original ID and evidence. Reopen an ID if it returns.
 
 OPEN FINDINGS
 =============
+
+F-20261220-ASKUNITS01 — Report highlights use plural nouns for one
+Status: Open. December 20 staging 3e5b49f, desktop and emulated touch.
+The new QA20 records exposed “1 plans”, “1 orders” and “1 workorders”.
+See /tmp/ask20/{service_plan_count,odoo_service_order_count,workorder_count}-{390,1440}.json.
+Counts match the sources. The ASKDUE03 inspection fix still passes.
+Extend singular handling for these count units with rendering tests
+while preserving plural totals and measurement units.
+
+F-20261220-ASKUSD01 — Known usage cost shows excess decimal places
+Status: Open display issue. Same staging build and layouts. See
+/tmp/ask20/consumed_known_cost-{390,1440}.json. USD 577.5000000 is
+numerically correct but hard to scan. Check monetary display precision
+for the summary and chart against USD 577.50 while preserving the
+underlying calculation and any intentionally precise unit prices.
 
 F-20261215-PINUUIDTEST01 — Pinned-report test looks for digits in the entire response
 Status: Open test reliability concern. Staging Excel candidate verification,

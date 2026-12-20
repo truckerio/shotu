@@ -2482,3 +2482,24 @@ points checked per layout. Source extracts unchanged. USD 2,174 received,
 Six payment histories remain unconfirmed. Three parts at saved minimums
 or below. No populated-case claim for empty sources, physical phone test
 or provider-side trace. Ask-staging-Dec19.html links 145 screenshots.
+
+### 2026-12-20 — Populated the previously empty staging reports
+
+Railway 3e5b49f, Chino demo shop. QA20 staging-only data remains in place
+after a transaction rehearsal and source comparisons. WO-QA20-LABOR on
+QA-261218-1 has 45 and 75 minutes by the active demo mechanic. Two plans
+were created, one resolved and one cancelled. QA20-DEF received 20 gal
+directly for USD 65. Two standalone fills consumed 4 gal costing USD 13.
+16 gal remain. Six existing stock records, alerts and invoices matched.
+Two synthetic company-wide archive orders list five filters and four seals.
+No Odoo sync was performed. These listings do not establish usage.
+
+Compared all 11 previously empty cases to December 19. All returned data
+at 1440×900 and emulated 390×844. Signed-in real Ask with GPT-5.4 mini
+configured. /tmp/ask20 bash finalcheck, python3 complete.py and python3
+verify-new.py passed. 102 reports, 38 expected clarifications, 140 messages
+with one worker attempt each, 145 session checks, 169 chart points per
+layout. Nine standard, two pinned and three shared views per layout.
+Source snapshots unchanged during testing. See Ask-staging-Dec20.html
+for 145 screenshots. ASKUNITS01 and ASKUSD01 remain open. No physical
+device or provider-side trace. No application code changed.

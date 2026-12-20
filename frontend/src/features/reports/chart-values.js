@@ -1,5 +1,10 @@
+const singularCounts = new Map([
+  ["inspections", "inspection"], ["plans", "plan"], ["orders", "order"],
+  ["workorders", "workorder"], ["fills", "fill"], ["jobs", "job"],
+]);
+
 export function formatReportQuantity(value, unit) {
-  const label = unit === "inspections" && String(value) === "1" ? "inspection" : unit;
+  const label = String(value) === "1" ? singularCounts.get(unit) ?? unit : unit;
   return label ? `${value} ${label}` : String(value);
 }
 

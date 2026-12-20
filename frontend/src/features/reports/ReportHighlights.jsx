@@ -1,6 +1,6 @@
 import { reportInsights, priceInsights } from "./report-insights.js";
 import { formatReportQuantity, scaledPoints } from "./chart-values.js";
-import { formatReportMoney } from "./ReportChart.jsx";
+import { formatReportAmount, formatReportMoney } from "./ReportChart.jsx";
 
 function chartHighlights(chart) {
   if (!chart?.points?.length) return [];
@@ -36,6 +36,7 @@ export function ReportHighlights({ chart, purchases = [], report, native }) {
   const detail = report
     ? reportInsights(report)
     : priceInsights(native?.charts || []);
+  const formatMoney = report ? formatReportAmount : formatReportMoney;
   const stats = chartHighlights(chart);
   const facts = [...detail];
   if (purchases.length) {
@@ -58,7 +59,7 @@ export function ReportHighlights({ chart, purchases = [], report, native }) {
             {value != null && (
               <strong>
                 {currency
-                  ? formatReportMoney(currency, value)
+                  ? formatMoney(currency, value)
                   : formatReportQuantity(value, unit)}
               </strong>
             )}

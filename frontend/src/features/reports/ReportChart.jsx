@@ -9,6 +9,16 @@ export function formatReportMoney(currency, value) {
   return `${currency ? `${currency} ` : ""}${formatted}`;
 }
 
+// Aggregate costs can include fractional cents from quantity × unit price.
+// Format decimal strings only at display time. Native unit prices keep their scale.
+const usdAmount = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+export function formatReportAmount(currency, value) {
+  if (currency === "USD" && /^-?\d+(?:\.\d+)?$/.test(String(value))) {
+    return `USD ${usdAmount.format(value)}`;
+  }
+  return formatReportMoney(currency, value);
+}
+
 const hasValue = point => point.value !== null && point.value !== undefined && point.value !== "" && Number.isFinite(Number(point.value));
 const pointValue = (chart, point) => chart.formatValue ? chart.formatValue(point.value) : formatReportMoney(chart.currency, point.value);
 function ReportTimeline({ chart, compact = false, onPointAction, selectedDay, interactiveDisabled = false }) {
