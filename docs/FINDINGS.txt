@@ -9,21 +9,6 @@ Fixed history retains the original ID and evidence. Reopen an ID if it returns.
 OPEN FINDINGS
 =============
 
-F-20261220-ASKUNITS01 — Report highlights use plural nouns for one
-Status: Open. December 20 staging 3e5b49f, desktop and emulated touch.
-The new QA20 records exposed “1 plans”, “1 orders” and “1 workorders”.
-See /tmp/ask20/{service_plan_count,odoo_service_order_count,workorder_count}-{390,1440}.json.
-Counts match the sources. The ASKDUE03 inspection fix still passes.
-Extend singular handling for these count units with rendering tests
-while preserving plural totals and measurement units.
-
-F-20261220-ASKUSD01 — Known usage cost shows excess decimal places
-Status: Open display issue. Same staging build and layouts. See
-/tmp/ask20/consumed_known_cost-{390,1440}.json. USD 577.5000000 is
-numerically correct but hard to scan. Check monetary display precision
-for the summary and chart against USD 577.50 while preserving the
-underlying calculation and any intentionally precise unit prices.
-
 F-20261215-PINUUIDTEST01 — Pinned-report test looks for digits in the entire response
 Status: Open test reliability concern. Staging Excel candidate verification,
 December 15, 2026. The Ask DB suite failed once in ask-pins.integration.test.js
@@ -352,6 +337,31 @@ and wider offline workflow guidance. Unknown workflows still clarify safely.
 
 FIXED HISTORY
 =============
+
+F-20261220-ASKUNITS01 — Report highlights use plural nouns for one
+Status: Fixed on staging e315696. Original evidence from December 20 staging 3e5b49f, desktop and emulated touch.
+The new QA20 records exposed “1 plans”, “1 orders” and “1 workorders”.
+See /tmp/ask20/{service_plan_count,odoo_service_order_count,workorder_count}-{390,1440}.json.
+Counts match the sources. The ASKDUE03 inspection fix still passes.
+Original target was to extend singular handling for these count units with rendering tests
+while preserving plural totals and measurement units.
+The count formatter only recognized inspections. The expanded noun list
+keeps measured units intact. Both hosted layouts showed “1 plan”, “1 order”
+and “1 workorder” with correct plural totals. Regression command below.
+
+F-20261220-ASKUSD01 — Known usage cost shows excess decimal places
+Status: Fixed on staging e315696. Original evidence from 3e5b49f on both layouts. See
+/tmp/ask20/consumed_known_cost-{390,1440}.json. USD 577.5000000 is
+numerically correct but hard to scan. Check monetary display precision
+for the summary and chart against USD 577.50 while preserving the
+underlying calculation and any intentionally precise unit prices.
+The display previously echoed stored decimal scale. Format USD amounts to
+cents at rendering, retaining recorded unit prices. On desktop and touch
+emulation the summary showed USD 577.50 and the bar, preview, highlight
+and table agreed at USD 224.00. Unit price 19.7778 USD / ea was preserved.
+Both issues failed before and passed after with
+node --test --test-name-pattern='report count labels|usage dollars' frontend/src/features/ask/ask-report-layout.browser.test.js
+See the December 20 display verification journal for deployment evidence.
 
 F-20261218-ASKDUE02 — Direct overdue inspection prompt stalls
 Status: Fixed on staging 2026-12-19. Original evidence from Railway staging 67e1286, December 18, 2026, Chino demo shop.

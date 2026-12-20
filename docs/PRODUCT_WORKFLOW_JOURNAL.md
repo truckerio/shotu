@@ -2503,3 +2503,17 @@ layout. Nine standard, two pinned and three shared views per layout.
 Source snapshots unchanged during testing. See Ask-staging-Dec20.html
 for 145 screenshots. ASKUNITS01 and ASKUSD01 remain open. No physical
 device or provider-side trace. No application code changed.
+
+### 2026-12-20 — ASKUNITS01 and ASKUSD01 display verification
+
+Railway staging e315696. Signed-in Chromium 1440×900 and 390×844 touch
+emulation, live Ask configured for GPT-5.4 mini. Local Ask and Reports
+tests passed 158/158 plus npm run build. In /tmp/display20, bash finalcheck
+verified count labels, USD cents through hover and tap, unchanged unit
+prices, 102 Ask reports, 38 expected clarification turns and one worker
+attempt per message. 145 successful session checks. Nine standard, two
+pinned and three shared views per layout. All eleven previously empty
+cases populated. 169 chart points per layout. The outside repair chart
+ordered unknown costs differently, with matching values by vehicle.
+Source extracts unchanged. Ask-staging-Display20.html links 147 screenshots.
+No physical phone test or provider-side trace.
