@@ -22,6 +22,12 @@ test('global Ask opens without navigating away, restores focus and fits desktop 
             if (event.target.matches('.ask-assistant-modal')) window.motion.push(event.animationName);
           });
         });
+        let releaseHistory;
+        const pending = new Promise(resolve => { releaseHistory = resolve; });
+        await page.route('**/api/ask/conversations?*', async route => {
+          await pending;
+          await route.fulfill({json:{conversations:[{id:'saved',title:'Saved question'}]}});
+        });
         await page.goto(base+'/?rail');
         await page.getByLabel('Unsaved repair').fill('Unsubmitted repair');
         const launcher = page.getByRole('button',{name:'Ask',exact:true});
@@ -36,27 +42,111 @@ test('global Ask opens without navigating away, restores focus and fits desktop 
         await dialog.getByLabel('Your question').waitFor();
         await dialog.evaluate(el=>Promise.all(el.closest('.ask-assistant-overlay').getAnimations({subtree:true}).filter(a=>a.effect.getTiming().iterations===1).map(a=>a.finished)));
         const box=await dialog.boundingBox();
-        assert.ok(Math.abs(box.x*2+box.width-width)<2 && box.x>=0 && box.y>20 && Math.abs(box.y+box.height-844)<2,JSON.stringify(box));
+        assert.ok(Math.abs(box.x+box.width-icon.x-icon.width)<10 && box.x>=0 && box.y>20 && Math.abs(box.y+box.height-icon.y-icon.height)<3,JSON.stringify(box));
         assert.equal(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth),true);
         await dialog.getByRole('button',{name:'History'}).click();
         const history = page.getByRole('dialog',{name:'Conversation history'});
         await history.waitFor();
         assert.equal(await history.evaluate(el=>Boolean(el.closest('.secondary-detail-overlay.is-bottom'))),true);
+        const bounds = await history.boundingBox();
+        const loading = await history.getByText('Loading conversations…').isVisible();
+        const empty = await history.getByText('No conversations yet.').isVisible();
+        releaseHistory();
+        await history.getByText('Saved question').waitFor();
+        assert.deepEqual({centered:Math.abs(bounds.x*2+ bounds.width-width)<2,loading,empty},
+          {centered:true,loading:true,empty:false});
         await history.getByRole('button',{name:'Close history'}).click({timeout:1800});
         await history.waitFor({state:'hidden'});
-        await page.waitForFunction(()=>document.activeElement?.textContent==='History');
+        await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='History');
         await dialog.getByLabel('Your question').waitFor();
         await page.keyboard.press('Escape');
         await dialog.waitFor({state:'hidden'});
         assert.equal(await page.getByLabel('Unsaved repair').inputValue(),'Unsubmitted repair');
         await page.waitForFunction(()=>document.activeElement?.matches('.ask-assistant-launcher'));
-        assert.deepEqual(await page.evaluate(()=>window.motion), ['ask-rise','ask-rise']);
+        assert.deepEqual(await page.evaluate(()=>window.motion), ['ask-expand','ask-expand']);
         await page.emulateMedia({reducedMotion:'reduce'});
+        await page.reload();
+        await launcher.waitFor();
+        await page.route('**/api/ask/conversations?*', route => route.fulfill({status:503,json:{error:'Unavailable'}}),{times:1});
         await launcher.click();
         await dialog.getByLabel('Your question').waitFor();
-        await dialog.getByRole('button',{name:'Close',exact:true}).click();
+        await dialog.getByRole('button',{name:'History'}).click();
+        await history.getByText('Could not load conversations.').waitFor({timeout:2500});
+        await history.getByRole('button',{name:'New conversation'}).click();
+        await history.waitFor({state:'hidden'});
+        await dialog.getByRole('button',{name:'History'}).click();
+        await history.waitFor();
+        assert.equal(await history.getByText('Could not load conversations.').isVisible(),true);
+        await history.getByRole('button',{name:'Try again'}).click({timeout:1500});
+        await history.getByText('Saved question').waitFor({timeout:2000});
+        await history.getByRole('button',{name:'Close history'}).click();
+        await dialog.getByRole('button',{name:'Minimize Ask',exact:true}).click();
         await dialog.waitFor({state:'hidden'});
-        assert.deepEqual(await page.evaluate(()=>window.motion), ['ask-rise','ask-rise']);
+        assert.deepEqual(await page.evaluate(()=>window.motion), []);
+        await launcher.click();
+        const question=dialog.getByLabel('Your question');
+        await question.fill('Show overdue inspections');
+        const minimize=dialog.getByRole('button',{name:'Minimize Ask'});
+        await minimize.click();
+        await dialog.waitFor({state:'hidden'});
+        await launcher.click();
+        assert.equal(await question.inputValue(),'Show overdue inspections');
+        let sends=0, done=false;
+        const run=()=>({id:'job',conversationId:'thread',status:done?'complete':'working'});
+        await page.route('**/api/ask/conversations', r=>r.fulfill({json:{conversation:{id:'thread',companyId:'co'}}}));
+        await page.route('**/api/ask/conversations/thread/messages', r=>{
+          sends++;
+          return r.fulfill({json:{run:run()}});
+        });
+        await page.route('**/api/ask/conversations/thread', r=>r.fulfill({json:{conversation:{id:'thread',companyId:'co'},runs:[run()],messages:done?[{id:'a',role:'assistant',text:'Three inspections due'}]:[]}}));
+        await page.route('**/api/ask/runs/job', r=>r.fulfill({json:{run:run()}}));
+        await question.press('Enter');
+        await dialog.getByRole('button',{name:'Cancel'}).waitFor();
+        await dialog.locator('.ask-activity').waitFor();
+        await minimize.click();
+        await dialog.waitFor({state:'hidden'});
+        await launcher.locator('.ask-activity').waitFor();
+        assert.equal(await launcher.getAttribute('aria-busy'),'true');
+        await page.evaluate(()=>history.pushState({},'', '?workorder=24681357-aaaa-4bbb-8ccc-123456789012'));
+        if (width===390) {
+          await launcher.click();
+          await dialog.getByRole('button',{name:'Cancel'}).waitFor();
+          await minimize.click();
+          await dialog.waitFor({state:'hidden'});
+        }
+        let finish;
+        const delayed=new Promise(resolve=>{finish=resolve;});
+        await page.route('**/api/ask/conversations/thread', async r=>{
+          await delayed;
+          if (width===390) return r.fulfill({status:503,json:{error:{message:'Chat refresh failed'}}});
+          return r.fallback();
+        },{times:1});
+        const refresh=page.waitForRequest('**/api/ask/conversations/thread');
+        done=true;
+        await refresh;
+        await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+        const pendingAnswer=await launcher.getAttribute('aria-busy');
+        finish();
+        assert.equal(pendingAnswer,'true');
+        await launcher.locator('.ask-activity').waitFor({state:'detached'});
+        await launcher.click();
+        if (width===390) await dialog.getByRole('button',{name:'Try again'}).click();
+        await dialog.getByText('Three inspections due').waitFor();
+        assert.equal(await dialog.getByRole('link',{name:'Open report'}).count(),0);
+        await page.route('**/api/ask/conversations/saved', r=>r.fulfill({json:{
+          conversation:{id:'saved',companyId:'co'},
+          messages:['first','second'].map(id=>({id,role:'assistant',text:id,runId:id,result:{type:'report',report:{title:id+' report',metrics:[],tables:[],charts:[]}}}))
+        }}));
+        await dialog.getByRole('button',{name:'History'}).click();
+        await history.getByText('Saved question').click();
+        const link=dialog.getByRole('link',{name:'Open report'}).first();
+        const url=await link.evaluate(a=>a.href);
+        await link.click();
+        await dialog.getByText('first report',{exact:true}).first().waitFor();
+        await dialog.getByRole('button',{name:'Back to conversation'}).click();
+        await page.goto(url);
+        await dialog.getByText('first report',{exact:true}).first().waitFor();
+        assert.equal(sends,1);
         await page.goto(base+'/?kiosk');
         await page.getByLabel('Unsaved repair').waitFor();
         assert.equal(await launcher.count(),0);
@@ -114,7 +204,7 @@ test('phone admins can launch company-wide Ask from Locations and Ops without le
       const dialog = page.getByRole('dialog', { name: 'Ask assistant' });
       await dialog.getByLabel('Your question').waitFor();
       assert.match(await dialog.locator('.ask-context').innerText(), /Chino, Pomona/);
-      await dialog.getByRole('button', { name: 'Close', exact: true }).tap();
+      await dialog.getByRole('button', { name: 'Minimize Ask', exact: true }).tap();
       await dialog.waitFor({ state: 'hidden' });
       assert.equal(page.url(), url);
     }

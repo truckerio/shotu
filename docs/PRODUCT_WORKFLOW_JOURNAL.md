@@ -2539,3 +2539,9 @@ Requested centered, distinct bill and in-pane original. Local Chromium fixture
 verified bounded width and gutters at 2016, 1366, 390 and 320px. View original
 decoded the image without navigating. Back to invoice restored totals.
 No hosted or physical-device check. PDF display untested.
+
+## 2026-12-20 — Floating Ask and staging report audit
+
+- Verified staging 263f740 with signed-in office and admin accounts, 1440×900 and emulated 390×844 touch. All 104 report answers and 38 expected clarifications ran once. Checked 172 chart points per layout, nine report views, two pinned and three shared reports. Source extracts unchanged. History opened left on desktop and briefly showed a false empty state. Evidence in /tmp/livefloat20/outcome.
+- Updated request supersedes the centered sheet. Expand from the launcher, minimize while working, keep ordinary replies inline and link generated reports. A copied link requires the signed-in user's existing access.
+- Local Chromium verified corner placement, saved history, delayed responses, progress while minimized, navigation, one send and reopening a specific older report via link. Local build passed. Hosted retest pending.

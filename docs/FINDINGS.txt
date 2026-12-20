@@ -348,6 +348,27 @@ and wider offline workflow guidance. Unknown workflows still clarify safely.
 FIXED HISTORY
 =============
 
+F-20261220-ASKHISTORY01 — Floating Ask history alignment and pending data
+Status: Fixed locally. Original staging 263f740. At 1440×900 the chat was centered, but
+History opened at x=0 with a 959px dialog. Opening while the history
+request was pending briefly showed “No conversations yet” despite 100
+saved conversations. The older left drawer rule overrides the bottom
+placement and initial empty history conflates pending with loaded.
+See /tmp/livefloat20/history-floatDue-1440.png and loaded-history-1440.png.
+Center the floating history and distinguish loading from empty.
+The global Ask browser test reproduced both, then verified centering,
+pending and saved states. A simulated 503 also survives New and retries.
+
+F-20261220-ASKACTIVITY01 — Progress and conversation lost during minimize
+Status: Fixed locally. Chromium fixtures on Dec 20 showed the pending
+answer ring clearing before the final conversation read and a completed
+answer disappearing after switching workorders. The terminal status
+arrived before the answer and changing context reset the conversation.
+The global Ask test now delays that read, checks error recovery and changes
+workorder during and after processing. Both phone and desktop passed.
+Evidence for both entries in /tmp/livefloat20/{red,failred,retryred,redpoll,navred,navgreen}.
+Run node --test frontend/src/app/ask-assistant.browser.test.js.
+
 F-20261220-ASKUNITS01 — Report highlights use plural nouns for one
 Status: Fixed on staging e315696. Original evidence from December 20 staging 3e5b49f, desktop and emulated touch.
 The new QA20 records exposed “1 plans”, “1 orders” and “1 workorders”.

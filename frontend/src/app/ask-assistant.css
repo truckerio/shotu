@@ -29,18 +29,24 @@
   height: var(--visual-viewport-height, 100dvh);
   z-index: 120;
   display: flex;
-  justify-content: center;
+  justify-content: flex-end;
   align-items: flex-end;
-  background: rgb(10 20 35 / 24%);
+  background: rgb(10 20 35 / 12%);
 }
 .ask-assistant-modal {
   position: relative;
   overflow: hidden;
-  width: min(760px, 100% - 48px);
+  width: min(480px, 100% - 32px);
+  --ask-size: 54px;
+  margin-right: max(24px, env(safe-area-inset-right));
+  margin-bottom: calc(24px + env(safe-area-inset-bottom));
+  box-sizing: border-box;
+  transform-origin: bottom right;
   height: min(720px, 86%);
   background: white;
-  border-radius: 24px 24px 0 0;
-  box-shadow: 0 -8px 44px rgb(0 0 0 / 14%);
+  border-radius: 24px;
+  border: 1px solid #d8dce2;
+  box-shadow: 0 16px 48px rgb(16 24 40 / 16%), 0 3px 8px rgb(16 24 40 / 8%);
 }
 .ask-assistant-dialog {
   box-sizing: border-box;
@@ -50,27 +56,72 @@
   padding-bottom: env(safe-area-inset-bottom);
   outline: none;
 }
-.ask-assistant-close {
+.ask-assistant-modal:has(.is-report-open) { width: min(960px, 100% - 48px); }
+.ask-window-body { flex: 1; min-height: 0; }
+.ask-window-body > div, .ask-window-body .ask-workspace { height: 100%; }
+.ask-window-actions {
   position: absolute;
   z-index: 2;
-  top: 12px;
-  right: 12px;
-  width: 44px;
-  height: 44px;
-  background: #f2f4f7;
-  color: #344054;
-}
-.ask-assistant-close:hover { background: #e4e7ec; }
-.ask-assistant-close svg { width: 20px; height: 20px; }
-.ask-assistant-toolbar,
-.ask-assistant-dialog > p { padding: 12px 68px 12px 20px; }
-.ask-assistant-toolbar .anchored-select { max-width: min(280px, 100%); }
-.ask-assistant-dialog > .ask-workspace { flex: 1; min-height: 0; }
-.ask-assistant-dialog > .ask-workspace--panel .ask-conversation-header {
+  top: 8px;
+  right: 10px;
+  display: flex;
   align-items: center;
-  padding: 12px 68px 12px 20px;
   gap: 8px;
+  color: #526074;
 }
+.ask-assistant-close { width: 44px; height: 44px; background: transparent; color: inherit; }
+.ask-assistant-close:hover { background: #f2f4f7; }
+.ask-assistant-close svg, .ask-window-body .button svg { width: 20px; height: 20px; }
+.ask-activity {
+  box-sizing: border-box;
+  width: 18px;
+  height: 18px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+}
+.ask-assistant-launcher .ask-activity { width: 26px; height: 26px; border-width: 3px; }
+.ask-assistant-toolbar, .ask-assistant-dialog > p { padding: 10px 92px 10px 18px; }
+.ask-assistant-toolbar .anchored-select { max-width: min(280px, 100%); }
+.ask-window-body .ask-workspace--panel .ask-conversation-header {
+  align-items: center;
+  flex-wrap: nowrap;
+  padding: 8px 84px 8px 20px;
+  gap: 4px;
+}
+.ask-window-body .ask-conversation-header h2 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 16px; }
+.ask-window-body .ask-conversation-header > div:last-child { flex-wrap: nowrap; gap: 0; }
+.ask-window-body .ask-conversation-header .button {
+  width: 44px;
+  padding: 0;
+  background: transparent;
+  border: none;
+  border-radius: 50%;
+  color: #526074;
+  box-shadow: none;
+}
+.ask-window-body .ask-conversation-header .button:hover { background: #f2f4f7; }
+.ask-window-body .ask-context { padding: 0 20px 12px; }
+.ask-window-body .ask-context span { background: transparent; padding: 0; color: #62686e; }
+.ask-window-body .ask-context span + span::before { content: "· "; }
+.ask-window-body .ask-intro { font-size: 20px; }
+.ask-report-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  color: #0064cb;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.ask-report-link svg { width: 16px; height: 16px; }
+.ask-window-body .ask-message--user { width: fit-content; border-radius: 20px; padding: 5px 16px; }
+.ask-window-body .ask-message > span { position: absolute; clip-path: inset(50%); }
+.ask-window-body .ask-composer { padding: 8px 12px; border-top: 1px solid #e4e7ec; }
+.ask-window-body .ask-composer > div { padding: 0; border: none; }
+.ask-window-body .ask-composer:focus-within { border-color: #0071e3; }
+.ask-window-body .ask-composer .button { border-radius: 50%; width: 44px; height: 44px; padding: 0; }
 /* Keep the report tools and the floating button clear of other actions. */
 .ask-assistant-dialog:not(:has(.ask-assistant-toolbar)):has(.is-report-open) { padding-top: 64px; }
 #root:has(.ask-workspace--workspace) .ask-assistant-launcher { display: none; }
@@ -81,13 +132,29 @@
     right: max(16px, env(safe-area-inset-right));
     bottom: calc(74px + env(safe-area-inset-bottom));
   }
-  .ask-assistant-modal { width: 100%; height: min(92%, 100% - env(safe-area-inset-top) - 12px); }
+  .ask-assistant-modal, .ask-assistant-modal:has(.is-report-open) {
+    --ask-size: 48px;
+    --ask-bottom: min(calc(74px + env(safe-area-inset-bottom)), 12dvh);
+    margin-right: max(12px, env(safe-area-inset-right));
+    width: min(480px, 100% - 24px);
+    height: min(720px, 100% - env(safe-area-inset-top) - var(--ask-bottom) - 12px);
+    margin-bottom: var(--ask-bottom);
+  }
 }
 @media (prefers-reduced-motion: no-preference) {
+  .ask-activity { animation: ask-spin .8s linear infinite; }
   .ask-assistant-overlay[data-entering] { animation: ask-fade 200ms ease-out; }
   .ask-assistant-overlay[data-exiting] { animation: ask-fade 160ms ease-in reverse; }
-  .ask-assistant-modal[data-entering] { animation: ask-rise 220ms cubic-bezier(.2,.8,.2,1); }
-  .ask-assistant-modal[data-exiting] { animation: ask-rise 160ms ease-in reverse; }
+  .ask-assistant-modal[data-entering] { animation: ask-expand 300ms cubic-bezier(.2,.8,.2,1); }
+  .ask-assistant-modal[data-exiting] { animation: ask-expand 200ms ease-in reverse; }
 }
-@keyframes ask-rise { from { transform: translateY(100%); } to { transform: translateY(0); } }
+@keyframes ask-expand {
+  from {
+    clip-path: inset(calc(100% - var(--ask-size)) 0 0 calc(100% - var(--ask-size)) round 50px);
+    background: #0071e3;
+  }
+  to { clip-path: inset(0 round 24px); background: white; }
+}
 @keyframes ask-fade { from { opacity: 0; } to { opacity: 1; } }
+
+@keyframes ask-spin { to { transform: rotate(360deg); } }
