@@ -398,6 +398,16 @@ workorder during and after processing. Both phone and desktop passed.
 Evidence for both entries in /tmp/livefloat20/{red,failred,retryred,redpoll,navred,navgreen}.
 Run node --test frontend/src/app/ask-assistant.browser.test.js.
 
+F-20261220-REPORTTABS01 — Reports and Ask selector displaced main content
+Status: Fixed locally, December 20. Screenshot and local Chromium fixtures
+showed a 50px selector plus excessive workspace padding and gap. Reduced
+segment sizing and vertical spacing in reports-workspace.css. Retained
+44px touch buttons. Ask starts at 48px instead of 98px at 1440 and 64px
+instead of 86px at 390 touch. Reports toolbar ends at 52/108 vs 64/120.
+node --test --test-name-pattern='Compact Reports' frontend/src/features/ask/ask-chat-layout.browser.test.js
+failed both widths before and passed both after, including tab switching.
+No hosted or physical device verification.
+
 F-20261220-ASKUNITS01 — Report highlights use plural nouns for one
 Status: Fixed on staging e315696. Original evidence from December 20 staging 3e5b49f, desktop and emulated touch.
 The new QA20 records exposed “1 plans”, “1 orders” and “1 workorders”.

@@ -2557,6 +2557,15 @@ A separate provider failure test produced a review-required local OCR draft.
 Combined focused suite 114/114. Production build passed with chunk size warning.
 No hosted changes, physical device test or live OCR/provider call in this pass.
 
+### 2026-12-20 — Compact Reports and Ask selector
+
+F-20261220-REPORTTABS01. Requested more room for both views. Local
+Chromium fixtures verified a 132×32 desktop selector, keyboard switching,
+and 132×48 on emulated touch with 44px buttons. Reports toolbar ends 12px
+higher at both widths. Ask starts 50px higher on desktop and 22px higher
+on phones. No changes to saved conversations or report data. Hosted
+layout and physical devices remain untested.
+
 ## 2026-12-20 — Floating Ask and staging report audit
 
 - Verified staging 263f740 with signed-in office and admin accounts, 1440×900 and emulated 390×844 touch. All 104 report answers and 38 expected clarifications ran once. Checked 172 chart points per layout, nine report views, two pinned and three shared reports. Source extracts unchanged. History opened left on desktop and briefly showed a false empty state. Evidence in /tmp/livefloat20/outcome.

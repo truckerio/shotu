@@ -152,3 +152,36 @@ for (const role of ['Office', 'Admin']) {
     });
   }
 }
+
+for (const width of [1440, 390]) test(`Compact Reports and Ask selector preserves workspace at ${width}px`, async () => {
+  const touch = width === 390;
+  const page = await browser.newPage({ viewport: { width, height: 900 }, hasTouch: touch });
+  try {
+    await page.goto(base);
+    await page.addStyleTag({ content: '.inventory-section-surface{height:800px}' });
+    const reports = page.getByRole('tab', { name: 'Reports' });
+    const ask = page.getByRole('tab', { name: 'Ask' });
+    await reports.focus();
+    const origin = (await page.locator('.reports-workspace').boundingBox()).y;
+    const tabs = await page.getByRole('tablist').boundingBox();
+    const toolbar = await page.locator('.reports-toolbar').boundingBox();
+    if (touch) await ask.tap();
+    else await reports.press('ArrowRight');
+    await page.getByLabel('Your question').waitFor();
+    const panel = await page.locator('.ask-workspace').boundingBox();
+    const metrics = JSON.stringify({ tabs, toolbar, top: panel.y - origin });
+    assert.ok(tabs.width <= 140 && tabs.height <= (touch ? 48 : 32), metrics);
+    assert.ok(toolbar.y + toolbar.height - origin <= (touch ? 110 : 54), metrics);
+    assert.ok(panel.y - origin <= (touch ? 64 : 48), metrics);
+    if (touch) {
+      for (const tab of [reports, ask]) {
+        const box = await tab.boundingBox();
+        assert.ok(box.height >= 44 && box.width >= 44);
+      }
+    }
+    await ask.press('ArrowLeft');
+    assert.equal(await reports.getAttribute('aria-selected'), 'true');
+  } finally {
+    await page.close();
+  }
+});
