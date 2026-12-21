@@ -9,20 +9,17 @@ Fixed history retains the original ID and evidence. Reopen an ID if it returns.
 OPEN FINDINGS
 =============
 
-F-20261220-ASKDUEYARD01 — Yard-specific overdue inspection question classified as help
-Awaiting staging verification Dec 20. On staging 2044c5b office desktop 1440×900 the first request
-“Which inspections are overdue by vehicle at DEMO — Pomona shop in December 2026?”
-selected only Pomona but asked which report to use. The identical question in
-390×844 touch Chromium returned the correct empty report. One submission and
-one worker attempt each. Source checks show zero matching inspections. See
-/tmp/askyard20/zero-{1440,390}.json and zero-chat-1440.png. Related to ASKDUE02.
-The direct match in ask-provider.js covers the unqualified form. A named yard
-can go to general interpretation and the classified-help data-question fallback
-in ask-help.service.js. Explicit single-yard overdue-by-vehicle questions now retain the requested
-metric, month and yard through authorized entity resolution. Mixed scope
-and additional filters stay on the general planner.
+F-20261220-ASKJOBYARD01 — Chino workorder count requested clarification
+Awaiting verification Dec 20. Staging 739304b signed-in desktop 1440×900 with live AI.
+“How many workorders were created by status at DEMO — Chino shop in December 2026?”
+selected Chino but asked which report to use. Mobile touch emulation 390×844
+returned the correct 14. One submission and one worker attempt each. The
+general planner remains in use for workorder counts. Raw provider intent
+unconfirmed. See /tmp/dueyard20/jobs-{1440,390}.json and jobs-chat-1440.png.
+Explicit created workorder counts by status at a named shop now use the
+guided report path with authorized location lookup and month handling.
 node --test src/server/modules/ask/ask-provider.test.js reproduced help
-instead of report before the fix, then passed 19/19. Hosted retest pending.
+instead of report and passed 20/20 after the change. Retest on staging.
 
 F-20261220-INLINEREVIEW01 — Review invoice lost the purchase order comparison
 Awaiting verification on staging. Dec 20, 2026. Staging QA-BILLPANE-1220.pdf
@@ -406,6 +403,23 @@ and wider offline workflow guidance. Unknown workflows still clarify safely.
 
 FIXED HISTORY
 =============
+
+F-20261220-ASKDUEYARD01 — Yard-specific overdue inspection question classified as help
+Fixed on staging 739304b Dec 20. On staging 2044c5b office desktop 1440×900 the first request
+“Which inspections are overdue by vehicle at DEMO — Pomona shop in December 2026?”
+selected only Pomona but asked which report to use. The identical question in
+390×844 touch Chromium returned the correct empty report. One submission and
+one worker attempt each. Source checks show zero matching inspections. See
+/tmp/askyard20/zero-{1440,390}.json and zero-chat-1440.png. Related to ASKDUE02.
+The direct match in ask-provider.js covers the unqualified form. A named yard
+can go to general interpretation and the classified-help data-question fallback
+in ask-help.service.js.
+The guided overdue-by-vehicle route now forwards one explicit yard name
+through authorized location resolution and retains the month. Regression
+node --test src/server/modules/ask/ask-provider.test.js reproduced help
+instead of report before the change, then passed 19/19. Same question on
+staging with live AI returned zero for Pomona on both layouts, three for
+Chino and zero when switching back to Pomona. See /tmp/dueyard20/outcome.
 
 F-20261220-ASKPANEL01 — Company selector and yard list crowded the floating chat
 Fixed locally Dec 20. The app rendered the picker above the chat and repeated

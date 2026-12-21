@@ -241,9 +241,11 @@ test('direct overdue inspection questions preserve unresolved shop filters', asy
   assert.equal(result.clarification,intent.clarification);
 });
 
-test('overdue inspections by vehicle at a named yard keep the requested shop and month on the first call', async () => {
+test('explicit report questions at a named yard keep the requested shop and month on the first call', async () => {
   const period = {from:'2026-11-01',to:'2026-11-30'};
-  for (const [question,location,expected] of [
+  for (const [question,location,expected,metric='inspection_due_count',dimension='vehicle'] of [
+    ['How many workorders were created by status at DEMO — Chino shop in December 2026?', 'DEMO — Chino shop', {from:'2026-12-01',to:'2026-12-31'}, 'workorder_count','status'],
+    ['How many work orders were created by status at North Yard for February 2024?', 'North Yard', {from:'2024-02-01',to:'2024-02-29'}, 'workorder_count','status'],
     ['Which inspections are overdue by vehicle at DEMO — Pomona shop in December 2026?', 'DEMO — Pomona shop', {from:'2026-12-01',to:'2026-12-31'}],
     ['Which inspections are overdue by vehicle at Chino shop in December 2026?', 'Chino shop', {from:'2026-12-01',to:'2026-12-31'}],
     ['Show overdue inspections by vehicle at North Yard', 'North Yard', period],
@@ -265,8 +267,8 @@ test('overdue inspections by vehicle at a named yard keep the requested shop and
     assert.equal(calls,1);
     assert.equal(result.intent,'report');
     assert.equal(result.clarification,null);
-    assert.deepEqual(result.metrics,['inspection_due_count']);
-    assert.deepEqual(result.groupBy,['vehicle']);
+    assert.deepEqual(result.metrics,[metric]);
+    assert.deepEqual(result.groupBy,[dimension]);
     assert.deepEqual(result.entitySearch,[{kind:'location',text:location}]);
     assert.deepEqual(result.period,expected);
   }
@@ -279,5 +281,20 @@ test('overdue inspection routing leaves mixed yards and extra filters on the ful
       fetchImpl:async () => new Response(JSON.stringify({output_text:JSON.stringify({intent:{type:'help',topic:null}})})),
     });
     assert.equal(result.intent,'help',suffix);
+  }
+});
+
+test('workorder filters and other dates stay on the general planner', async () => {
+  for (const question of [
+    'How many workorders were created by status at Chino shop and North Yard?',
+    'How many work orders were created by status at Chino shop for trucks?',
+    'How many workorders were closed by status at Chino shop in December 2026?',
+    'How many workorders were created by status at this shop?',
+  ]) {
+    const result = await interpretAsk({question,period:{from:'2026-12-01',to:'2026-12-31'}}, {
+      env:{OPENAI_API_KEY:'test'},
+      fetchImpl:async () => new Response(JSON.stringify({output_text:JSON.stringify({intent:{type:'help',topic:null}})})),
+    });
+    assert.equal(result.intent,'help');
   }
 });

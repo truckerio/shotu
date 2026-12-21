@@ -2603,3 +2603,14 @@ remains separate. A repeat staging credential check returned invalid_api_key.
 
 - Railway 2044c5b, real staging AI, signed-in office demo company, 1440×900 and emulated 390×844. Each layout opened the new panel, filled a suggestion, opened a completed notification, switched stock from Pomona to Chino in one conversation, opened report links and restored the original from History. Both returned three Chino overdue vehicles and 14 Chino workorders. Pomona stock had one item versus seven at Chino. All quantities and status groups matched unchanged staging extracts.
 - Eight conversations, ten submissions and ten worker attempts. Nine matching reports. Desktop requested clarification for a complete Pomona overdue question. See F-20261220-ASKDUEYARD01 and /tmp/askyard20/outcome. Multi-company switching had local fixture coverage only. No physical phone used.
+
+## 2026-12-20 — Ask overdue inspections by yard, Railway staging 739304b
+
+Requested first-attempt verification of F-20261220-ASKDUEYARD01. Live AI,
+signed-in Chromium 1440×900 and touch emulation 390×844. The original
+December Pomona prompt now returns zero, Chino returns three, and switching
+back returns zero. Verified minimized notification, report links, history,
+reset and stock switches against unchanged staging source data. 11/12
+first submissions passed. Desktop Chino workorders requested clarification
+(F-20261220-ASKJOBYARD01), mobile returned 14. No retries or physical device.
+Evidence in /tmp/dueyard20/outcome, attempts.json and Ask-yards-739304b.html.
