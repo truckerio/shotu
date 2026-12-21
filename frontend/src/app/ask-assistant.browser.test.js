@@ -261,7 +261,8 @@ test('phone admins can launch company-wide Ask from Locations and Ops without le
       await ask.tap();
       const dialog = page.getByRole('dialog', { name: 'Ask assistant' });
       await dialog.getByLabel('Your question').waitFor();
-      assert.match(await dialog.locator('.ask-context').innerText(), /Chino, Pomona/);
+      assert.equal(await dialog.locator('.ask-context').getAttribute('title'), 'Chino, Pomona');
+      assert.equal(await dialog.locator('.ask-context').innerText(), '2 yards');
       await dialog.getByRole('button', { name: 'Minimize Ask', exact: true }).tap();
       await dialog.waitFor({ state: 'hidden' });
       assert.equal(page.url(), url);
@@ -269,4 +270,101 @@ test('phone admins can launch company-wide Ask from Locations and Ops without le
   } finally {
     await browser.close();
   }
+});
+
+test('floating Ask keeps controls aligned and routes a typed yard across authorized companies', async () => {
+  const {outputFiles} = buildSync({
+    stdin: {
+      contents: `
+        import { createRoot } from 'react-dom/client';
+        import '../typography.css';
+        import '../styles.css';
+        import '../styles/workspace-consistency.css';
+        import { AskAssistantProvider } from './AskAssistant.jsx';
+        createRoot(document.getElementById('root')).render(<AskAssistantProvider actor={{id:'staff'}} />);
+      `,
+      resolveDir:fileURLToPath(new URL('.',import.meta.url)),loader:'jsx',
+    },
+    loader:{'.svg':'dataurl'}, bundle:true, write:false, outfile:'/virtual/ask.js', platform:'browser', format:'esm', jsx:'automatic', logLevel:'silent',
+  });
+  const browser=await chromium.launch();
+  try {
+    for(const width of [1440,390,320]){
+      const page=await browser.newPage({viewport:{width,height:width===320?568:844},hasTouch:width<500,isMobile:width<500});
+      page.setDefaultTimeout(4500);
+      const created=[], sent=[];
+      const companies=[{id:'west',name:'Default Company'},{id:'east',name:'East Fleet'}];
+      const locations=['AZ yard','Chino shop','IN Yard','NJ Yard','Pomona shop','QA Legacy Company Fix 1128','TN Yard','TX yard','Central yard'].map((name,i)=>({id:'w'+i,name,companyId:'west',companyName:'Default Company'}));
+      locations.push({id:'e1',name:'Boston Yard',companyId:'east',companyName:'East Fleet'},{id:'e2',name:'Central yard',companyId:'east',companyName:'East Fleet'});
+      await page.route('http://localhost/**',route=>{
+        const req=route.request(), url=new URL(req.url()), path=url.pathname;
+        const json=value=>route.fulfill({json:value});
+        if(path==='/')return route.fulfill({contentType:'text/html',body:'<meta name="viewport" content="width=device-width"><link rel="stylesheet" href="/ask.css"><div id="root"></div><script type="module" src="/ask.js"></script>'});
+        const asset=outputFiles.find(f=>path==='/'+f.path.split('/').at(-1));
+        if(asset)return route.fulfill({contentType:path.endsWith('.css')?'text/css':'text/javascript',body:Buffer.from(asset.contents)});
+        if(path==='/api/ask/context')return json({companies,locations});
+        if(path==='/api/ask/conversations' && req.method()==='POST'){
+          created.push(req.postDataJSON());
+          return json({conversation:{...created.at(-1),id:'thread'}});
+        }
+        if(path.endsWith('/thread/messages')){
+          sent.push(req.postDataJSON().text);
+          return json({run:{id:'r',status:'complete',conversationId:'thread'}});
+        }
+        if(path.endsWith('/old'))return json({conversation:{id:'old',companyId:'west'},messages:[{id:'prior',role:'assistant',text:'Earlier result'}]});
+        if(path.endsWith('/thread'))return json({conversation:{...created.at(-1),id:'thread'},messages:[{id:'reply',role:'assistant',text:'Three inspections due'}]});
+        return json({conversations:url.searchParams.get('companyId')==='west'?[{id:'old',companyId:'west',title:'Earlier question'}]:[]});
+      });
+      await page.goto('http://localhost/');
+      await page.getByRole('button',{name:'Ask',exact:true}).click();
+      const dialog=page.getByRole('dialog',{name:'Ask assistant'});
+      const input=dialog.getByLabel('Your question');
+      await input.waitFor();
+      await dialog.evaluate(el=>Promise.all(el.closest('.ask-assistant-overlay').getAnimations({subtree:true}).filter(a=>a.effect.getTiming().iterations===1).map(a=>a.finished)));
+      assert.equal(await dialog.getByLabel('Company',{exact:true}).count(),0);
+      assert.doesNotMatch(await dialog.innerText(),/QA Legacy|Chino shop, IN Yard/);
+      const buttons=await Promise.all(['History','New conversation','Minimize Ask'].map(name=>dialog.getByRole('button',{name,exact:true}).boundingBox()));
+      assert.ok(buttons.every((b,i)=>b.width>=44 && b.height>=44 && Math.abs(b.y-buttons[0].y)<2 && (!i || b.x>=buttons[i-1].x+buttons[i-1].width-1)),JSON.stringify(buttons));
+      assert.equal(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth),true);
+      await dialog.getByRole('button',{name:/inspections are due/i}).click();
+      assert.match(await input.inputValue(),/inspections/i);
+      assert.equal(created.length,0);
+      await input.fill('Which inspections are due at Central yard?');
+      await input.press('Enter');
+      await dialog.getByText(/more than one company/i).waitFor();
+      assert.equal(created.length,0);
+      const question='Which inspections are due at Boston yard?';
+      await input.fill(question);
+      await input.press('Enter');
+      await dialog.getByText('Three inspections due').waitFor();
+      assert.deepEqual(created.map(x=>[x.companyId,x.locationIds]),[['east',['e1']]]);
+      assert.deepEqual(sent,[question]);
+      assert.match(await dialog.locator('.ask-context').innerText(),/Boston Yard/);
+      await dialog.getByRole('button',{name:'History'}).click();
+      await page.getByText(/Earlier question/).click();
+      await dialog.getByText('Earlier result').waitFor();
+      assert.equal(sent.length,1);
+      await dialog.getByRole('button',{name:'New conversation'}).click();
+      await input.fill('Compare Boston Yard and Chino shop');
+      await input.press('Enter');
+      await dialog.getByText('Ask about one company at a time.').waitFor();
+      assert.equal(created.length,1);
+      await input.fill('Which inspections are due in AZ yard?');
+      await input.press('Enter');
+      await dialog.getByText('Three inspections due').waitFor();
+      assert.deepEqual(created.at(-1).locationIds,['w0']);
+      await dialog.getByRole('button',{name:'New conversation'}).click();
+      await input.fill('Show purchases from supplier Boston Supply');
+      await input.press('Enter');
+      await dialog.getByText('Three inspections due').waitFor();
+      assert.equal(created.at(-1).companyId,'west');
+      assert.deepEqual(created.at(-1).locationIds,locations.filter(l=>l.companyId==='west').map(l=>l.id));
+      await dialog.getByRole('button',{name:'New conversation'}).click();
+      await input.fill('Show inspections at Central yard for East Fleet');
+      await input.press('Enter');
+      await dialog.getByText('Three inspections due').waitFor();
+      assert.deepEqual(created.at(-1).locationIds,['e2']);
+      await page.close();
+    }
+  } finally { await browser.close(); }
 });

@@ -1,6 +1,7 @@
-import { ArrowLeft, ArrowUp, ArrowUpRight, ClockRewind, Plus } from "@untitledui/icons";
+import { ArrowLeft, ArrowUp, ArrowUpRight, ClockRewind, Edit05 } from "@untitledui/icons";
 import { IconButton } from "../../components/ui/IconButton.jsx";
 import { useAskCompanyRole } from "../../app/AskAssistant.jsx";
+import { AskPanelIntro, panelDestination } from "./AskPanel.jsx";
 import { reportFocus } from "./report-focus.js";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "../../components/ui/Button.jsx";
@@ -30,13 +31,17 @@ const historyTitle = (value) => {
   return !title || title.toLowerCase() === "new conversation" ? "Untitled chat" : title;
 };
 /** Shared conversation surface for Reports and the application-wide panel. */
-export function AskWorkspace({ locations = [], companyId: suppliedCompanyId, locationIds: suppliedLocationIds, period, context, currency, initialFilters, getNewContext, initialReport, onWorkingChange, onReplyReady, variant = "workspace" }) {
+export function AskWorkspace({ locations = [], companyId: suppliedCompanyId, locationIds: suppliedLocationIds, period, context, currency, initialFilters, getNewContext, initialReport, onCompanyChange, onWorkingChange, onReplyReady, variant = "workspace" }) {
   const companyId = suppliedCompanyId || locations[0]?.companyId || locations[0]?.company_id || "";
   const locationIds = suppliedLocationIds || locations.filter((location) => (location.companyId || location.company_id) === companyId).map((location) => location.id);
   const role = useAskCompanyRole(companyId);
   const scopeKey = JSON.stringify([role, companyId, locationIds, period, context, currency, initialFilters]);
   const [historyAttempt, setHistoryAttempt] = useState(0);
   const [history, setHistory] = useState(null), [conversation, setConversation] = useState(null), [messages, setMessages] = useState([]), [run, setRun] = useState(null), [draft, setDraft] = useState(""), [error, setError] = useState(""), [busy, setBusy] = useState(false), [reportOpen, setReportOpen] = useState(false), [historyOpen, setHistoryOpen] = useState(false);
+  const panel = variant === "panel";
+  const pendingSwitch = useRef(null);
+  const [yardError, setYardError] = useState("");
+  const [otherHistory, setOtherHistory] = useState([]);
   const pendingReply = useRef(null);
   const generation = useRef(0), current = useRef(null), reportHeading = useRef(null), reportTrigger = useRef(null);
   const [pinOpen, setPinOpen] = useState(false);
@@ -68,7 +73,7 @@ export function AskWorkspace({ locations = [], companyId: suppliedCompanyId, loc
     return payload.messages || [];
   }, [companyId]);
   useLayoutEffect(() => {
-    setFocusOptions(null); generation.current += 1; current.current = null; setHistoryOpen(false); setDraft(""); setConversation(null); setMessages([]); setRun(null); setError(""); setBusy(false); setReportOpen(false); setSelectedReportId(null); setPinOpen(false);
+    setYardError(""); setFocusOptions(null); generation.current += 1; current.current = null; setHistoryOpen(false); setDraft(""); setConversation(null); setMessages([]); setRun(null); setError(""); setBusy(false); setReportOpen(false); setSelectedReportId(null); setPinOpen(false);
   }, [scopeKey]);
   useLayoutEffect(() => {
     setHistory(companyId ? null : []);
@@ -76,6 +81,21 @@ export function AskWorkspace({ locations = [], companyId: suppliedCompanyId, loc
     if (companyId) request(`/conversations?companyId=${encodeURIComponent(companyId)}`).then((payload) => { if (mounted) setHistory(list => list ?? payload.conversations ?? []); }).catch(() => { if (mounted) setHistory(list => list ?? undefined); });
     return () => { mounted = false; };
   }, [scopeKey, historyAttempt]);
+  // Keep conversations accessible across companies without a company picker.
+  useLayoutEffect(() => {
+    if (!panel || !historyOpen || !onCompanyChange) return;
+    const others = [...new Set(locations.map(l => l.companyId))].filter(id => id && id !== companyId);
+    let cancelled = false;
+    setOtherHistory(others.length ? undefined : []);
+    if (!others.length) return;
+    Promise.all(others.map(async id => {
+      const payload = await request(`/conversations?companyId=${encodeURIComponent(id)}`);
+      return payload.conversations || [];
+    })).then(groups => {
+      if (!cancelled) setOtherHistory(groups.flat());
+    }).catch(() => { if (!cancelled) setOtherHistory(null); });
+    return () => { cancelled = true; };
+  }, [panel, historyOpen, onCompanyChange, scopeKey]);
   const pendingLink = useRef(initialReport);
   useEffect(() => {
     const link = pendingLink.current;
@@ -121,7 +141,13 @@ export function AskWorkspace({ locations = [], companyId: suppliedCompanyId, loc
     }, 1000);
     return () => { stopped = true; clearTimeout(timer); };
   }, [run, loadConversation, loadHistory]);
-  const selectConversation = async (id) => {
+  const selectConversation = async (id, target = companyId) => {
+    if (onCompanyChange && target !== companyId) {
+      pendingSwitch.current = { companyId: target, id };
+      onCompanyChange(target);
+      return;
+    }
+    setYardError("");
     setFocusOptions(null);
     nearBottom.current = true;
     setReportClosed(false);
@@ -130,7 +156,7 @@ export function AskWorkspace({ locations = [], companyId: suppliedCompanyId, loc
     const sequence = generation.current;
     try { await loadConversation(id); } catch (err) { if (sequence === generation.current) setError(err.message); }
   };
-  const newConversation = () => { setFocusOptions(null); nearBottom.current = true; setReportClosed(false); if (compact) setTimeout(() => composerRef.current?.focus(), 0); generation.current += 1; current.current = null; setConversation(null); setMessages([]); setRun(null); setError(""); setBusy(false); setReportOpen(false); setSelectedReportId(null); setHistoryOpen(false); setDraft(""); };
+  const newConversation = () => { setYardError(""); setFocusOptions(null); nearBottom.current = true; setReportClosed(false); if (compact) setTimeout(() => composerRef.current?.focus(), 0); generation.current += 1; current.current = null; setConversation(null); setMessages([]); setRun(null); setError(""); setBusy(false); setReportOpen(false); setSelectedReportId(null); setHistoryOpen(false); setDraft(""); };
   const submitDraft = () => {
     if (locked || !companyId) return;
     const options = reportFocus(draft, guidance);
@@ -139,6 +165,22 @@ export function AskWorkspace({ locations = [], companyId: suppliedCompanyId, loc
   };
   const send = async (text, choiceId) => {
     if (!text.trim() || busy || active(run?.status) || !companyId) return;
+    let requestedLocations = locationIds;
+    if (panel && onCompanyChange && !choiceId) {
+      const target = panelDestination(text, locations, companyId);
+      if (target.error) {
+        setYardError(target.error);
+        setFocusOptions(null);
+        composerRef.current?.focus();
+        return;
+      }
+      if (target.companyId !== companyId) {
+        pendingSwitch.current = { companyId: target.companyId, text };
+        onCompanyChange(target.companyId);
+        return;
+      }
+      if (target.locationIds.length) requestedLocations = target.locationIds;
+    }
     const sequence = generation.current;
     setFocusOptions(null);
     nearBottom.current = true;
@@ -147,7 +189,7 @@ export function AskWorkspace({ locations = [], companyId: suppliedCompanyId, loc
       let id = current.current;
       if (!id) {
         const newContext = getNewContext?.() ?? context;
-        const payload = await request("/conversations", { method: "POST", body: JSON.stringify({ companyId, locationIds, ...(newContext ? { context: newContext } : {}), ...(period ? { period } : {}), ...(currency ? { currency } : {}), ...(initialFilters && Object.keys(initialFilters).length ? { initialFilters } : {}), timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC" }) });
+        const payload = await request("/conversations", { method: "POST", body: JSON.stringify({ companyId, locationIds: requestedLocations, ...(newContext ? { context: newContext } : {}), ...(period ? { period } : {}), ...(currency ? { currency } : {}), ...(initialFilters && Object.keys(initialFilters).length ? { initialFilters } : {}), timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC" }) });
         if (sequence !== generation.current) return;
         id = payload.conversation.id; current.current = id; setConversation(payload.conversation);
       }
@@ -157,6 +199,16 @@ export function AskWorkspace({ locations = [], companyId: suppliedCompanyId, loc
       setDraft(""); setReportOpen(false); setSelectedReportId(null); await loadConversation(id); if (sequence !== generation.current) return; setRun(payload.run); await loadHistory();
     } catch (err) { if (sequence === generation.current) setError(err.message); } finally { if (sequence === generation.current) setBusy(false); }
   };
+  useEffect(() => {
+    const next = pendingSwitch.current;
+    if (!next || next.companyId !== companyId || busy || run || conversation) return;
+    pendingSwitch.current = null;
+    if (next.id) void selectConversation(next.id);
+    else {
+      setDraft(next.text);
+      void send(next.text);
+    }
+  }, [companyId, busy, run, conversation]);
   const runAction = async (action, id = run?.id) => {
     const sequence = generation.current, conversationId = current.current;
     setBusy(true); setError("");
@@ -216,7 +268,6 @@ export function AskWorkspace({ locations = [], companyId: suppliedCompanyId, loc
       onReplyReady(reply.result?.type === "report" && reply.result.report ? "Report ready" : "Answer ready");
     }
   }, [variant, run, messages, conversation, onReplyReady]);
-  const panel = variant === "panel";
   const showReport = (event, message) => {
     reportTrigger.current = event.currentTarget;
     setSelectedReportId(message.id);
@@ -236,22 +287,41 @@ export function AskWorkspace({ locations = [], companyId: suppliedCompanyId, loc
     }
     return <Button onClick={event => showReport(event, message)}>{message.result.type === "record_lookup" ? "View results" : "View report"}</Button>;
   };
+  const threads = panel && otherHistory?.length ? [...(history || []), ...otherHistory] : history;
+  const yardNames = effectiveLocationIds.map(id => locations.find(l => l.id === id)?.name).filter(Boolean);
+  const yardLabel = !yardNames.length ? "Company-wide" : yardNames.length === 1 ? yardNames[0] : `${yardNames.length} yards`;
+  const companyName = companyShops[0]?.companyName;
+  const scopeLabel = [yardLabel, companyName].filter(Boolean).join(" · ");
   const historyContent = <><Button onClick={newConversation}>New conversation</Button><nav className="ask-history" aria-label="Conversation history">{history == null ? (
     history === null ? <p role="status">Loading conversations…</p> : (
       <div><p role="alert">Could not load conversations.</p><Button onClick={() => setHistoryAttempt(n => n + 1)}>Try again</Button></div>
     )
-  ) : history.length ? history.map((item) => {
-    const title = historyTitle(item.title);
-    return <button key={item.id} type="button" title={title} onMouseEnter={measureHistoryTitle} onFocus={measureHistoryTitle} onClick={() => selectConversation(item.id)} aria-current={item.id === conversation?.id ? "page" : undefined}><span className="ask-history-title"><span className="ask-history-title-text">{title}</span></span></button>;
-  }) : <p>No conversations yet.</p>}</nav></>;
+  ) : threads.length ? threads.map((item) => {
+    const owner = panel && item.companyId !== companyId && locations.find(l => l.companyId === item.companyId)?.companyName;
+    const title = historyTitle(item.title) + (owner ? " · " + owner : "");
+    return <button key={item.id} type="button" title={title} onMouseEnter={measureHistoryTitle} onFocus={measureHistoryTitle} onClick={() => selectConversation(item.id, item.companyId)} aria-current={item.id === conversation?.id ? "page" : undefined}><span className="ask-history-title"><span className="ask-history-title-text">{title}</span></span></button>;
+  }) : otherHistory && <p>No conversations yet.</p>}
+  {otherHistory === undefined && <p role="status">Loading other conversations…</p>}
+  {otherHistory === null && <p role="status">Some conversations could not be loaded.</p>}</nav></>;
   return <div className={`ask-workspace ask-workspace--${variant}${reportOpen ? " is-report-open" : ""}`}>
     {pinOpen && report ? <PinReportSheet key={reportRunId} open onClose={() => setPinOpen(false)} runId={reportRunId} report={report} hasComparison={Boolean((reportMessage?.result || run?.result)?.plan?.comparisonPeriod)} onSaved={() => { setPinOpen(false); refreshPins(); window.dispatchEvent(new Event("ask-pins-changed")); }} /> : null}
     {!compact ? <aside className="ask-history-rail">{historyContent}</aside> : null}
     {compact && historyOpen ? <SecondaryDetailPanel open onOpenChange={setHistoryOpen} onClose={() => setHistoryOpen(false)} title="Conversation history" eyebrow="Ask" placement={variant === "panel" ? "bottom" : "side"} size="compact" closeLabel="Close history">{historyContent}</SecondaryDetailPanel> : null}
     <section className="ask-conversation" aria-label="Ask conversation">
-      <header className="ask-conversation-header"><h2>{panel && conversation?.title || "Ask"}</h2>{compact ? <div><Button onClick={() => setHistoryOpen(true)} aria-expanded={historyOpen} aria-label="History" title="History">{panel ? <ClockRewind aria-hidden="true" /> : "History"}</Button><Button onClick={newConversation} aria-label="New conversation" title="New conversation">{panel ? <Plus aria-hidden="true" /> : "New"}</Button></div> : null}</header>
-      <div className="ask-context" aria-label="Conversation scope"><span>{locations.find(location => (location.companyId || location.company_id) === companyId)?.companyName || "Company"}</span><span>{effectiveLocationIds.length ? effectiveLocationIds.map(id => locations.find(location => location.id === id)?.name || reportScope?.locations?.find(location => location.id === id)?.name || id).join(", ") : latestRecords ? "Company-wide" : "All authorized locations"}</span>{effectivePeriod ? <span>{effectivePeriod.from} – {effectivePeriod.to}</span> : null}{effectiveCurrency ? <span>{effectiveCurrency}</span> : null}{effectiveFilters?.partId ? <span>Part selected</span> : null}{effectiveFilters?.supplierId ? <span>Supplier selected</span> : null}</div>
-      <div className="ask-messages" ref={messagesRef} onScroll={(event) => { const node = event.currentTarget; nearBottom.current = node.scrollHeight - node.scrollTop - node.clientHeight < 80; }} aria-live="polite">{!messages.length && !locked ? <h3 className="ask-intro">What would you like to know?</h3> : null}{messages.map((message) => <article className={`ask-message ask-message--${message.role}`} key={message.id}><span>{message.role === "user" ? "You" : "Ask"}</span><p>{message.text || message.result?.text}</p>{message.result?.notices?.map((notice, i) => <p className="ask-notice" key={i}>{notice}</p>)}<Sources sources={message.result?.sources} runId={message.runId} />{message.result?.choices?.map((choice) => <Button key={choice.id} disabled={locked} onClick={() => send(choice.label, choice.id)}>{choice.label}</Button>)}{reportAction(message)}</article>)}
+      <header className="ask-conversation-header">{panel ? (
+        <div className="ask-panel-title">
+          <h2 title={conversation?.title || "Ask"}>{conversation?.title || "Ask"}</h2>
+          <span className="ask-context" title={yardNames.join(", ")}>{scopeLabel}</span>
+        </div>
+      ) : <h2>Ask</h2>}{compact ? <div><Button onClick={() => setHistoryOpen(true)} aria-expanded={historyOpen} aria-label="History" title="History">{panel ? <ClockRewind aria-hidden="true" /> : "History"}</Button><Button onClick={newConversation} aria-label="New conversation" title="New conversation">{panel ? <Edit05 aria-hidden="true" /> : "New"}</Button></div> : null}</header>
+      {!panel && <div className="ask-context" aria-label="Conversation scope"><span>{locations.find(location => (location.companyId || location.company_id) === companyId)?.companyName || "Company"}</span><span>{effectiveLocationIds.length ? effectiveLocationIds.map(id => locations.find(location => location.id === id)?.name || reportScope?.locations?.find(location => location.id === id)?.name || id).join(", ") : latestRecords ? "Company-wide" : "All authorized locations"}</span>{effectivePeriod ? <span>{effectivePeriod.from} – {effectivePeriod.to}</span> : null}{effectiveCurrency ? <span>{effectiveCurrency}</span> : null}{effectiveFilters?.partId ? <span>Part selected</span> : null}{effectiveFilters?.supplierId ? <span>Supplier selected</span> : null}</div>}
+      <div className="ask-messages" ref={messagesRef} onScroll={(event) => { const node = event.currentTarget; nearBottom.current = node.scrollHeight - node.scrollTop - node.clientHeight < 80; }} aria-live="polite">{!messages.length && !locked && !error && !focusOptions ? (
+        panel ? <AskPanelIntro onChoose={text => {
+          setDraft(text);
+          setYardError("");
+          composerRef.current?.focus();
+        }} /> : <h3 className="ask-intro">What would you like to know?</h3>
+      ) : null}{messages.map((message) => <article className={`ask-message ask-message--${message.role}`} key={message.id}><span>{message.role === "user" ? "You" : "Ask"}</span><p>{message.text || message.result?.text}</p>{message.result?.notices?.map((notice, i) => <p className="ask-notice" key={i}>{notice}</p>)}<Sources sources={message.result?.sources} runId={message.runId} />{message.result?.choices?.map((choice) => <Button key={choice.id} disabled={locked} onClick={() => send(choice.label, choice.id)}>{choice.label}</Button>)}{reportAction(message)}</article>)}
       {active(run?.status) ? <p role="status">{run.progress || "Preparing your answer…"} <Button disabled={busy} onClick={() => runAction("cancel")}>Cancel</Button></p> : null}
       {run?.status === "failed" || run?.status === "cancelled" ? <p role="status">{run.error?.message || (run.status === "cancelled" ? "Cancelled." : "Could not complete this request.")} <Button disabled={busy} onClick={() => runAction("retry")}>Retry</Button></p> : null}
       {error ? <p className="ask-error" role="alert">{error} <Button onClick={() => { setError(""); if (current.current) loadConversation(current.current).catch(err => setError(err.message)); else loadHistory().catch(err => setError(err.message)); }}>Try again</Button></p> : null}</div>
@@ -264,7 +334,8 @@ export function AskWorkspace({ locations = [], companyId: suppliedCompanyId, loc
         }}>{label}</Button>)}
         <Button onClick={() => void send(draft)}>Use my question</Button>
       </section>}
-      <form className="ask-composer" onSubmit={(event) => { event.preventDefault(); submitDraft(); }}><label htmlFor={`ask-question-${variant}`}>Your question</label><div><textarea ref={composerRef} id={`ask-question-${variant}`} value={draft} onChange={(event) => { setFocusOptions(null); setDraft(event.target.value); event.currentTarget.style.height = "auto"; event.currentTarget.style.height = `${Math.min(event.currentTarget.scrollHeight, 160)}px`; }} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); submitDraft(); } }} placeholder="Ask a question…" rows={1} /><Button type="submit" variant="primary" aria-label="Ask" disabled={!draft.trim() || locked || !companyId}>{panel ? <ArrowUp aria-hidden="true" /> : "Ask"}</Button></div>{!companyId ? <p>Select a company to use Ask.</p> : null}</form>
+      {yardError && <p className="ask-yard-question" role="status">{yardError}</p>}
+      <form className="ask-composer" onSubmit={(event) => { event.preventDefault(); submitDraft(); }}><label htmlFor={`ask-question-${variant}`}>Your question</label><div><textarea ref={composerRef} id={`ask-question-${variant}`} value={draft} onChange={(event) => { setYardError(""); setFocusOptions(null); setDraft(event.target.value); event.currentTarget.style.height = "auto"; event.currentTarget.style.height = `${Math.min(event.currentTarget.scrollHeight, 160)}px`; }} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); submitDraft(); } }} placeholder="Ask a question…" rows={1} /><Button type="submit" variant="primary" aria-label="Ask" disabled={!draft.trim() || locked || !companyId}>{panel ? <ArrowUp aria-hidden="true" /> : "Ask"}</Button></div>{!companyId ? <p>Select a company to use Ask.</p> : null}</form>
     </section>
     {report && !reportClosed ? <div className="ask-report-pane" key={`pane:${reportRunId}`}><IconButton icon={ArrowLeft} label="Back to conversation" onClick={() => { setReportOpen(false); setReportClosed(true); requestAnimationFrame(() => reportTrigger.current?.focus({ preventScroll: true })); }} className="ask-back" />{pinsError && !recordLookup && (reportMessage?.result || run?.result)?.plan ? <p className="ask-error" role="alert">Pinned reports unavailable: {pinsError} <Button onClick={refreshPins}>Retry pinned reports</Button></p> : null}{pinError?.runId === reportRunId ? <p className="ask-error" role="alert">{pinError.message}</p> : null}<Manifest key={reportMessage?.id || reportRunId} report={report} runId={reportRunId} onFollowup={(text, choiceId) => void send(text, choiceId)} busy={locked} historical={historical} headingRef={reportHeading} recordLookup={recordLookup} canShare={Boolean(!recordLookup && (reportMessage?.result || run?.result)?.plan)} pinned={Boolean(matchingPin)} pinBusy={pinBusy || pinsLoading || Boolean(pinsError)} onPin={!recordLookup && (reportMessage?.result || run?.result)?.plan ? togglePin : undefined} /></div> : null}
   </div>;

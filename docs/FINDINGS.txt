@@ -392,6 +392,17 @@ and wider offline workflow guidance. Unknown workflows still clarify safely.
 FIXED HISTORY
 =============
 
+F-20261220-ASKPANEL01 — Company selector and yard list crowded the floating chat
+Fixed locally Dec 20. The app rendered the picker above the chat and repeated
+the company with every yard. The multi-company browser fixture showed the
+stacked controls at 1440px. One header now shows a short scope and provides
+History, New and Minimize. Typed yards can change company for a fresh thread.
+A draft matched Boston Supply to Boston Yard. A failing supplier case led
+to restricting short names to location phrases. No backend access changes.
+node --test --test-name-pattern='floating Ask keeps' frontend/src/app/ask-assistant.browser.test.js
+passed at 1440, 390 and 320 after the changes. Red and green artifacts in
+/tmp/askpanel20/{red,aliasred,aliasgreen}. Browser fixtures only.
+
 F-20261220-ASKREADY01 — Minimized Ask lacked a completion notice
 Fixed locally Dec 20. The launcher only tracked work in progress and
 returned to idle when an answer arrived. A draft also counted unavailable

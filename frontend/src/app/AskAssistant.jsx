@@ -2,7 +2,6 @@ import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useS
 import { createPortal } from "react-dom";
 import { ModalFrame } from "../components/ui/ModalFrame.jsx";
 import { Check, MessageCircle01, Minus } from "@untitledui/icons";
-import { AnchoredSelect } from "../components/forms/AnchoredSelect.jsx";
 import "./ask-assistant.css";
 
 const AskContext = createContext(null);
@@ -85,16 +84,12 @@ function FloatingAsk() {
             <Minus aria-hidden="true" />
           </button>
         </div>
-        {scope?.companies?.length > 1 && <div className="ask-assistant-toolbar">
-          <AnchoredSelect label="Company" value={companyId} onChange={setCompanyId}
-            options={scope.companies.map(company => ({value:company.id,label:company.name}))} />
-        </div>}
         {error ? <p role="alert">{error}</p> : !scope ? <p role="status">Loading Ask…</p> : null}
         {!error && <div className="ask-window-body" ref={attach} />}
       </ModalFrame>
       {scope && createPortal(
         <Suspense fallback={<p role="status">Loading Ask…</p>}>
-          <AskWorkspace locations={scope.locations || []} companyId={companyId} getNewContext={getNewContext}
+          <AskWorkspace locations={scope.locations || []} companyId={companyId} onCompanyChange={setCompanyId} getNewContext={getNewContext}
             initialReport={link} variant="panel" onWorkingChange={setWorking} onReplyReady={open ? undefined : setReady} />
         </Suspense>, host)}
     </>

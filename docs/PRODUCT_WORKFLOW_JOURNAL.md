@@ -2593,3 +2593,8 @@ remains separate. A repeat staging credential check returned invalid_api_key.
 
 - Updated design for F-20261220-ASKREADY01. The off-white launcher swaps its blue chat icon for a blue loading ring, then a blue check with a separate plain green dot. Opening the finished chat clears the dot.
 - Local Chromium at 1440 and emulated 390 verified all three states and reopening via the dot. The launcher browser suite passed 2/2 and npm run build passed. No hosted verification for this change.
+
+## 2026-12-20 — Floating Ask panel
+
+- User requested an uncluttered chat and yard selection through conversation. F-20261220-ASKPANEL01. Removed the company picker, shortened scope to one line and added editable question suggestions. New questions with a yard in another authorized company open a separate conversation. Shared yard names require a company name. History can reopen earlier conversations across authorized companies.
+- Local Chromium fixtures at 1440, 390 and 320 checked button alignment and size, draft editing, duplicate names, switching companies, history, mixed-company prevention and supplier names. No hosted, real AI or physical-device test for this revision.
