@@ -2583,3 +2583,13 @@ and approval without receipt posting. A direct PDF draft retained corrections
 through page navigation and a rejected review. The same retry key was reused
 until edits changed. Hosted save and reload remain unverified. BILLPROVIDER01
 remains separate. A repeat staging credential check returned invalid_api_key.
+
+## 2026-12-20 — Minimized Ask notification
+
+- Requested a small ready indicator that opens the completed conversation.
+- F-20261220-ASKREADY01. Local Chromium fixtures at 1440 and emulated 390 verified spinner to green check, reopening and clearing, direct report link, and no false ready state for unavailable results or failed reads. The badge belongs to the current mounted chat. No cross-tab or reload persistence. No hosted changes.
+
+## 2026-12-20 — Ask launcher status colors
+
+- Updated design for F-20261220-ASKREADY01. The off-white launcher swaps its blue chat icon for a blue loading ring, then a blue check with a separate plain green dot. Opening the finished chat clears the dot.
+- Local Chromium at 1440 and emulated 390 verified all three states and reopening via the dot. The launcher browser suite passed 2/2 and npm run build passed. No hosted verification for this change.

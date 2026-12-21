@@ -30,13 +30,14 @@ const historyTitle = (value) => {
   return !title || title.toLowerCase() === "new conversation" ? "Untitled chat" : title;
 };
 /** Shared conversation surface for Reports and the application-wide panel. */
-export function AskWorkspace({ locations = [], companyId: suppliedCompanyId, locationIds: suppliedLocationIds, period, context, currency, initialFilters, getNewContext, initialReport, onWorkingChange, variant = "workspace" }) {
+export function AskWorkspace({ locations = [], companyId: suppliedCompanyId, locationIds: suppliedLocationIds, period, context, currency, initialFilters, getNewContext, initialReport, onWorkingChange, onReplyReady, variant = "workspace" }) {
   const companyId = suppliedCompanyId || locations[0]?.companyId || locations[0]?.company_id || "";
   const locationIds = suppliedLocationIds || locations.filter((location) => (location.companyId || location.company_id) === companyId).map((location) => location.id);
   const role = useAskCompanyRole(companyId);
   const scopeKey = JSON.stringify([role, companyId, locationIds, period, context, currency, initialFilters]);
   const [historyAttempt, setHistoryAttempt] = useState(0);
   const [history, setHistory] = useState(null), [conversation, setConversation] = useState(null), [messages, setMessages] = useState([]), [run, setRun] = useState(null), [draft, setDraft] = useState(""), [error, setError] = useState(""), [busy, setBusy] = useState(false), [reportOpen, setReportOpen] = useState(false), [historyOpen, setHistoryOpen] = useState(false);
+  const pendingReply = useRef(null);
   const generation = useRef(0), current = useRef(null), reportHeading = useRef(null), reportTrigger = useRef(null);
   const [pinOpen, setPinOpen] = useState(false);
   const { pins, loading: pinsLoading, error: pinsError, refresh: refreshPins } = usePinnedReports(companyId);
@@ -152,6 +153,7 @@ export function AskWorkspace({ locations = [], companyId: suppliedCompanyId, loc
       }
       const payload = await request(`/conversations/${encodeURIComponent(id)}/messages`, { method: "POST", body: JSON.stringify({ text: text.trim(), clientMessageId: crypto.randomUUID(), ...(choiceId ? { choiceId } : {}) }) });
       if (sequence !== generation.current) return;
+      pendingReply.current = payload.run.id;
       setDraft(""); setReportOpen(false); setSelectedReportId(null); await loadConversation(id); if (sequence !== generation.current) return; setRun(payload.run); await loadHistory();
     } catch (err) { if (sequence === generation.current) setError(err.message); } finally { if (sequence === generation.current) setBusy(false); }
   };
@@ -197,6 +199,23 @@ export function AskWorkspace({ locations = [], companyId: suppliedCompanyId, loc
     onWorkingChange?.(working);
     return () => onWorkingChange?.(false);
   }, [working, onWorkingChange]);
+  // Only a new reply for the active conversation can be unread. Loading
+  // a completed thread from History or a report link must stay silent.
+  useLayoutEffect(() => {
+    if (variant !== "panel") return;
+    if (!run || active(run.status)) {
+      pendingReply.current = run?.id ?? null;
+      return;
+    }
+    if (pendingReply.current !== run.id || run.conversationId !== conversation?.id) return;
+    const reply = messages.find(item => item.runId === run.id && item.role === "assistant");
+    if (!reply || run.status !== "complete") return;
+    pendingReply.current = null;
+    if (onReplyReady) {
+      setReportOpen(false);
+      onReplyReady(reply.result?.type === "report" && reply.result.report ? "Report ready" : "Answer ready");
+    }
+  }, [variant, run, messages, conversation, onReplyReady]);
   const panel = variant === "panel";
   const showReport = (event, message) => {
     reportTrigger.current = event.currentTarget;

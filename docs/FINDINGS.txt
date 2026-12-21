@@ -392,6 +392,17 @@ and wider offline workflow guidance. Unknown workflows still clarify safely.
 FIXED HISTORY
 =============
 
+F-20261220-ASKREADY01 — Minimized Ask lacked a completion notice
+Fixed locally Dec 20. The launcher only tracked work in progress and
+returned to idle when an answer arrived. A draft also counted unavailable
+responses as ready. Chromium fixtures reproduced both issues before the
+respective fixes (/tmp/askready20/red and red2). Only an active run with
+a matching assistant message and complete status can mark a minimized
+chat ready. Clicking the badge reopens the conversation and clears it.
+node --test --test-name-pattern='global Ask' frontend/src/app/ask-assistant.browser.test.js
+failed before each fix. Full launcher and Ask workspace browser files
+passed 29/29 at desktop and phone sizes. No staging or device retest.
+
 F-20261220-ASKHISTORY01 — Floating Ask history alignment and pending data
 Status: Fixed locally. Original staging 263f740. At 1440×900 the chat was centered, but
 History opened at x=0 with a 959px dialog. Opening while the history

@@ -37,6 +37,10 @@ test('global Ask opens without navigating away, restores focus and fits desktop 
         const icon = await launcher.boundingBox();
         assert.ok(icon.width>=44 && icon.height>=44 && icon.x+icon.width<=width && icon.x>width-100 && icon.y>690);
         assert.equal(await launcher.locator('svg').count(),1);
+        const iconShape=()=>launcher.locator(':scope > svg').evaluate(el=>el.innerHTML);
+        const chatShape=await iconShape();
+        assert.deepEqual(await launcher.evaluate(el=>[getComputedStyle(el).backgroundColor,getComputedStyle(el).color]),
+          ['rgb(249, 250, 251)','rgb(0, 113, 227)']);
         if (width===390) await launcher.tap(); else await launcher.click();
         const dialog = page.getByRole('dialog',{name:'Ask assistant'});
         await dialog.getByLabel('Your question').waitFor();
@@ -92,13 +96,17 @@ test('global Ask opens without navigating away, restores focus and fits desktop 
         await launcher.click();
         assert.equal(await question.inputValue(),'Show overdue inspections');
         let sends=0, done=false;
-        const run=()=>({id:'job',conversationId:'thread',status:done?'complete':'working'});
+        const run=()=>({id:['job','reportJob','unavailableJob'][sends-1],conversationId:'thread',status:!done?'working':sends===3?'partially_complete':'complete'});
         await page.route('**/api/ask/conversations', r=>r.fulfill({json:{conversation:{id:'thread',companyId:'co'}}}));
         await page.route('**/api/ask/conversations/thread/messages', r=>{
           sends++;
           return r.fulfill({json:{run:run()}});
         });
-        await page.route('**/api/ask/conversations/thread', r=>r.fulfill({json:{conversation:{id:'thread',companyId:'co'},runs:[run()],messages:done?[{id:'a',role:'assistant',text:'Three inspections due'}]:[]}}));
+        await page.route('**/api/ask/conversations/thread', r=>r.fulfill({json:{conversation:{id:'thread',companyId:'co'},runs:[run()],messages:done?[sends===3
+          ? {id:'u',runId:'unavailableJob',role:'assistant',text:'Unavailable',result:{type:'unavailable'}}
+          : sends===1
+          ? {id:'a',runId:'job',role:'assistant',text:'Three inspections due'}
+          : {id:'report',runId:'reportJob',role:'assistant',text:'Inspection summary',result:{type:'report',report:{title:'Due inspections',metrics:[],tables:[],charts:[]}}}]:[]}}));
         await page.route('**/api/ask/runs/job', r=>r.fulfill({json:{run:run()}}));
         await question.press('Enter');
         await dialog.getByRole('button',{name:'Cancel'}).waitFor();
@@ -107,6 +115,8 @@ test('global Ask opens without navigating away, restores focus and fits desktop 
         await dialog.waitFor({state:'hidden'});
         await launcher.locator('.ask-activity').waitFor();
         assert.equal(await launcher.getAttribute('aria-busy'),'true');
+        assert.equal(await launcher.locator('svg').count(),0);
+        assert.equal(await launcher.locator('.ask-activity').evaluate(el=>getComputedStyle(el).color),'rgb(0, 113, 227)');
         await page.evaluate(()=>history.pushState({},'', '?workorder=24681357-aaaa-4bbb-8ccc-123456789012'));
         if (width===390) {
           await launcher.click();
@@ -129,10 +139,58 @@ test('global Ask opens without navigating away, restores focus and fits desktop 
         finish();
         assert.equal(pendingAnswer,'true');
         await launcher.locator('.ask-activity').waitFor({state:'detached'});
+        const badge=launcher.locator('.ask-ready');
+        assert.equal(await badge.isVisible(),width===1440);
+        if (width===1440) assert.match(await launcher.getAttribute('title'),/Answer ready/);
         await launcher.click();
         if (width===390) await dialog.getByRole('button',{name:'Try again'}).click();
         await dialog.getByText('Three inspections due').waitFor();
         assert.equal(await dialog.getByRole('link',{name:'Open report'}).count(),0);
+        await minimize.click();
+        await dialog.waitFor({state:'hidden'});
+        assert.equal(await badge.count(),0);
+        assert.equal(await iconShape(),chatShape);
+        await launcher.click();
+        assert.equal(sends,1);
+        done=false;
+        await page.route('**/api/ask/runs/reportJob', r=>r.fulfill({json:{run:run()}}));
+        await question.fill('Which inspections are due by vehicle in December?');
+        await question.press('Enter');
+        await dialog.getByRole('button',{name:'Cancel'}).waitFor();
+        await minimize.click();
+        await dialog.waitFor({state:'hidden'});
+        assert.equal(await badge.count(),0);
+        done=true;
+        await badge.waitFor();
+        assert.equal(await badge.evaluate(el=>el.childElementCount),0);
+        assert.equal(await badge.evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(6, 154, 93)');
+        assert.notEqual(await iconShape(),chatShape);
+        assert.equal(await launcher.locator(':scope > svg').count(),1);
+        assert.match(await launcher.getAttribute('title'),/Report ready/);
+        if (width===390) await badge.tap(); else await badge.click();
+        await dialog.getByText('Inspection summary').waitFor();
+        await dialog.getByRole('link',{name:'Open report'}).click();
+        await dialog.getByText('Due inspections',{exact:true}).first().waitFor();
+        await dialog.getByRole('button',{name:'Back to conversation'}).click();
+        await minimize.click();
+        await dialog.waitFor({state:'hidden'});
+        assert.equal(await badge.count(),0);
+        assert.equal(await iconShape(),chatShape);
+        await launcher.click();
+        done=false;
+        await page.route('**/api/ask/runs/unavailableJob', r=>r.fulfill({json:{run:run()}}));
+        await question.fill('Check another vehicle');
+        await question.press('Enter');
+        await dialog.getByRole('button',{name:'Cancel'}).waitFor();
+        await minimize.click();
+        await dialog.waitFor({state:'hidden'});
+        await launcher.locator('.ask-activity').waitFor();
+        done=true;
+        await launcher.locator('.ask-activity').waitFor({state:'detached'});
+        assert.equal(await badge.count(),0);
+        assert.equal(await iconShape(),chatShape);
+        await launcher.click();
+        await dialog.getByText('Unavailable',{exact:true}).waitFor();
         await page.route('**/api/ask/conversations/saved', r=>r.fulfill({json:{
           conversation:{id:'saved',companyId:'co'},
           messages:['first','second'].map(id=>({id,role:'assistant',text:id,runId:id,result:{type:'report',report:{title:id+' report',metrics:[],tables:[],charts:[]}}}))
@@ -146,7 +204,7 @@ test('global Ask opens without navigating away, restores focus and fits desktop 
         await dialog.getByRole('button',{name:'Back to conversation'}).click();
         await page.goto(url);
         await dialog.getByText('first report',{exact:true}).first().waitFor();
-        assert.equal(sends,1);
+        assert.equal(sends,3);
         await page.goto(base+'/?kiosk');
         await page.getByLabel('Unsaved repair').waitFor();
         assert.equal(await launcher.count(),0);
