@@ -69,6 +69,7 @@ test('global Ask opens without navigating away, restores focus and fits desktop 
         await page.waitForFunction(()=>document.activeElement?.matches('.ask-assistant-launcher'));
         assert.deepEqual(await page.evaluate(()=>window.motion), ['ask-expand','ask-expand']);
         await page.emulateMedia({reducedMotion:'reduce'});
+        await page.clock.install();
         await page.reload();
         await launcher.waitFor();
         await page.route('**/api/ask/conversations?*', route => route.fulfill({status:503,json:{error:'Unavailable'}}),{times:1});
@@ -95,7 +96,24 @@ test('global Ask opens without navigating away, restores focus and fits desktop 
         await dialog.waitFor({state:'hidden'});
         await launcher.click();
         assert.equal(await question.inputValue(),'Show overdue inspections');
+        // Hold browser time still through all three jobs, including mobile reopen.
+        // A busy runner must not determine how many status polls the fixture sees.
+        await page.clock.pauseAt(new Date(Date.now()+60000));
+        const polls=[];
+        page.on('request',request=>{
+          const path=new URL(request.url()).pathname;
+          if (path.startsWith('/api/ask/runs/')) polls.push(path.split('/').at(-1));
+        });
         let sends=0, done=false;
+        const completePoll=async id=>{
+          assert.equal(polls.length,sends-1);
+          done=true;
+          await Promise.all([
+            page.waitForRequest('**/api/ask/runs/'+id),
+            page.clock.fastForward(1000),
+          ]);
+          assert.equal(polls.at(-1),id);
+        };
         const run=()=>({id:['job','reportJob','unavailableJob'][sends-1],conversationId:'thread',status:!done?'working':sends===3?'partially_complete':'complete'});
         await page.route('**/api/ask/conversations', r=>r.fulfill({json:{conversation:{id:'thread',companyId:'co'}}}));
         await page.route('**/api/ask/conversations/thread/messages', r=>{
@@ -132,9 +150,9 @@ test('global Ask opens without navigating away, restores focus and fits desktop 
           return r.fallback();
         },{times:1});
         const refresh=page.waitForRequest('**/api/ask/conversations/thread');
-        done=true;
-        await refresh;
-        await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+        await Promise.all([completePoll('job'),refresh]);
+        // Let two animation frames render while the answer is still withheld.
+        await page.clock.runFor(48);
         const pendingAnswer=await launcher.getAttribute('aria-busy');
         finish();
         assert.equal(pendingAnswer,'true');
@@ -160,7 +178,7 @@ test('global Ask opens without navigating away, restores focus and fits desktop 
         await minimize.click();
         await dialog.waitFor({state:'hidden'});
         assert.equal(await badge.count(),0);
-        done=true;
+        await completePoll('reportJob');
         await badge.waitFor();
         assert.equal(await badge.evaluate(el=>el.childElementCount),0);
         assert.equal(await badge.evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(6, 154, 93)');
@@ -185,12 +203,13 @@ test('global Ask opens without navigating away, restores focus and fits desktop 
         await minimize.click();
         await dialog.waitFor({state:'hidden'});
         await launcher.locator('.ask-activity').waitFor();
-        done=true;
+        await completePoll('unavailableJob');
         await launcher.locator('.ask-activity').waitFor({state:'detached'});
         assert.equal(await badge.count(),0);
         assert.equal(await iconShape(),chatShape);
         await launcher.click();
         await dialog.getByText('Unavailable',{exact:true}).waitFor();
+        await page.clock.resume();
         await page.route('**/api/ask/conversations/saved', r=>r.fulfill({json:{
           conversation:{id:'saved',companyId:'co'},
           messages:['first','second'].map(id=>({id,role:'assistant',text:id,runId:id,result:{type:'report',report:{title:id+' report',metrics:[],tables:[],charts:[]}}}))
@@ -204,6 +223,7 @@ test('global Ask opens without navigating away, restores focus and fits desktop 
         await dialog.getByRole('button',{name:'Back to conversation'}).click();
         await page.goto(url);
         await dialog.getByText('first report',{exact:true}).first().waitFor();
+        assert.deepEqual(polls,['job','reportJob','unavailableJob']);
         assert.equal(sends,3);
         await page.goto(base+'/?kiosk');
         await page.getByLabel('Unsaved repair').waitFor();

@@ -9,22 +9,17 @@ Fixed history retains the original ID and evidence. Reopen an ID if it returns.
 OPEN FINDINGS
 =============
 
-F-20261220-ASKSTOCKYARD01 — Pomona stock failed on mobile staging
-Awaiting staging verification Dec 21. Observed Dec 20 on 59e10da. “Show stock on hand by part at Pomona shop.”
-failed with ASK_PROVIDER_INVALID on touch Chromium 390×844 and offered
-Retry. “What about Chino shop?” then asked which topic. One attempt each.
-Desktop returned the expected one Pomona part and seven Chino parts.
-Investigate provider output validation and context after a failure. Cause
-unconfirmed. See /tmp/jobyard20/pomona-chat-390.png, switch-390.json and
-attempts.json. No stock data changed.
-Use guided current stock by part for one named yard and context-aware
-yard changes. Resolve the new name through normal access checks. Recover
-only the topic of an immediately preceding invalid request in a new chat.
-node --test src/server/modules/ask/ask-provider.test.js reproduced lost
-scope and invalid dates, then passed 26/26. npm run test:ask:db reproduced
-the absent failed prompt snapshot and passed after the repository fix.
-The original provider payload was unavailable, so the specific invalid
-field or termination reason from staging is unknown.
+F-20261221-ASKBROWSERTIME01 — Local browser timing instability
+Awaiting verification Dec 21. Local Chromium /tmp/stockyard20/local and local3 timed out
+after 4s at ask-assistant.browser.test.js lines 134 and 189 respectively.
+Combined rerun local2 and isolated ui passed without test changes. No
+staging failure observed. Investigate timing under load separately.
+The fixture switched completion flags while the next status check depended
+on browser timer scheduling. Pausing the clock reproduced both 4s failures
+with node --test --test-name-pattern='global Ask' frontend/src/app/ask-assistant.browser.test.js
+(/tmp/askclock21/red and red2). Explicitly advance each one-second poll,
+assert exact requests and resume before navigation. Same check passed both
+widths in green3. No product timeout changes.
 
 F-20261220-INLINEREVIEW01 — Review invoice lost the purchase order comparison
 Awaiting verification on staging. Dec 20, 2026. Staging QA-BILLPANE-1220.pdf
@@ -408,6 +403,28 @@ and wider offline workflow guidance. Unknown workflows still clarify safely.
 
 FIXED HISTORY
 =============
+
+F-20261220-ASKSTOCKYARD01 — Pomona stock failed on mobile staging
+Fixed on staging 16132a9 Dec 21. Observed Dec 20 on 59e10da. “Show stock on hand by part at Pomona shop.”
+failed with ASK_PROVIDER_INVALID on touch Chromium 390×844 and offered
+Retry. “What about Chino shop?” then asked which topic. One attempt each.
+Desktop returned the expected one Pomona part and seven Chino parts.
+Investigate provider output validation and context after a failure. Cause
+unconfirmed. See /tmp/jobyard20/pomona-chat-390.png, switch-390.json and
+attempts.json. No stock data changed.
+Use guided current stock by part for one named yard and context-aware
+yard changes. Resolve the new name through normal access checks. Recover
+only the topic of an immediately preceding invalid request in a new chat.
+node --test src/server/modules/ask/ask-provider.test.js reproduced lost
+scope and invalid dates, then passed 26/26. npm run test:ask:db reproduced
+the absent failed prompt snapshot and passed after the repository fix.
+The original provider payload was unavailable, so the specific invalid
+field or termination reason from staging is unknown.
+Original pair sent first in the same chat on 1440×900 and touch-emulated
+390×844 returned Pomona 2 ea, then Chino 20 ea and 21 gal across seven
+parts. Every row, unit and total matched the database. 12/12 first runs
+passed, including saved chat and ready links. See /tmp/stockyard20/outcome.
+Recovery after an invalid response was tested locally, not forced on staging.
 
 F-20261220-ASKJOBYARD01 — Chino workorder count requested clarification
 Fixed Dec 20 staging 59e10da. Staging 739304b signed-in desktop 1440×900 with live AI.

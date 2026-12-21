@@ -2624,3 +2624,14 @@ Both inspection switches passed. Ten of twelve first attempts passed.
 Mobile Pomona stock and its dependent follow-up missed expected reports
 (F-20261220-ASKSTOCKYARD01). Read-only source snapshots matched before
 and after. See /tmp/jobyard20/outcome and Ask-yards-59e10da.html.
+
+## 2026-12-21 — Stock by yard, Railway staging 16132a9
+
+F-20261220-ASKSTOCKYARD01 passed on desktop and emulated mobile Chromium.
+Live AI and read-only staging source comparisons, 12/12 with one submission
+and one worker attempt each. Pomona returned two units of DEMO-FS19915.
+The Chino follow-up returned three of that part among seven parts totaling
+20 ea and 21 gal. Stock notifications, links, history, Chino workorders and
+overdue inspection switches matched expectations. No source changes detected.
+See /tmp/stockyard20/outcome and Ask-yards-16132a9.html. Separate local
+browser timing concern recorded in F-20261221-ASKBROWSERTIME01.
