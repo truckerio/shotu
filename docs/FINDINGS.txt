@@ -9,6 +9,21 @@ Fixed history retains the original ID and evidence. Reopen an ID if it returns.
 OPEN FINDINGS
 =============
 
+F-20261220-ASKDUEYARD01 — Yard-specific overdue inspection question classified as help
+Awaiting staging verification Dec 20. On staging 2044c5b office desktop 1440×900 the first request
+“Which inspections are overdue by vehicle at DEMO — Pomona shop in December 2026?”
+selected only Pomona but asked which report to use. The identical question in
+390×844 touch Chromium returned the correct empty report. One submission and
+one worker attempt each. Source checks show zero matching inspections. See
+/tmp/askyard20/zero-{1440,390}.json and zero-chat-1440.png. Related to ASKDUE02.
+The direct match in ask-provider.js covers the unqualified form. A named yard
+can go to general interpretation and the classified-help data-question fallback
+in ask-help.service.js. Explicit single-yard overdue-by-vehicle questions now retain the requested
+metric, month and yard through authorized entity resolution. Mixed scope
+and additional filters stay on the general planner.
+node --test src/server/modules/ask/ask-provider.test.js reproduced help
+instead of report before the fix, then passed 19/19. Hosted retest pending.
+
 F-20261220-INLINEREVIEW01 — Review invoice lost the purchase order comparison
 Awaiting verification on staging. Dec 20, 2026. Staging QA-BILLPANE-1220.pdf
 opened a separate review workspace with no purchasing panes. The draft button

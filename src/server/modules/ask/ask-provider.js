@@ -84,22 +84,25 @@ const guidedScopeSchema = {
   type:'object', additionalProperties:false, required:guidedScopeFields,
   properties:Object.fromEntries(guidedScopeFields.map(key=>[key,typedReportSchema.properties[key]])),
 };
-// Only complete, unqualified requests have the same fixed intent as the picker.
-// Keep shop, asset, comparison and other qualifiers on the full planner.
+// One explicit yard can use the same fixed report intent as the picker.
+// Pass its name through normal authorized entity resolution, never as an ID.
 function overdueByVehicle(question, period) {
-  const match = /^(?:which inspections are overdue|(?:(?:show|give|list)(?: me)? )?overdue inspections) by vehicle(?: (?:in|for) ([a-z]+) (\d{4}))?[?.!]?$/i.exec(question.trim());
+  const match = /^(?:which inspections are overdue|(?:(?:show|give|list)(?: me)? )?overdue inspections) by vehicle(?: at (?<location>[\p{L}\p{N}][\p{L}\p{N} .’'–—-]{0,112} (?:shop|yard)))?(?: (?:in|for) (?<month>[a-z]+) (?<year>\d{4}))?[?.!]?$/iu.exec(question.trim());
   if (!match) return null;
-  if (match[1]) {
+  const {location,month:monthName,year} = match.groups;
+  // Relative references, multiple locations and extra filters need the full planner.
+  if (location && /\b(?:this|that|my|our|all|current|selected|same|and|or|vs|versus|except|excluding|only|for|with|compare|compared)\b/i.test(location)) return null;
+  if (monthName) {
     const months = 'january february march april may june july august september october november december'.split(' ');
-    const month = months.indexOf(match[1].toLowerCase()) + 1;
+    const month = months.indexOf(monthName.toLowerCase()) + 1;
     if (!month) return null;
-    const from = match[2]+'-'+String(month).padStart(2,'0')+'-01';
+    const from = year+'-'+String(month).padStart(2,'0')+'-01';
     const end = new Date(from);
     end.setUTCMonth(month, 0);
     period = {from,to:end.toISOString().slice(0,10)};
   }
   if (!reportPeriod.safeParse(period).success) return null;
-  return {draft:question,metric:'inspection_due_count',groupBy:['vehicle'],period};
+  return {draft:question,metric:'inspection_due_count',groupBy:['vehicle'],period,location};
 }
 
 function guidedReport(question) {
@@ -167,11 +170,11 @@ export async function interpretAsk({question,attention,previousPlan,period,initi
       if (type!=='report') return {intent:type,...intent};
       value={intent:type,...intent};
     } else value=legacy.data;
-    // A fixed request has no additional filter overrides. The resolved
-    // scope wins, and the pricing service owns the currency question.
+    // Keep the explicit report scope even if the model suggests another filter.
     if (guided && !clarificationContext && reportPeriod.safeParse(period).success &&
         (guided.metric === 'inspection_due_count' || /^(?:(?:show|give|make|create|generate|build)(?: me)? )?(?:a |my |our |all )?(?:(?:inventory|stock)(?: reports?)?|(?:(?:(?:purchase|part|unit) )?(?:prices?|pricing|price history) )?reports?)[?.!]?$/i.test(guided.draft.trim()))) {
-      return {...value,period,currency:currency || null,entitySearch:[],order:null,comparisonPeriod:null,clarification:null};
+      const entitySearch = direct?.location ? [{kind:'location',text:direct.location}] : [];
+      return {...value,period,currency:currency || null,entitySearch,order:null,comparisonPeriod:null,clarification:null};
     }
     if (value.clarification) {
       for (const metric of metrics) {

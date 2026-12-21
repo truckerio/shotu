@@ -2598,3 +2598,8 @@ remains separate. A repeat staging credential check returned invalid_api_key.
 
 - User requested an uncluttered chat and yard selection through conversation. F-20261220-ASKPANEL01. Removed the company picker, shortened scope to one line and added editable question suggestions. New questions with a yard in another authorized company open a separate conversation. Shared yard names require a company name. History can reopen earlier conversations across authorized companies.
 - Local Chromium fixtures at 1440, 390 and 320 checked button alignment and size, draft editing, duplicate names, switching companies, history, mixed-company prevention and supplier names. No hosted, real AI or physical-device test for this revision.
+
+## 2026-12-20 — Named yard staging audit
+
+- Railway 2044c5b, real staging AI, signed-in office demo company, 1440×900 and emulated 390×844. Each layout opened the new panel, filled a suggestion, opened a completed notification, switched stock from Pomona to Chino in one conversation, opened report links and restored the original from History. Both returned three Chino overdue vehicles and 14 Chino workorders. Pomona stock had one item versus seven at Chino. All quantities and status groups matched unchanged staging extracts.
+- Eight conversations, ten submissions and ten worker attempts. Nine matching reports. Desktop requested clarification for a complete Pomona overdue question. See F-20261220-ASKDUEYARD01 and /tmp/askyard20/outcome. Multi-company switching had local fixture coverage only. No physical phone used.

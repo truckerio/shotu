@@ -240,3 +240,44 @@ test('direct overdue inspection questions preserve unresolved shop filters', asy
   assert.deepEqual(result.entitySearch,intent.entitySearch);
   assert.equal(result.clarification,intent.clarification);
 });
+
+test('overdue inspections by vehicle at a named yard keep the requested shop and month on the first call', async () => {
+  const period = {from:'2026-11-01',to:'2026-11-30'};
+  for (const [question,location,expected] of [
+    ['Which inspections are overdue by vehicle at DEMO — Pomona shop in December 2026?', 'DEMO — Pomona shop', {from:'2026-12-01',to:'2026-12-31'}],
+    ['Which inspections are overdue by vehicle at Chino shop in December 2026?', 'Chino shop', {from:'2026-12-01',to:'2026-12-31'}],
+    ['Show overdue inspections by vehicle at North Yard', 'North Yard', period],
+  ]) {
+    let calls=0;
+    const result = await interpretAsk({question,period}, {
+      env:{OPENAI_API_KEY:'test'},
+      fetchImpl:async (_url,request) => {
+        calls++;
+        const schema=JSON.parse(request.body).text.format.schema;
+        // Reproduce the help classification when the provider gets to pick the intent.
+        const output=schema.properties.intent ? {intent:{type:'help',topic:null}} : {
+          entitySearch:[{kind:'location',text:'Other shop'}],period,currency:null,order:null,
+          comparisonPeriod:null,clarification:'Which report?'
+        };
+        return new Response(JSON.stringify({output_text:JSON.stringify(output)}));
+      },
+    });
+    assert.equal(calls,1);
+    assert.equal(result.intent,'report');
+    assert.equal(result.clarification,null);
+    assert.deepEqual(result.metrics,['inspection_due_count']);
+    assert.deepEqual(result.groupBy,['vehicle']);
+    assert.deepEqual(result.entitySearch,[{kind:'location',text:location}]);
+    assert.deepEqual(result.period,expected);
+  }
+});
+
+test('overdue inspection routing leaves mixed yards and extra filters on the full planner', async () => {
+  for (const suffix of ['at this shop', 'at North Yard and South Yard', 'at Chino shop for trucks', 'at Chino shop compared with last year']) {
+    const result = await interpretAsk({question:'Which inspections are overdue by vehicle '+suffix+'?',period:{from:'2026-12-01',to:'2026-12-31'}}, {
+      env:{OPENAI_API_KEY:'test'},
+      fetchImpl:async () => new Response(JSON.stringify({output_text:JSON.stringify({intent:{type:'help',topic:null}})})),
+    });
+    assert.equal(result.intent,'help',suffix);
+  }
+});
