@@ -7,6 +7,7 @@ import { Button } from "../../components/ui/Button.jsx";
 import { Checkbox } from "../../components/ui/Checkbox.jsx";
 import { UploadDialog, UploadDropzone } from "../../components/ui/UploadDialog.jsx";
 import { api } from "../../lib/api.js";
+import { InvoiceReviewPaper } from "./InvoiceReviewPaper.jsx";
 import { InvoiceDocumentViewer } from "./InvoiceDocumentViewer.jsx";
 import { InvoiceHistoryPanel } from "./InvoiceHistoryPanel.jsx";
 import { PhysicalReceiptConfirmation } from "./PhysicalReceiptConfirmation.jsx";
@@ -147,14 +148,14 @@ function ReviewSection({ sectionId, title, summary, issueCount = 0, status = "",
   );
 }
 
-export function InvoiceExtractionWorkspace({ embedded = false, availableLocations, initialLocationId = "", initialRunId = "", uploadOpen: controlledUploadOpen, onUploadOpenChange, onContextChange }) {
+export function InvoiceExtractionWorkspace({ embedded = false, inlineReview, availableLocations, initialLocationId = "", initialRunId = "", uploadOpen: controlledUploadOpen, onUploadOpenChange, onContextChange }) {
   const [locations, setLocations] = useState(() => Array.isArray(availableLocations) ? availableLocations : []);
   const [locationId, setLocationId] = useState("");
   const [uploads, setUploads] = useState([]);
   const [batchRuns, setBatchRuns] = useState([]);
   const [batchIndex, setBatchIndex] = useState(0);
-  const [run, setRun] = useState(null);
-  const [draft, setDraft] = useState(null);
+  const [run, setRun] = useState(inlineReview?.run ?? null);
+  const [draft, setDraft] = useState(inlineReview?.run.draft ?? null);
   const [busy, setBusy] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -201,6 +202,13 @@ export function InvoiceExtractionWorkspace({ embedded = false, availableLocation
     onUploadOpenChange?.(open);
   }
 
+  useEffect(() => {
+    if (!reviewDirty) return;
+    const warn = (event) => { event.preventDefault(); event.returnValue = true; };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [reviewDirty]);
+
   const reviewContextLabel = String(draft?.invoiceNumber?.value || run?.fileName || "Invoice review").trim();
 
   useEffect(() => {
@@ -217,6 +225,7 @@ export function InvoiceExtractionWorkspace({ embedded = false, availableLocation
   }, [Boolean(draft), uploadOpen]);
 
   useEffect(() => {
+    if (inlineReview) return;
     if (Array.isArray(availableLocations)) {
       setLocations(availableLocations);
       setLocationId((current) => (
@@ -431,6 +440,7 @@ export function InvoiceExtractionWorkspace({ embedded = false, availableLocation
   }
 
   function discardBatch() {
+    if (inlineReview) return inlineReview.onCancel();
     batchTokenRef.current = crypto.randomUUID();
     if (fileInputRef.current) fileInputRef.current.value = "";
     setUploads([]);
@@ -622,6 +632,7 @@ export function InvoiceExtractionWorkspace({ embedded = false, availableLocation
           approveLearning,
         }),
       });
+      if (inlineReview) return inlineReview.onApproved(result.run);
       const updatedBatchRuns = batchRunsRef.current.map((entry) => entry.run.id === run.id ? { ...entry, run: result.run } : entry);
       setBatchRuns(updatedBatchRuns);
       batchRunsRef.current = updatedBatchRuns;
@@ -660,6 +671,7 @@ export function InvoiceExtractionWorkspace({ embedded = false, availableLocation
         body: JSON.stringify({ idempotencyKey: `reextract-${crypto.randomUUID()}` }),
       });
       const completedRun = await waitForCompletedRun(result.run);
+      if (inlineReview) return inlineReview.onReextracted(completedRun);
       const entry = { uploadId: "", fileName: completedRun.fileName, run: completedRun };
       setUploads([]);
       setBatchRuns([entry]);
@@ -851,6 +863,46 @@ export function InvoiceExtractionWorkspace({ embedded = false, availableLocation
   );
 
   if (draft) {
+    const renderCatalog = (line, lineNumber) => <div className="invoice-line-catalog-tools">
+      <PartCatalogCombobox locationId={run.locationId || locationId}
+        purpose="master_match" value={catalogQueries[line.id] ?? String(line.partNumber.value || "")}
+        onChange={(value) => setCatalogQueries((current) => ({ ...current, [line.id]: value }))}
+        onSelect={(part) => useCatalogPart(line.id, part)} label="Inventory part" inputAriaLabel={`Find inventory part for invoice line ${lineNumber}`}
+        placeholder="Find existing inventory part" catalogEndpoint="/api/office/inventory/catalog" resultLimit={12} popupAriaLabel={`Inventory parts for invoice line ${lineNumber}`} />
+      <Button type="button" onClick={() => setCreatePartLineId(line.id)}>Create new part</Button>
+      <small>Choose an existing part or create one. Review save and inventory receipt remain separate.</small>
+    </div>;
+    const sourceLine = draft.lines.find((line) => line.id === createPartLineId);
+    const createPartDialog = sourceLine ? <CreateInventoryPartDialog
+      locationId={run.locationId || locationId}
+      defaults={{ partNumber: sourceLine.partNumber.value, description: sourceLine.description.value, uomCode: sourceLine.unitOfMeasure.value }}
+      onClose={() => setCreatePartLineId("")}
+      onCreated={(part) => useCatalogPart(sourceLine.id, part)}
+    /> : null;
+    const reviewActions = <footer className="invoice-review-actions">
+          <details className="invoice-learning-option">
+            <summary>Learning preference</summary>
+            <label className="invoice-learning-choice"><Checkbox checked={approveLearning} onChange={(event) => { reviewKeyRef.current = ""; setReviewDirty(true); setApproveLearning(event.target.checked); }} /><span>Use my corrections to improve future invoice extraction</span></label>
+          </details>
+          <div className="invoice-review-primary">
+            <span>Saves review only · Inventory stays unchanged</span>
+            <Button type="button" onClick={clearBatch} disabled={Boolean(busy)}>Cancel</Button>
+            <Button type="button" variant="primary" icon={busy === "review" ? LoadingRefreshIcon : CheckCircle} onClick={approve} disabled={Boolean(busy)}>Approve review</Button>
+          </div>
+    </footer>;
+    if ((inlineReview || embedded) && run.status !== "reviewed") {
+      const paper = <InvoiceReviewPaper key={run.id} draft={draft} busy={Boolean(busy)}
+        fileName={run.fileName || inlineReview?.fileName} sourceUrl={inlineReview?.sourceUrl || displayedPreviewUrl}
+        mimeType={activeFile?.type || run.mimeType} updateHeader={updateHeader} updateLine={updateLine}
+        addLine={addInvoiceLine} removeLine={setRemoveLineId} catalog={renderCatalog} inventoryFacts={invoiceInventoryFacts}
+        actions={reviewActions} error={error} message={message}
+        reextract={run.sourceAvailable ? <Button onClick={() => setReextractOpen(true)}>Re-extract</Button> : null} />;
+      return <>{leaveReviewDialog}{removeLineDialog}{createPartDialog}{reextractDialog}
+        {inlineReview ? paper : <section className="inbound-invoice-document invoice-paper-stage">
+          <article className="purchase-order-document" aria-label="Supplier invoice">{paper}</article>
+        </section>}
+      </>;
+    }
     const billReviewOnly = !invoiceAllowsPhysicalReceipt(run);
     const deliveryComplete = invoiceFullyReceived;
     const deliveryReversed = receipt?.status === "reversed";
@@ -919,7 +971,7 @@ export function InvoiceExtractionWorkspace({ embedded = false, availableLocation
                   return <article className={`invoice-line-row${active ? " is-active" : ""}${needsReview ? " has-issues" : ""}`} key={line.id}>
                     <div className="invoice-line-row-heading"><button type="button" className="invoice-line-summary" aria-expanded={active} aria-controls={`invoice-line-editor-${line.id}`} onClick={() => setActiveLineId(active ? "" : line.id)}><span><strong>Line {lineNumber} · {reviewValue(line.partNumber, "No part number")}</strong><small>{reviewValue(line.description, "No description")}</small></span><span className="invoice-line-quantity">{line.quantity.value ?? "—"} {reviewValue(line.unitOfMeasure, "")}</span><span className="invoice-line-total">{reviewAmount(line.lineTotal, reviewValue(draft.currency, ""))}</span><span className={`invoice-line-state${needsReview ? " has-issues" : ""}${financialOffset && !needsReview ? " is-financial" : ""}`}>{needsReview ? "Review" : financialOffset ? "No stock" : "Ready"}</span><span className="invoice-line-edit">{active ? "Close" : run.status === "reviewed" ? "View" : "Edit"}</span></button>{run.status !== "reviewed" ? <Button type="button" icon={Trash01} className="invoice-line-remove-action" onClick={() => setRemoveLineId(line.id)} aria-label={`Remove invoice line ${lineNumber}`}>Remove</Button> : null}</div>
                     {financialOffset ? <p className="invoice-line-financial-note">Financial charge/credit offset with line {Number(invoiceInventoryFacts[lineNumber - 1]?.offsetLineIndex) + 1} · excluded from inventory</p> : null}
-                    {active ? <fieldset id={`invoice-line-editor-${line.id}`} className="invoice-line-card"><legend>Line {lineNumber} editor</legend>{run.status !== "reviewed" ? <div className="invoice-line-catalog-tools"><PartCatalogCombobox locationId={run.locationId || locationId} purpose="master_match" value={catalogQueries[line.id] ?? String(line.partNumber.value || "")} onChange={(value) => setCatalogQueries((current) => ({ ...current, [line.id]: value }))} onSelect={(part) => useCatalogPart(line.id, part)} label="Inventory part" inputAriaLabel={`Find inventory part for invoice line ${lineNumber}`} placeholder="Find existing inventory part" catalogEndpoint="/api/office/inventory/catalog" resultLimit={12} popupAriaLabel={`Inventory parts for invoice line ${lineNumber}`} /><Button type="button" onClick={() => setCreatePartLineId(line.id)}>Create new part</Button><small>Choose an existing part or create one. Review save and inventory receipt remain separate.</small></div> : null}{["partNumber", "description", "quantity", "unitOfMeasure", "unitPrice", "lineTotal"].map((name) => { const label = { partNumber: "Part number", description: "Description", quantity: "Quantity", unitOfMeasure: "Unit", unitPrice: "Unit price", lineTotal: "Line total" }[name]; const type = ["quantity", "unitPrice", "lineTotal"].includes(name) ? "number" : "text"; return <label key={name} className={line[name].confidence < 90 ? "needs-review" : ""}><span>{label}</span><input type={type} step={type === "number" ? "0.001" : undefined} value={line[name].value ?? ""} readOnly={run.status === "reviewed"} onChange={(event) => updateLine(line.id, name, event.target.value, type)} /><Confidence field={line[name]} /></label>; })}</fieldset> : null}
+                    {active ? <fieldset id={`invoice-line-editor-${line.id}`} className="invoice-line-card"><legend>Line {lineNumber} editor</legend>{run.status !== "reviewed" ? renderCatalog(line, lineNumber) : null}{["partNumber", "description", "quantity", "unitOfMeasure", "unitPrice", "lineTotal"].map((name) => { const label = { partNumber: "Part number", description: "Description", quantity: "Quantity", unitOfMeasure: "Unit", unitPrice: "Unit price", lineTotal: "Line total" }[name]; const type = ["quantity", "unitPrice", "lineTotal"].includes(name) ? "number" : "text"; return <label key={name} className={line[name].confidence < 90 ? "needs-review" : ""}><span>{label}</span><input type={type} step={type === "number" ? "0.001" : undefined} value={line[name].value ?? ""} readOnly={run.status === "reviewed"} onChange={(event) => updateLine(line.id, name, event.target.value, type)} /><Confidence field={line[name]} /></label>; })}</fieldset> : null}
                   </article>;
                 })}</div>
               </ReviewSection>;
@@ -929,27 +981,8 @@ export function InvoiceExtractionWorkspace({ embedded = false, availableLocation
                 {billReviewOnly ? <p role="status">This bill was uploaded after purchase order receiving. Review its details here; record any additional delivery through the purchase order.</p> : deliveryPending ? <PhysicalReceiptConfirmation receiptEpisode={receiptEpisode} busy={busy === "receive"} disabled={Boolean(busy) && busy !== "receive"} runId={run.id} runVersion={run.version} draft={draft} suggestion={purchaseOrderSuggestion} suggestionLoading={purchaseOrderSuggestionLoading} suggestionError={purchaseOrderSuggestionError} onRetrySuggestions={() => setPurchaseOrderSuggestionReload((value) => value + 1)} positions={receiptPositions} positionLoading={receiptPositionsLoading} positionError={receiptPositionsError} onRetryPositions={() => setReceiptPositionsReload((value) => value + 1)} onConfirm={confirmPhysicalReceipt} /> : deliveryComplete ? <p className="invoice-review-complete">All invoice quantities received</p> : deliveryReversed ? <p className="invoice-review-reversed">Receipt reversed · Inventory not added</p> : null}
               </ReviewSection>;
             })}
-            {createPartLineId ? (() => {
-              const sourceLine = draft.lines.find((line) => line.id === createPartLineId);
-              return sourceLine ? <CreateInventoryPartDialog
-                locationId={run.locationId || locationId}
-                defaults={{ partNumber: sourceLine.partNumber.value, description: sourceLine.description.value, uomCode: sourceLine.unitOfMeasure.value }}
-                onClose={() => setCreatePartLineId("")}
-                onCreated={(part) => useCatalogPart(sourceLine.id, part)}
-              /> : null;
-            })() : null}
-            {run.status !== "reviewed" ? <footer className="invoice-review-actions">
-              <>
-                  <details className="invoice-learning-option">
-                    <summary>Learning preference</summary>
-                    <label className="invoice-learning-choice"><Checkbox checked={approveLearning} onChange={(event) => { reviewKeyRef.current = ""; setReviewDirty(true); setApproveLearning(event.target.checked); }} /><span>Use my corrections to improve future invoice extraction</span></label>
-                  </details>
-                  <div className="invoice-review-primary">
-                    <span>Saves review only · Inventory stays unchanged</span>
-                    <Button type="button" variant="primary" icon={busy === "review" ? LoadingRefreshIcon : CheckCircle} onClick={approve} disabled={Boolean(busy)}>Approve review</Button>
-                  </div>
-              </>
-            </footer> : null}
+            {createPartDialog}
+            {run.status !== "reviewed" ? reviewActions : null}
           </div>
         </div>
       </section></>

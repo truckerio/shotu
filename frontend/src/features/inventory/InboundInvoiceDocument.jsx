@@ -4,6 +4,7 @@ import { Button } from "../../components/ui/Button.jsx";
 import { OperationalDataCell, OperationalDataRow, OperationalDataTable } from "../../components/ui/OperationalDataTable.jsx";
 import { Dropdown } from "../../components/forms/Dropdown.jsx";
 import { invoiceDocumentChoices, invoiceDocumentState, invoiceField, invoiceNumber, invoiceQuantity, preferredInvoiceChoice } from "./inbound-invoice-document-model.js";
+import { InvoiceExtractionWorkspace } from "../office/InvoiceExtractionWorkspace.jsx";
 import { InvoiceDocumentViewer } from "../office/InvoiceDocumentViewer.jsx";
 import "../office/invoice-extraction.css";
 import "./purchase-order-document.css";
@@ -11,12 +12,13 @@ import "./inbound-invoice-document.css";
 
 const lineColumns = [{ id: "part", label: "Part", isRowHeader: true }, { id: "quantity", label: "Qty" }, { id: "price", label: "Unit price" }, { id: "amount", label: "Amount" }];
 
-export function InboundInvoiceDocument({ item, refreshKey = 0, onOpenInvoice, onUploadInvoice, uploadControl }) {
+export function InboundInvoiceDocument({ item, refreshKey = 0, onOpenInvoice, onReviewChange, onReviewed, onUploadInvoice, uploadControl }) {
   const identity = `${item.locationId}:${item.id}:${item.selectedDelivery?.id || ""}`;
   const [evidence, setEvidence] = useState(null);
   const [selection, setSelection] = useState(null);
   const [extraction, setExtraction] = useState(null);
   const [previewUrl, setPreviewUrl] = useState("");
+  const [editing, setEditing] = useState(null);
   const [reload, setReload] = useState(0);
   const [preparing, setPreparing] = useState(false);
   const [prepareError, setPrepareError] = useState("");
@@ -50,6 +52,7 @@ export function InboundInvoiceDocument({ item, refreshKey = 0, onOpenInvoice, on
 
   const currentExtraction = extraction?.identity === identity && extraction.id === runId ? extraction : null;
   const run = currentExtraction?.run;
+  const editingBill = editing?.identity === identity && editing?.id === runId;
   const draft = run?.draft;
   const state = invoiceDocumentState(run);
   const documentTitle = invoiceField(draft?.documentType) === "credit_memo" ? "Supplier credit memo" : invoiceField(draft?.documentType) === "unknown" ? "Supplier document" : "Supplier invoice";
@@ -69,11 +72,21 @@ export function InboundInvoiceDocument({ item, refreshKey = 0, onOpenInvoice, on
   }
   const loading = !currentEvidence || currentEvidence.loading || (runId && (!currentExtraction || currentExtraction.loading));
   return <section className="inbound-invoice-document" aria-label="Uploaded supplier invoice">
-    {uploadControl ? <div className="inbound-invoice-upload-control">{uploadControl}</div> : null}
-    {choices.length > 1 ? <label className="inbound-invoice-choice"><span>Bill</span><Dropdown aria-label="Supplier bill" value={choice?.key || ""} onChange={(event) => { setPreviewUrl(""); setSelection({ identity, key: event.target.value }); setPrepareError(""); }}>{choices.map((entry, index) => <option value={entry.key} key={entry.key}>{entry.fileName || `Bill ${index + 1}`}</option>)}</Dropdown></label> : null}
+    {!editingBill && uploadControl ? <div className="inbound-invoice-upload-control">{uploadControl}</div> : null}
+    {!editingBill && choices.length > 1 ? <label className="inbound-invoice-choice"><span>Bill</span><Dropdown aria-label="Supplier bill" value={choice?.key || ""} onChange={(event) => { setPreviewUrl(""); setSelection({ identity, key: event.target.value }); setPrepareError(""); }}>{choices.map((entry, index) => <option value={entry.key} key={entry.key}>{entry.fileName || `Bill ${index + 1}`}</option>)}</Dropdown></label> : null}
     {currentEvidence?.error ? <p role="alert" className="inbound-invoice-error">{currentEvidence.error} <Button onClick={() => setReload((value) => value + 1)}>Retry</Button></p> : null}
     {currentExtraction?.error ? <p role="alert" className="inbound-invoice-error">{currentExtraction.error} <Button onClick={() => setReload((value) => value + 1)}>Retry</Button></p> : null}
     <article className="purchase-order-document" aria-label={state === "ready" ? `Supplier invoice ${read("invoiceNumber") || "number not read"}` : "Supplier bill"}>
+      {editingBill ? <InvoiceExtractionWorkspace key={runId} onContextChange={onReviewChange} inlineReview={{
+        run: editing.run, sourceUrl, fileName,
+        onReextracted: (nextRun) => onOpenInvoice(nextRun.id, item.locationId),
+        onCancel: () => setEditing(null),
+        onApproved: (saved) => {
+          setExtraction({ identity, id: runId, run: saved, loading: false, error: "" });
+          setEditing(null);
+          onReviewed?.();
+        },
+      }} /> : <>
       <header className="purchase-order-document-header"><div><p className="purchase-order-document-kicker">{choice ? documentTitle : "Delivery"}</p><h3>{state === "ready" ? read("invoiceNumber") || "Number not read" : choice ? "Uploaded bill" : item.selectedDelivery?.reference || item.poNumber || "Delivery"}</h3></div>{run ? <span className={`inbound-invoice-state is-${state}`}>{state === "processing" ? "Reading bill" : state === "failed" ? "Could not read" : run.status === "reviewed" ? "Reviewed" : "Needs review"}</span> : null}</header>
       {choice ? <div className="inbound-invoice-source">
         <span>{fileName}</span>
@@ -101,7 +114,12 @@ export function InboundInvoiceDocument({ item, refreshKey = 0, onOpenInvoice, on
         </> : choice ? <div className="inbound-invoice-message"><p>{choice.billId ? "This bill is attached, but its invoice details have not been read yet." : "No invoice details are available yet."}</p>{choice.billId && !runId ? <Button onClick={prepareBill} disabled={preparing}>{preparing ? "Preparing bill…" : "Read uploaded bill"}</Button> : null}</div>
           : !currentEvidence?.error ? <div className="inbound-invoice-message"><p>No supplier bill is attached to this delivery.</p>{onUploadInvoice && !uploadControl ? <Button onClick={() => onUploadInvoice(item.locationId)}>Upload invoice</Button> : null}</div> : null}
       {prepareError?.identity === identity ? <p role="alert" className="inbound-invoice-error">{prepareError.message}</p> : null}
-      {runId && !loading && onOpenInvoice ? <footer className="inbound-invoice-actions"><Button onClick={() => onOpenInvoice?.(runId, item.locationId)}>{run?.status === "reviewed" ? "Open invoice" : "Review invoice"}</Button></footer> : null}
+      {runId && !loading && onOpenInvoice ? <footer className="inbound-invoice-actions"><Button onClick={() => {
+        if (state !== "ready" || run.status === "reviewed") return onOpenInvoice(runId, item.locationId);
+        setPreviewUrl("");
+        setEditing(currentExtraction);
+      }}>{run?.status === "reviewed" ? "Open invoice" : "Review invoice"}</Button></footer> : null}
+      </>}
     </article>
   </section>;
 }

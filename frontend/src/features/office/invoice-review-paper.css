@@ -1,0 +1,28 @@
+.invoice-paper-stage { background: #e9edf3; padding: clamp(10px, 3vw, 32px); }
+.invoice-paper-stage .purchase-order-document { width: min(100%,540px); margin: auto; box-shadow: 0 6px 20px #10182814; }
+.invoice-paper-editor { border: 0; margin: 0; padding: 0; min-width: 0; font-size: 13px; }
+.invoice-paper-editor .purchase-order-document-facts { gap: 12px 16px; padding: 16px 0; }
+.invoice-paper-field { display: grid; gap: 4px; min-width: 0; color: #475467; font-size: 12px; }
+.invoice-paper-field input { box-sizing: border-box; width: 100%; min-width: 0; height: 36px; padding: 6px 8px; border: 1px solid #d0d5dd; border-radius: 5px; background: white; color: #101828; font-size: 13px; font-variant-numeric: tabular-nums; }
+.invoice-paper-field[data-attention=true] input { border-color: #eaaa51; background: #fffcf5; }
+.invoice-paper-field input:focus { outline: 2px solid #1570ef; outline-offset: 1px; }
+.invoice-paper-field input[type=number] { appearance: textfield; text-align: right; }
+.invoice-paper-field input::-webkit-inner-spin-button { appearance: none; }
+.invoice-paper-editor .purchase-order-document-header input { font-size: 18px; font-weight: 600; }
+.invoice-paper-editor summary { color: #475467; font-size: 12px; cursor: pointer; padding: 6px 0; }
+.invoice-paper-extra { margin-bottom: 10px; }
+.invoice-paper-row { border-top: 1px solid #eaecf0; padding: 12px 0; }
+.invoice-paper-cells { display: grid; grid-template-columns: minmax(0,1.6fr) minmax(0,.8fr) repeat(2,minmax(0,1fr)); gap: 8px; margin-bottom: 6px; }
+.invoice-paper-cells > :nth-child(5) { grid-column: span 3; }
+.invoice-paper-remove { background: transparent; border: none; cursor: pointer; color: #b42318; float: right; font-size: 12px; padding: 6px 0 6px 10px; }
+.invoice-paper-editor .inbound-invoice-totals > div { align-items: center; display: grid; grid-template-columns: 1fr minmax(0, 55%); }
+.invoice-paper-editor .inbound-invoice-totals > :last-child { border-top: 1px solid #d0d5dd; padding-top: 12px; font-size: 15px; font-weight: 600; color: #101828; }
+.invoice-paper-editor .invoice-review-actions { position: static; display: grid; gap: 10px; margin-top: 12px; }
+.invoice-paper-editor .invoice-review-primary > span { width: 100%; text-align: right; }
+@container (max-width: 410px) {
+  .invoice-paper-editor .purchase-order-document-facts, .invoice-paper-editor .invoice-line-catalog-tools { grid-template-columns: minmax(0,1fr); }
+  .invoice-paper-cells { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .invoice-paper-cells > :nth-child(5) { grid-column: auto; }
+  .invoice-paper-field input { height: 44px; font-size: 16px; }
+  .invoice-paper-editor .invoice-review-primary { display: grid; grid-template-columns: minmax(0,1fr); }
+}

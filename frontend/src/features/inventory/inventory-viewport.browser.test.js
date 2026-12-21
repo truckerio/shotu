@@ -25,7 +25,7 @@ const rows=Array.from({length:count},(_,id)=>({id:String(id),name:'Part '+(id+1)
 function List({name}){const queue={pages:[{page:1,items:rows}],total:rows.length,pageCount:1,jumpRevision:0,loading:state==='loading',error:state==='error'?new Error('Unable to load records'):null,loadingMore:false,loadNext:async()=>{},loadPrevious:async()=>{},retry:()=>{}};
 return <CheckpointCollection queue={queue} pageSize={100} storageKey={mode+name+count} ariaLabel={name} label="records" columns={[{id:'name',label:'Part'},{id:'qty',label:'Quantity'}]} renderItem={row=><OperationalCollectionRow key={row.id}><OperationalCollectionCell label="Part"><button>{row.name}</button></OperationalCollectionCell><OperationalCollectionCell label="Quantity">1 ea</OperationalCollectionCell></OperationalCollectionRow>}/>;}
 function Content(){if(mode==='reports')return <ReportsWorkspace locations={[{id:'shop',name:'QA shop',companyId:'company'}]}/>;
-if(mode==='purchases')return <section className="inventory-workflows inventory-purchases-shell"><section className="inventory-workflows purchase-orders-page"><div className="inventory-workflow-toolbar"><button>Location: QA shop</button></div><PurchasingSplitView actorId="qa" left={params.has('po') ? <div className="purchasing-inline-detail"><nav>All orders</nav><div className="inventory-workflows purchase-order-detail"><PurchaseOrderDocument order={{number:'QA-PO',status:'ordered',lines:[],currency:'USD',total:0}} statusLabel="Ordered" /></div></div> : params.has('unlinked') ? <section className="purchasing-pair-state"><h3>Purchase order</h3><p>No linked purchase order</p><button>All orders</button></section> : <div className="purchasing-pane-list"><header className="purchasing-pane-header"><h3>Orders</h3></header><List name="Orders"/></div>} right={<div className="inventory-inbound-workspace"><header className="purchasing-pane-header"><h3>Receipts</h3></header>{params.has("bill") ? <InboundInvoiceDocument item={{id:"delivery",locationId:"shop",invoiceRunId:"qa"}}/> : <List name="Receipts"/>}</div>}/></section></section>;
+if(mode==='purchases')return <section className="inventory-workflows inventory-purchases-shell"><section className="inventory-workflows purchase-orders-page"><div className="inventory-workflow-toolbar"><button>Location: QA shop</button></div><PurchasingSplitView actorId="qa" left={params.has('po') ? <div className="purchasing-inline-detail"><nav>All orders</nav><div className="inventory-workflows purchase-order-detail"><PurchaseOrderDocument order={{number:'QA-PO',status:'ordered',lines:[],currency:'USD',total:0}} statusLabel="Ordered" /></div></div> : params.has('unlinked') ? <section className="purchasing-pair-state"><h3>Purchase order</h3><p>No linked purchase order</p><button>All orders</button></section> : <div className="purchasing-pane-list"><header className="purchasing-pane-header"><h3>Orders</h3></header><List name="Orders"/></div>} right={<div className="inventory-inbound-workspace"><header className="purchasing-pane-header"><h3>Receipts</h3></header>{params.has("bill") ? <InboundInvoiceDocument item={{id:"delivery",locationId:"shop",invoiceRunId:"qa"}} onOpenInvoice={params.has("review") ? () => {window.openedInvoice=true;} : undefined}/> : <List name="Receipts"/>}</div>}/></section></section>;
 return <><div className="operational-collection-tabs-wrap"><button>By part</button><button>By location</button></div><div className="operational-collection-toolbar"><label>Search<input aria-label="Search stock"/></label></div><List name="Stock"/></>;}
 const admin=params.get('role')==='admin';
 const workspace=<OperationalCollectionPage presentation={admin?'page':'embedded'} title={mode} showTitle={admin} className={'inventory-workspace '+(mode==='form'?'is-invoice-workflow':'is-section-root')}>{mode==='form'?<form>{Array.from({length:80},(_,i)=><p key={i}>Receipt field {i}</p>)}<button>Finish review</button></form>:<section className="operational-collection-surface inventory-section-surface" aria-label="Work surface"><Content/></section>}</OperationalCollectionPage>;
@@ -172,16 +172,20 @@ finally {
     await page.close();
 } });
 
-async function openBill() {
+async function openBill(review = false) {
     const page = await browser.newPage({ viewport: { width: 2016, height: 1139 } });
-    await page.route("**/invoice-extractions/qa", route => route.fulfill({ json: { run: {
-        fileName: "QA.png", mimeType: "image/png", status: "reviewed", sourceAvailable: true,
-        draft: { invoiceNumber: { value: "QA-42" }, total: { value: 125 }, lines: [{ partNumber: { value: "QA rotor" }, quantity: { value: 1 }, lineTotal: { value: 125 } }] },
+    const run = { id: "qa", version: 3,
+        fileName: "QA.png", mimeType: "image/png", status: review ? "needs_review" : "reviewed", sourceAvailable: true,
+        draft: { vendorName: { value: "QA vendor" }, currency: { value: "USD" }, invoiceNumber: { value: "QA-42" }, total: { value: 125 }, lines: [{ id: "line-1", partNumber: { value: "QA rotor" }, description: { value: "Rotor" }, unitOfMeasure: { value: "ea" }, unitPrice: { value: 62.5 }, quantity: { value: 1 }, lineTotal: { value: 125 } }] },
+    };
+    await page.route("**/invoice-extractions/qa", route => route.fulfill({ json: { run } }));
+    if (review) await page.route("**/invoice-extractions/qa/review", route => route.fulfill({ json: { run: {
+        ...run, version: 4, status: "reviewed", draft: { ...route.request().postDataJSON().reviewedDraft, invoiceNumber: { value: "QA-43" }, vendorName: { value: "QA returned supplier" } },
     } } }));
     await page.route("**/invoice-extractions/qa/source", route => route.fulfill({
         contentType: "image/png", body: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=", "base64"),
     }));
-    await page.goto(base + "/?mode=purchases&role=admin&bill");
+    await page.goto(base + "/?mode=purchases&role=admin&bill" + (review ? "&review" : ""));
     await page.getByText("QA-42").waitFor({ timeout: 5000 });
     return page;
 }
@@ -243,4 +247,50 @@ test("purchase order and unlinked state stay centered as divider moves", async t
             }
         }
     }
+});
+
+test("Review invoice edits the same purchasing document and only posts approval", async t => {
+    const page = await openBill(true);
+    t.after(() => page.close());
+    page.setDefaultTimeout(3500);
+    const writes = [];
+    page.on("request", request => {
+        if (request.method() !== "GET") writes.push(request);
+    });
+    const article = page.locator(".purchasing-split-pane article");
+    const original = await article.elementHandle();
+    const action = name => article.getByRole("button", { name, exact: true }).click();
+    const field = name => article.getByLabel(name, { exact: true });
+    await action("Review invoice");
+    assert.equal(await page.evaluate(() => Boolean(window.openedInvoice)), false, "Review opened a separate invoice workspace");
+    assert.ok(await original.evaluate(node => node.isConnected));
+    assert.equal(await page.getByRole("dialog").count(), 0);
+    await page.screenshot({ path: join(artifacts, "inline-review-desktop.png") });
+    await field("Supplier").fill("Discard me");
+    await action("Cancel");
+    await page.getByRole("button", { name: "Discard changes", exact: true }).click();
+    await action("Review invoice");
+    assert.equal(await field("Supplier").inputValue(), "QA vendor");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.screenshot({ path: join(artifacts, "inline-review-narrow.png") });
+    await field("Supplier").fill("QA corrected supplier");
+    await field("Invoice number").fill("QA-43");
+    await field("Quantity line 1").fill("2");
+    assert.ok(await article.evaluate(sheet => sheet.scrollWidth <= sheet.clientWidth + 1));
+    await action("View original");
+    await article.getByRole("img", { name: /QA.png/ }).waitFor();
+    await action("Back to invoice");
+    assert.equal(await field("Quantity line 1").inputValue(), "2");
+    assert.equal(writes.length, 0);
+    await action("Approve review");
+    await article.getByText("Reviewed", { exact: true }).waitFor();
+    assert.ok(await article.getByText("QA returned supplier").isVisible());
+    assert.equal(await field("Supplier").count(), 0);
+    assert.deepEqual(writes.map(req => [req.method(), new URL(req.url()).pathname]), [["POST", "/api/office/invoice-extractions/qa/review"]]);
+    const { expectedVersion, idempotencyKey, reviewedDraft } = writes[0].postDataJSON();
+    assert.equal(expectedVersion, 3);
+    assert.ok(idempotencyKey);
+    assert.equal(reviewedDraft.vendorName.value, "QA corrected supplier");
+    assert.equal(reviewedDraft.invoiceNumber.value, "QA-43");
+    assert.equal(Number(reviewedDraft.lines[0].quantity.value), 2);
 });

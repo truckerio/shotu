@@ -2571,3 +2571,15 @@ layout and physical devices remain untested.
 - Verified staging 263f740 with signed-in office and admin accounts, 1440×900 and emulated 390×844 touch. All 104 report answers and 38 expected clarifications ran once. Checked 172 chart points per layout, nine report views, two pinned and three shared reports. Source extracts unchanged. History opened left on desktop and briefly showed a false empty state. Evidence in /tmp/livefloat20/outcome.
 - Updated request supersedes the centered sheet. Expand from the launcher, minimize while working, keep ordinary replies inline and link generated reports. A copied link requires the signed-in user's existing access.
 - Local Chromium verified corner placement, saved history, delayed responses, progress while minimized, navigation, one send and reopening a specific older report via link. Local build passed. Hosted retest pending.
+
+## 2026-12-20 · Purchasing invoice review in place
+
+INLINEREVIEW01. On signed-in staging the QA PDF review link displayed the
+source and a separate review form, replacing both purchasing panes. No approval
+was submitted. Requested behavior keeps the bill and purchase order visible.
+Local Chromium checks with synthetic responses verified the same document
+during editing, original image preview, discard confirmation, narrow layout
+and approval without receipt posting. A direct PDF draft retained corrections
+through page navigation and a rejected review. The same retry key was reused
+until edits changed. Hosted save and reload remain unverified. BILLPROVIDER01
+remains separate. A repeat staging credential check returned invalid_api_key.

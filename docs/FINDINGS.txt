@@ -9,6 +9,21 @@ Fixed history retains the original ID and evidence. Reopen an ID if it returns.
 OPEN FINDINGS
 =============
 
+F-20261220-INLINEREVIEW01 — Review invoice lost the purchase order comparison
+Awaiting verification on staging. Dec 20, 2026. Staging QA-BILLPANE-1220.pdf
+opened a separate review workspace with no purchasing panes. The draft button
+routed through onOpenInvoice. Expected a stable invoice sheet and left pane.
+Local change keeps that article mounted and uses the same paper editor for
+embedded draft links. Approval still goes through the existing review service.
+From frontend/src/features/inventory run
+node --test --test-name-pattern='Review invoice edits' inventory-viewport.browser.test.js
+RED opened a separate workspace. GREEN preserved the sheet, corrections during
+preview, discard and the reviewed response with one review POST. The direct
+PDF fixture also exercised paging and rejection/retry. Local mocked HTTP only.
+node --test frontend/src/features/{inventory,office}/*.test.js passed 418/418.
+npm run build passed. Both tests are discovered by npm run test:unit.
+Next verify on deployed staging with a disposable draft and reload after save.
+
 F-20261220-BILLPANE01 — Purchasing bill blends into pane and original leaves context
 Open for PDF after staging retest. Dec 20 user screenshot and local Chromium QA.
 Unbounded grid sheet measured 963px with 14px margins at 2016px. The original

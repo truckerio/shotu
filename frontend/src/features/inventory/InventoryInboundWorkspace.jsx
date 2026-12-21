@@ -18,7 +18,7 @@ const columns = [{ id: "inbound", label: "Inbound", isRowHeader: true }, { id: "
 const comparisonColumns = columns.slice(0, 2);
 const number = (value) => Number(value || 0).toLocaleString(undefined, { maximumFractionDigits: 3 });
 
-export function InventoryInboundWorkspace({ billUploadControl, locations, onOpenInvoice, onReceivePurchaseOrder, onAddInventory, onUploadInvoice, onResolvedLocation, onComparisonSelect, onComparisonClear, initialReceiptId = "", initialDeliveryId = "", embedded = false, comparison = false, controlledLocationId = "", refreshKey = 0, linkedPurchaseOrderId = "", linkedPurchaseOrderStatus = "", linkedRequestKey = 0, clearSelectionKey = 0 }) {
+export function InventoryInboundWorkspace({ invoiceReview, onReviewChange, billUploadControl, locations, onOpenInvoice, onReceivePurchaseOrder, onAddInventory, onUploadInvoice, onResolvedLocation, onComparisonSelect, onComparisonClear, initialReceiptId = "", initialDeliveryId = "", embedded = false, comparison = false, controlledLocationId = "", refreshKey = 0, linkedPurchaseOrderId = "", linkedPurchaseOrderStatus = "", linkedRequestKey = 0, clearSelectionKey = 0 }) {
   const [view, setView] = useState("my_work");
   const [locationId, setLocationId] = useState("");
   const [query, setQuery] = useState("");
@@ -175,7 +175,7 @@ export function InventoryInboundWorkspace({ billUploadControl, locations, onOpen
     setApprovalId("");
   }} />;
   const detailContent = selected ? <div className="inventory-inbound-detail">
-    <InboundInvoiceDocument key={`${selected.locationId}:${selected.id}:${selected.selectedDelivery?.id || ""}`} item={selected} refreshKey={refreshKey} onOpenInvoice={onOpenInvoice} onUploadInvoice={onUploadInvoice} uploadControl={billUploadControl}/>
+    <InboundInvoiceDocument onReviewChange={onReviewChange} onReviewed={inboundQueue.refresh} key={`${selected.locationId}:${selected.id}:${selected.selectedDelivery?.id || ""}`} item={selected} refreshKey={refreshKey} onOpenInvoice={onOpenInvoice} onUploadInvoice={onUploadInvoice} uploadControl={billUploadControl}/>
     {!selected.invoiceStatus ? <details className="inbound-delivery-evidence" open={Boolean(selected.selectedDelivery || selected.heldQuantity || selected.rejectedQuantity || selected.shortQuantity)}>
       <summary>Recorded delivery · {inboundProgress(selected)}</summary>
       <SecondaryDetailSection title="Receipt progress">{selected.uomCodes?.length > 1 ? <p>Units: {selected.uomCodes.join(", ")}</p> : <dl className="inventory-detail-facts"><div><dt>Expected</dt><dd>{number(selected.expectedQuantity)}</dd></div><div><dt>Received</dt><dd>{number(selected.receivedQuantity)}</dd></div><div><dt>Remaining</dt><dd>{number(selected.remainingQuantity)}</dd></div><div><dt>Held</dt><dd>{number(selected.heldQuantity)}</dd></div><div><dt>Rejected</dt><dd>{number(selected.rejectedQuantity)}</dd></div><div><dt>Short</dt><dd>{number(selected.shortQuantity)}</dd></div></dl>}</SecondaryDetailSection>
@@ -186,8 +186,8 @@ export function InventoryInboundWorkspace({ billUploadControl, locations, onOpen
   </div> : null;
   return <section className="inventory-inbound-workspace">
     {comparison ? <header className="purchasing-pane-header">
-      {selected || sourceError || linkedLoading ? <nav className="purchase-order-document-navigation" aria-label="Delivery navigation"><Button onClick={clearInboundSelection}>All deliveries</Button></nav> : <h3>Deliveries &amp; invoices</h3>}
-      <div className="purchasing-section-actions">
+      {selected || sourceError || linkedLoading ? <nav className="purchase-order-document-navigation" aria-label="Delivery navigation"><Button disabled={!!invoiceReview} onClick={clearInboundSelection}>All deliveries</Button></nav> : <h3>Deliveries &amp; invoices</h3>}
+      <div className="purchasing-section-actions" inert={!!invoiceReview}>
         {query || view !== "my_work" ? <IconButton icon={XClose} label="Clear delivery and invoice filters" onClick={() => { setQuery(""); setView("my_work"); }} /> : null}
         <IconButton icon={UploadCloud02} label="Upload invoice" disabled={!activeLocationId} onClick={() => onUploadInvoice?.(activeLocationId)} />
         <MenuTrigger>
