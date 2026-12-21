@@ -15,9 +15,16 @@ import { askRequest as request, usePinnedReports } from "./pinned-reports.js";
 import { PinReportSheet } from "./PinReportSheet.jsx";
 
 const active = (status) => status === "queued" || status === "working";
-const terminal = (status) => !active(status);
+const terminal = (status) => !active(status) && status !== "paused";
+
+function RunIcon({ paused }) {
+  return <svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor" width="20" height="20">
+    {paused ? <path d="M6 4.7a1.3 1.3 0 0 1 2-1.1l12 7.3a1.3 1.3 0 0 1 0 2.2L8 20.4a1.3 1.3 0 0 1-2-1.1Z" />
+      : <><rect x="5" y="4" width="5" height="16" rx="1.5" /><rect x="14" y="4" width="5" height="16" rx="1.5" /></>}
+  </svg>;
+}
 /** Shared conversation surface for Reports and the application-wide panel. */
-export function AskWorkspace({ locations = [], companyId: suppliedCompanyId, locationIds: suppliedLocationIds, period, context, currency, initialFilters, getNewContext, initialReport, onCompanyChange, onWorkingChange, onReplyReady, variant = "workspace" }) {
+export function AskWorkspace({ locations = [], companyId: suppliedCompanyId, locationIds: suppliedLocationIds, period, context, currency, initialFilters, getNewContext, initialReport, onCompanyChange, onWorkingChange, onPausedChange, onReplyReady, variant = "workspace" }) {
   const companyId = suppliedCompanyId || locations[0]?.companyId || locations[0]?.company_id || "";
   const locationIds = suppliedLocationIds || locations.filter((location) => (location.companyId || location.company_id) === companyId).map((location) => location.id);
   const role = useAskCompanyRole(companyId);
@@ -66,7 +73,9 @@ export function AskWorkspace({ locations = [], companyId: suppliedCompanyId, loc
     if (sequence !== generation.current || current.current !== id) return;
     if (payload.conversation?.companyId !== companyId) { current.current = null; throw new Error("This conversation is unavailable for the selected company."); }
     setConversation(payload.conversation); setMessages(payload.messages || []);
-    const runs = payload.runs || []; setRun(runs[runs.length - 1] || null);
+    const runs = payload.runs || [];
+    // A paused request can block newer questions queued from another tab.
+    setRun(runs.find(item => item.status === "paused") || runs.at(-1) || null);
     return payload.messages || [];
   }, [companyId]);
   useLayoutEffect(() => {
@@ -138,22 +147,23 @@ export function AskWorkspace({ locations = [], companyId: suppliedCompanyId, loc
     return () => { stopped = true; };
   }, [scopeKey, companyId, loadConversation]);
   useEffect(() => {
-    if (!run?.id || !active(run.status)) return;
+    if (!run?.id || !active(run.status) || busy) return;
+    const sequence = generation.current;
     let stopped = false;
     const timer = setTimeout(async () => {
       try {
         const payload = await request(`/runs/${encodeURIComponent(run.id)}`);
-        if (stopped) return;
+        if (stopped || sequence !== generation.current) return;
         if (terminal(payload.run.status) && current.current === payload.run.conversationId) {
           // Keep the run active until its answer has actually been read.
           try { await loadConversation(payload.run.conversationId); }
-          catch (err) { if (!stopped) { setRun(payload.run); setError(err.message); } return; }
+          catch (err) { if (!stopped && sequence === generation.current) { setRun(payload.run); setError(err.message); } return; }
           await loadHistory();
         } else setRun(payload.run);
-      } catch (err) { if (!stopped) setError(err.message); }
+      } catch (err) { if (!stopped && sequence === generation.current) setError(err.message); }
     }, 1000);
     return () => { stopped = true; clearTimeout(timer); };
-  }, [run, loadConversation, loadHistory]);
+  }, [run, busy, loadConversation, loadHistory]);
   const selectConversation = async (id, target = companyId) => {
     if (onCompanyChange && target !== companyId) {
       pendingSwitch.current = { companyId: target, id };
@@ -177,7 +187,7 @@ export function AskWorkspace({ locations = [], companyId: suppliedCompanyId, loc
     else void send(draft);
   };
   const send = async (text, choiceId) => {
-    if (!text.trim() || busy || active(run?.status) || !companyId) return;
+    if (!text.trim() || locked || !companyId) return;
     let requestedLocations = locationIds;
     if (panel && onCompanyChange && !choiceId) {
       const target = panelDestination(text, locations, companyId);
@@ -209,7 +219,9 @@ export function AskWorkspace({ locations = [], companyId: suppliedCompanyId, loc
       const payload = await request(`/conversations/${encodeURIComponent(id)}/messages`, { method: "POST", body: JSON.stringify({ text: text.trim(), clientMessageId: crypto.randomUUID(), ...(choiceId ? { choiceId } : {}) }) });
       if (sequence !== generation.current) return;
       pendingReply.current = payload.run.id;
-      setDraft(""); setReportOpen(false); setSelectedReportId(null); await loadConversation(id); if (sequence !== generation.current) return; setRun(payload.run); await loadHistory();
+      setDraft(""); setReportOpen(false); setSelectedReportId(null); setRun(payload.run);
+      await loadConversation(id);
+      if (sequence === generation.current) await loadHistory();
     } catch (err) { if (sequence === generation.current) setError(err.message); } finally { if (sequence === generation.current) setBusy(false); }
   };
   useEffect(() => {
@@ -222,11 +234,27 @@ export function AskWorkspace({ locations = [], companyId: suppliedCompanyId, loc
       void send(next.text);
     }
   }, [companyId, busy, run, conversation]);
-  const runAction = async (action, id = run?.id) => {
-    const sequence = generation.current, conversationId = current.current;
-    setBusy(true); setError("");
-    try { const payload = await request(`/runs/${encodeURIComponent(id)}/${action}`, { method: "POST" }); if (sequence !== generation.current) return; setRun(payload.run); if (terminal(payload.run.status) && conversationId) await loadConversation(conversationId); }
-    catch (err) { if (sequence === generation.current) setError(err.message); } finally { if (sequence === generation.current) setBusy(false); }
+  const runAction = async action => {
+    if (busy || !run?.id) return;
+    // Invalidate a poll or conversation fetch already in flight before this click.
+    const sequence = ++generation.current, conversationId = current.current;
+    setBusy(true);
+    setError("");
+    try {
+      const { run: updated } = await request(`/runs/${encodeURIComponent(run.id)}/${action}`, { method: "POST" });
+      if (sequence !== generation.current) return;
+      if (terminal(updated.status) && conversationId) await loadConversation(conversationId);
+      else setRun(updated);
+    } catch (err) {
+      if (sequence !== generation.current) return;
+      // Completion can win a pause, or another tab may have resumed first.
+      if (err.status === 409 && conversationId) {
+        try { await loadConversation(conversationId); }
+        catch (failure) { if (sequence === generation.current) setError(failure.message); }
+      } else setError(err.message);
+    } finally {
+      if (sequence === generation.current) setBusy(false);
+    }
   };
   const latestReport = [...messages].reverse().find((message) => message.result?.report);
   const reportMessage = messages.find(message => message.id === selectedReportId && message.result?.report) || latestReport;
@@ -258,8 +286,14 @@ export function AskWorkspace({ locations = [], companyId: suppliedCompanyId, loc
   const effectivePeriod = latestRecords ? reportScope?.period : validatedPlan?.period || reportScope?.period || (conversation ? conversation.period : period);
   const effectiveFilters = latestRecords ? undefined : validatedPlan ? validatedPlan.filters : (conversation ? conversation.initialFilters : initialFilters);
   const effectiveCurrency = latestRecords ? undefined : validatedPlan ? validatedPlan.currency : reportScope?.currency || (conversation ? conversation.currency : currency);
-  const locked = busy || active(run?.status);
-  const working = busy || pinBusy || (active(run?.status) && !error);
+  const paused = run?.status === "paused";
+  const running = active(run?.status);
+  const control = paused ? "Resume" : running ? "Pause" : null;
+  const locked = busy || Boolean(control);
+  useLayoutEffect(() => {
+    onPausedChange?.(paused);
+  }, [paused, onPausedChange]);
+  const working = busy || pinBusy || (running && !error);
   useLayoutEffect(() => {
     onWorkingChange?.(working);
     return () => onWorkingChange?.(false);
@@ -268,7 +302,7 @@ export function AskWorkspace({ locations = [], companyId: suppliedCompanyId, loc
   // a completed thread from History or a report link must stay silent.
   useLayoutEffect(() => {
     if (variant !== "panel") return;
-    if (!run || active(run.status)) {
+    if (!run || !terminal(run.status)) {
       pendingReply.current = run?.id ?? null;
       return;
     }
@@ -292,11 +326,19 @@ export function AskWorkspace({ locations = [], companyId: suppliedCompanyId, loc
     if (!message.result?.report) return null;
     if (panel && message.result.type === "report" && conversation?.id) {
       const query = new URLSearchParams({ askCompany: companyId, askChat: conversation.id, askReport: message.id });
-      return <a className="ask-report-link" href={`/?${query}`} onClick={event => {
+      const scope = message.result.report.scope;
+      const places = scope?.locations?.map(location => location.name).filter(Boolean) || [];
+      const yard = places.length > 1 ? `${places.length} yards` : places[0] || scope?.companyName;
+      const { from, to } = scope?.period || {};
+      const summary = [yard, from && to && from !== to ? `${from} – ${to}` : from].filter(Boolean).join(" · ");
+      return <div className="ask-report-result">
+        {summary && <small>{summary}</small>}
+        <a className="ask-report-link" href={`/?${query}`} onClick={event => {
         if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
         event.preventDefault();
         showReport(event, message);
-      }}>Open report <ArrowUpRight aria-hidden="true" /></a>;
+      }}>Open report <ArrowUpRight aria-hidden="true" /></a>
+      </div>;
     }
     return <Button onClick={event => showReport(event, message)}>{message.result.type === "record_lookup" ? "View results" : "View report"}</Button>;
   };
@@ -334,7 +376,10 @@ export function AskWorkspace({ locations = [], companyId: suppliedCompanyId, loc
           composerRef.current?.focus();
         }} /> : <h3 className="ask-intro">What would you like to know?</h3>
       ) : null}{messages.map((message) => <article className={`ask-message ask-message--${message.role}`} key={message.id}><span>{message.role === "user" ? "You" : "Ask"}</span><p>{message.text || message.result?.text}</p>{message.result?.notices?.map((notice, i) => <p className="ask-notice" key={i}>{notice}</p>)}<Sources sources={message.result?.sources} runId={message.runId} />{message.result?.choices?.map((choice) => <Button key={choice.id} disabled={locked} onClick={() => send(choice.label, choice.id)}>{choice.label}</Button>)}{reportAction(message)}</article>)}
-      {active(run?.status) ? <p role="status">{run.progress || "Preparing your answer…"} <Button disabled={busy} onClick={() => runAction("cancel")}>Cancel</Button></p> : null}
+      {control && !error && <p className="ask-run-status" role="status">
+        {running && <span className="ask-activity" aria-hidden="true" />}
+        {paused ? "Paused" : run.status === "queued" ? "Queued…" : "Working…"}
+      </p>}
       {run?.status === "failed" || run?.status === "cancelled" ? <p role="status">{run.error?.message || (run.status === "cancelled" ? "Cancelled." : "Could not complete this request.")} <Button disabled={busy} onClick={() => runAction("retry")}>Retry</Button></p> : null}
       {error ? <p className="ask-error" role="alert">{error} <Button onClick={() => { setError(""); if (current.current) loadConversation(current.current).catch(err => setError(err.message)); else loadHistory().catch(err => setError(err.message)); }}>Try again</Button></p> : null}</div>
       {focusOptions && <section key={focusOptions.question} className="ask-focus" aria-label="Report focus">
@@ -347,7 +392,14 @@ export function AskWorkspace({ locations = [], companyId: suppliedCompanyId, loc
         <Button onClick={() => void send(draft)}>Use my question</Button>
       </section>}
       {yardError && <p className="ask-yard-question" role="status">{yardError}</p>}
-      <form className="ask-composer" onSubmit={(event) => { event.preventDefault(); submitDraft(); }}><label htmlFor={`ask-question-${variant}`}>Your question</label><div><textarea ref={composerRef} id={`ask-question-${variant}`} value={draft} onChange={(event) => { setYardError(""); setFocusOptions(null); setDraft(event.target.value); event.currentTarget.style.height = "auto"; event.currentTarget.style.height = `${Math.min(event.currentTarget.scrollHeight, 160)}px`; }} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); submitDraft(); } }} placeholder="Ask a question…" rows={1} /><Button type="submit" variant="primary" aria-label="Ask" disabled={!draft.trim() || locked || !companyId}>{panel ? <ArrowUp aria-hidden="true" /> : "Ask"}</Button></div>{!companyId ? <p>Select a company to use Ask.</p> : null}</form>
+      <form className="ask-composer" onSubmit={(event) => { event.preventDefault(); submitDraft(); }}><label htmlFor={`ask-question-${variant}`}>Your question</label><div><textarea ref={composerRef} id={`ask-question-${variant}`} value={draft} onChange={(event) => { setYardError(""); setFocusOptions(null); setDraft(event.target.value); event.currentTarget.style.height = "auto"; event.currentTarget.style.height = `${Math.min(event.currentTarget.scrollHeight, 160)}px`; }} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); submitDraft(); } }} placeholder="Ask a question…" rows={1} />
+        <Button type={control ? "button" : "submit"} variant="primary"
+          aria-label={control || "Ask"} title={control || "Send"}
+          disabled={control ? busy : !draft.trim() || locked || !companyId}
+          onClick={control ? () => runAction(paused ? "resume" : "pause") : undefined}>
+          {control ? <RunIcon paused={paused} /> : panel ? <ArrowUp aria-hidden="true" /> : "Ask"}
+        </Button>
+      </div>{!companyId ? <p>Select a company to use Ask.</p> : null}</form>
     </section>
     {report && !reportClosed ? <div className="ask-report-pane" key={`pane:${reportRunId}`}><IconButton icon={ArrowLeft} label="Back to conversation" onClick={() => { setReportOpen(false); setReportClosed(true); requestAnimationFrame(() => reportTrigger.current?.focus({ preventScroll: true })); }} className="ask-back" />{pinsError && !recordLookup && (reportMessage?.result || run?.result)?.plan ? <p className="ask-error" role="alert">Pinned reports unavailable: {pinsError} <Button onClick={refreshPins}>Retry pinned reports</Button></p> : null}{pinError?.runId === reportRunId ? <p className="ask-error" role="alert">{pinError.message}</p> : null}<Manifest key={reportMessage?.id || reportRunId} report={report} runId={reportRunId} onFollowup={(text, choiceId) => void send(text, choiceId)} busy={locked} historical={historical} headingRef={reportHeading} recordLookup={recordLookup} canShare={Boolean(!recordLookup && (reportMessage?.result || run?.result)?.plan)} pinned={Boolean(matchingPin)} pinBusy={pinBusy || pinsLoading || Boolean(pinsError)} onPin={!recordLookup && (reportMessage?.result || run?.result)?.plan ? togglePin : undefined} /></div> : null}
   </div>;

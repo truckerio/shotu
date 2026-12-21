@@ -1,7 +1,7 @@
 import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { ModalFrame } from "../components/ui/ModalFrame.jsx";
-import { Check, MessageCircle01, Minus } from "@untitledui/icons";
+import { Check, MessageCircle01, Minus, PauseCircle } from "@untitledui/icons";
 import "./ask-assistant.css";
 
 const AskContext = createContext(null);
@@ -42,6 +42,7 @@ function FloatingAsk() {
     }
   }, [host]);
   const [ready, setReady] = useState(null);
+  const [paused, setPaused] = useState(false);
   const [working, setWorking] = useState(false);
   const [link] = useState(() => {
     const params = new URLSearchParams(window.location.search);
@@ -65,21 +66,20 @@ function FloatingAsk() {
     }).catch(error => { if (!cancelled) setError(error.message); });
     return () => { cancelled = true; };
   }, [open]);
-  const LauncherIcon = ready ? Check : MessageCircle01;
+  const LauncherIcon = paused ? PauseCircle : ready ? Check : MessageCircle01;
   const indicator = working && <span className="ask-activity" aria-hidden="true" />;
   return (
     <>
       <button type="button" className="ask-assistant-launcher" aria-label="Ask" aria-busy={working}
-        aria-describedby="ask-reply-status" title={working ? "Ask is working" : ready || "Ask"} aria-haspopup="dialog" aria-expanded={open}
+        aria-describedby="ask-reply-status" title={working ? "Ask is working" : paused ? "Ask paused" : ready || "Ask"} aria-haspopup="dialog" aria-expanded={open}
         onClick={() => { setReady(null); setOpen(true); }}>
         {indicator || <LauncherIcon aria-hidden="true" />}
         {ready && !working && <span className="ask-ready" aria-hidden="true" />}
       </button>
-      <span id="ask-reply-status" role="status" className="ask-reply-status">{!working && ready}</span>
+      <span id="ask-reply-status" role="status" className="ask-reply-status">{!working && (paused ? "Ask paused" : ready)}</span>
       <ModalFrame isOpen={open} onOpenChange={setOpen} ariaLabel="Ask assistant"
         overlayClassName="ask-assistant-overlay" modalClassName="ask-assistant-modal" dialogClassName="ask-assistant-dialog">
         <div className="ask-window-actions">
-          {indicator}
           <button type="button" className="ask-assistant-close" aria-label="Minimize Ask" title="Minimize Ask" onClick={() => setOpen(false)}>
             <Minus aria-hidden="true" />
           </button>
@@ -90,7 +90,7 @@ function FloatingAsk() {
       {scope && createPortal(
         <Suspense fallback={<p role="status">Loading Ask…</p>}>
           <AskWorkspace locations={scope.locations || []} companyId={companyId} onCompanyChange={setCompanyId} getNewContext={getNewContext}
-            initialReport={link} variant="panel" onWorkingChange={setWorking} onReplyReady={open ? undefined : setReady} />
+            initialReport={link} variant="panel" onWorkingChange={setWorking} onPausedChange={setPaused} onReplyReady={open ? undefined : setReady} />
         </Suspense>, host)}
     </>
   );

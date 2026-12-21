@@ -48,6 +48,9 @@
 .ask-messages { flex: 1; min-height: 0; overflow: auto; padding: 12px max(22px, calc((100% - 720px) / 2)); }
 .ask-messages:has(> .ask-intro:only-child) { display: grid; place-items: center; }
 .ask-intro { margin: 0; text-align: center; color: #24272a; font-size: clamp(20px, 2vw, 28px); font-weight: 600; letter-spacing: -.02em; }
+.ask-run-status { display: flex; align-items: center; gap: 9px; margin: 0 0 12px; color: #626873; font-size: 14px; }
+.ask-run-status .ask-activity { color: #0071e3; width: 16px; height: 16px; }
+.ask-composer .button > span { display: grid; place-items: center; }
 .ask-message { margin: 0 0 20px; max-width: 95%; }
 .ask-message > span { font-size: 12px; font-weight: 600; color: #62686e; }
 .ask-message p { font-size: 16px; line-height: 1.5; margin: 6px 0; white-space: pre-wrap; overflow-wrap: anywhere; }

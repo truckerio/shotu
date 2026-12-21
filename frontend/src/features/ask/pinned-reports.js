@@ -3,7 +3,10 @@ import { useCallback, useEffect, useState } from "react";
 export async function askRequest(path, options = {}) {
   const response = await fetch(`/api/ask${path}`, { credentials: "same-origin", cache: "no-store", ...options, headers: { accept: "application/json", ...(options.body ? { "content-type": "application/json" } : {}), ...options.headers } });
   const body = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(body.error?.message || body.message || (typeof body.error === "string" ? body.error : "Could not complete this request."));
+  if (!response.ok) {
+    const message = body.error?.message || body.message || (typeof body.error === "string" ? body.error : "Could not complete this request.");
+    throw Object.assign(new Error(message), { status: response.status });
+  }
   return body;
 }
 export function usePinnedReports(companyId) {

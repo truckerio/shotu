@@ -67,12 +67,59 @@ test('routes persist help and reports, isolate owners, reauthorize and export sn
    }
   });
   const post=await request('POST',`/api/ask/conversations/${conv}/messages`,{text:'How do I make an invoice from a workorder?',clientMessageId:randomUUID()},context); assert.equal(post.status,202);
-  await processAskRun(await claimAskRun(pool),askWorkerDependencies({pool}));
+  const runPath='/api/ask/runs/'+post.body.run.id;
+  const control=action=>request('POST',runPath+'/'+action,{},context);
+  assert.equal((await control('pause')).body.run.status,'paused');
+  assert.equal(await claimAskRun(pool),null);
+  assert.equal((await control('resume')).body.run.status,'queued');
+  const running=await claimAskRun(pool);
+  assert.equal((await control('pause')).body.run.status,'paused');
+  await processAskRun(running,askWorkerDependencies({pool}));
+  const held=(await request('GET',runPath,null,context)).body.run;
+  assert.equal(held.status,'paused');
+  assert.equal(held.result,null);
+  assert.equal(held.held_outcome,undefined);
+  const waiting=(await request('GET',`/api/ask/conversations/${conv}`,null,context)).body;
+  assert.equal(waiting.messages.length,1);
+  assert.equal(waiting.runs[0].status,'paused');
+  assert.equal(waiting.runs[0].result,null);
+  // Publish the held answer between the two history reads.
+  let resumes;
+  const interleaved=Object.create(pool);
+  interleaved.query=async (sql,...args)=>{
+   const result=await pool.query(sql,...args);
+   if(!resumes && /from ask_(messages|runs) where conversation_id/.test(sql)) {
+    resumes=await Promise.all([control('resume'),control('resume')]);
+   }
+   return result;
+  };
+  const snapshot=await request('GET',`/api/ask/conversations/${conv}`,null,context,{pool:interleaved});
+  assert.equal(snapshot.status,200);
+  assert.equal(snapshot.body.messages.at(-1).runId,post.body.run.id,'history must include the newly published reply');
+  assert.equal(snapshot.body.runs.at(-1).status,"complete");
+  assert.equal(snapshot.body.messages.length,2);
+  assert.deepEqual(resumes.map(item=>item.status).sort(),[200,409]);
+  assert.equal(resumes.find(item=>item.status===200).body.run.status,'complete');
+  assert.equal((await control('pause')).status,409);
   let details=await request('GET',`/api/ask/conversations/${conv}`,null,context); assert.equal(details.body.messages.at(-1).result.type,'answer');
+  assert.equal(details.body.messages.length,2);
+  assert.equal(details.body.messages.at(-1).runId,post.body.run.id);
   const reportClientId=randomUUID();
   const reportRequest=await request('POST',`/api/ask/conversations/${conv}/messages`,{text:'show received quantities',clientMessageId:reportClientId},context);
   const interpret=async()=>({metrics:['received_quantity'],groupBy:['day'],entitySearch:[],period:{from:'2026-11-01',to:'2026-11-30'},currency:null,clarification:null});
-  await processAskRun(await claimAskRun(pool),askWorkerDependencies({pool,interpret}));
+  const reportPath='/api/ask/runs/'+reportRequest.body.run.id;
+  const reportClaim=await claimAskRun(pool);
+  assert.equal((await request('POST',reportPath+'/pause',{},context)).status,200);
+  await processAskRun(reportClaim,askWorkerDependencies({pool,interpret}));
+  await pool.query("update user_company_memberships set role='mechanic' where user_id=$1 and company_id=$2",[profile,company]);
+  const mechanic=await currentAskContext(profile,pool);
+  assert.equal((await request('POST',reportPath+'/resume',{},mechanic)).status,403);
+  const stillPaused=await request('GET',reportPath,null,mechanic);
+  assert.equal(stillPaused.body.run.status,'paused');
+  assert.equal(stillPaused.body.run.result,null);
+  await pool.query("update user_company_memberships set role='office' where user_id=$1 and company_id=$2",[profile,company]);
+  context=await currentAskContext(profile,pool);
+  assert.equal((await request('POST',reportPath+'/resume',{},context)).body.run.result.type,'report');
   const report=await request('GET',`/api/ask/runs/${reportRequest.body.run.id}`,null,context); assert.equal(report.body.run.result.type,'report');
   const exported=await request('GET',`/api/ask/runs/${reportRequest.body.run.id}/export?format=csv`,null,context); assert.equal(exported.status,200); assert.match(exported.bytes.toString(),/2026-11-01/);
   const pdfExportPath=`/api/ask/runs/${reportRequest.body.run.id}/export?format=pdf`;

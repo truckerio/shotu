@@ -105,7 +105,6 @@
   gap: 4px;
   border-bottom: 1px solid #ececf0;
 }
-.ask-assistant-dialog:has(.ask-window-actions .ask-activity) .ask-conversation-header { padding-right: 82px; }
 .ask-window-body .ask-panel-title { min-width: 0; --text-h2: 17px; }
 .ask-window-body .ask-panel-title h2, .ask-window-body .ask-panel-title .ask-context {
   display: block;
@@ -161,6 +160,13 @@
 .ask-examples svg { width: 20px; height: 20px; color: #006bd6; }
 .ask-examples svg:last-child { width: 16px; height: 16px; color: #737982; }
 .ask-yard-question { margin: 0 20px 8px; font-size: 14px; line-height: 1.45; color: #454b54; }
+.ask-report-result small {
+  display: block;
+  color: #626873;
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
 .ask-report-link {
   display: inline-flex;
   align-items: center;
@@ -182,7 +188,7 @@
   border-radius: 27px;
 }
 .ask-window-body .ask-composer > div:focus-within { border-color: #0071e3; background: white; }
-.ask-window-body .ask-composer textarea { box-sizing: border-box; font-family: inherit; }
+.ask-window-body .ask-composer textarea { box-sizing: border-box; font-family: inherit; box-shadow: none; }
 .ask-window-body .ask-composer .button {
   display: grid;
   place-items: center;

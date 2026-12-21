@@ -13,7 +13,7 @@ before(async () => { server=createServer(async(req,res)=>{ const url=new URL(req
 after(async()=>{await browser?.close();await new Promise(resolve=>server?.close(resolve));});
 test('conversation persists, renders report and preserves follow-up context on phone',async()=>{messages=[];run=null;calls=[];const page=await browser.newPage({viewport:{width:390,height:844}});try{await page.goto(base);await page.getByLabel('Your question').fill('Show usage');await page.getByRole('button',{name:'Ask',exact:true}).click();await page.getByRole('button',{name:'View report'}).waitFor();assert.deepEqual(calls.find(c=>c.method==='POST'&&c.path.endsWith('/conversations')).body.locationIds,['yard']);assert.deepEqual(calls.find(c=>c.method==='POST'&&c.path.endsWith('/conversations')).body.initialFilters,{partId:'part-1',supplierId:'supplier-1'});assert.equal(calls.find(c=>c.method==='POST'&&c.path.endsWith('/conversations')).body.currency,'USD');await page.getByRole('button',{name:'View report'}).click();await page.getByRole('heading',{name:'Recorded usage'}).waitFor();await page.waitForFunction(()=>document.activeElement?.textContent==='Recorded usage');assert.ok(await page.getByText('12.50 gal',{exact:true}).count() >= 1);assert.equal(await csvHref(page),'/api/ask/runs/run/export?format=csv');await page.getByRole('button',{name:'December 6'}).click();await page.waitForFunction(()=>document.body.textContent.includes('Working'));assert.equal(calls.filter(c=>c.path.endsWith('/messages')).at(-1).body.text,'Show December 6');assert.equal(calls.filter(c=>c.path.endsWith('/messages')).at(-1).body.choiceId,'report:run:0:0');await page.getByRole('button',{name:'View report'}).last().waitFor();await page.getByRole('button',{name:'View report'}).last().click();await page.getByRole('button',{name:'Back to conversation'}).click();await page.waitForFunction(()=>document.activeElement?.textContent==='View report');await page.getByRole('button',{name:'Received'}).click();await page.waitForFunction(()=>document.body.textContent.includes('Working'));assert.equal(calls.filter(c=>c.path.endsWith('/messages')).at(-1).body.choiceId,'received');await page.reload();await openHistory(page);await page.getByRole('button',{name:'Usage'}).click();await page.getByText('Show usage').waitFor();}finally{await page.close();}});
 test('opening an older report shows the selected report rather than the newest one',async()=>{messages=[{id:'old',role:'assistant',text:'First report',runId:'old-run',result:{type:'report',report:{...report,title:'First report'}}},{id:'new',role:'assistant',text:'Second report',runId:'new-run',result:{type:'report',report:{...report,title:'Second report'}}}];run={id:'new-run',conversationId:'conv',status:'complete'};const page=await browser.newPage({viewport:{width:390,height:844}});try{await page.goto(base);await openHistory(page);await page.getByRole('button',{name:'Usage'}).click();await page.getByRole('button',{name:'View report'}).first().click();await page.getByRole('heading',{name:'First report',exact:true}).waitFor({timeout:2000});assert.match(await csvHref(page),/old-run/);}finally{await page.close();}});
-test('a late cancellation cannot overwrite a new conversation',async()=>{messages=[{id:'m',role:'user',text:'Earlier question'}];run={id:'run',conversationId:'conv',status:'working'};const page=await browser.newPage();try{await page.route('**/api/ask/runs/run/cancel',async route=>{await new Promise(resolve=>setTimeout(resolve,500));await route.fulfill({json:{run:{id:'run',conversationId:'conv',status:'cancelled'}}});});await page.goto(base);await openHistory(page);await page.getByRole('button',{name:'Usage'}).click();await page.getByRole('button',{name:'Cancel'}).click();await page.getByRole('button',{name:'New chat'}).click();await page.waitForTimeout(750);assert.equal(await page.getByText('Cancelled.',{exact:false}).count(),0);assert.equal(await page.getByText('Earlier question').count(),0);}finally{await page.close();}});
+test('a late pause cannot overwrite a new conversation',async()=>{messages=[{id:'m',role:'user',text:'Earlier question'}];run={id:'run',conversationId:'conv',status:'working'};const page=await browser.newPage();try{await page.route('**/api/ask/runs/run/pause',async route=>{await new Promise(resolve=>setTimeout(resolve,500));await route.fulfill({json:{run:{id:'run',conversationId:'conv',status:'paused'}}});});await page.goto(base);await openHistory(page);await page.getByRole('button',{name:'Usage'}).click();await page.getByRole('button',{name:'Pause'}).click();await page.getByRole('button',{name:'New chat'}).click();await page.waitForTimeout(750);assert.equal(await page.getByText('Paused',{exact:false}).count(),0);assert.equal(await page.getByText('Earlier question').count(),0);}finally{await page.close();}});
 
 test('history scope and row currencies reflect the saved conversation and report',async()=>{conversationData={id:'conv',title:'Usage',companyId:'co',locationIds:['yard'],period:{from:'2025-01-01',to:'2025-01-31'}};messages=[{id:'m',role:'assistant',text:'Financial report',runId:'run',result:{type:'report',plan:{locationIds:['yard'],period:{from:'2025-01-01',to:'2025-01-31'},filters:{}},report:{...report,title:'Financial report',tables:[{id:'money',title:'Amounts',columns:[{id:'name',label:'Name'},{id:'value',label:'Amount',format:'money'}],rows:[{id:'u',name:'US',value:'1234.50',currency:'USD'},{id:'e',name:'Europe',value:'20.00',currency:'EUR'}]}]}}}];run={id:'run',conversationId:'conv',status:'complete'};const page=await browser.newPage();try{await page.goto(base);await openHistory(page);await page.getByRole('button',{name:'Usage'}).click();await page.getByText('2025-01-01 – 2025-01-31').waitFor();await page.getByText('USD 1,234.50',{exact:true}).waitFor();await page.getByText('EUR 20.00',{exact:true}).waitFor();}finally{conversationData={id:'conv',title:'Usage',companyId:'co'};await page.close();}});
 test('a failed status poll can be retried without losing the conversation',async()=>{messages=[];run=null;let first=true;const page=await browser.newPage();try{await page.route('**/api/ask/runs/run',async route=>{if(first){first=false;await route.fulfill({status:503,json:{error:{message:'Status unavailable'}}});}else await route.continue();});await page.goto(base);await page.getByLabel('Your question').fill('Show usage');await page.getByRole('button',{name:'Ask',exact:true}).click();await page.getByRole('alert').getByText('Status unavailable').waitFor();await page.getByRole('button',{name:'Try again'}).click();await page.getByRole('button',{name:'View report'}).waitFor();assert.equal(await page.getByText('Show usage').count(),1);}finally{await page.close();}});
@@ -500,4 +500,49 @@ test('late initial history cannot remove a newly submitted chat from Recents', a
     await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
     assert.equal(await row.count(),1);
   } finally { release(); await page.close(); }
+});
+test('pause reconciles a race with completion and never resends the question',async()=>{
+  messages=[{id:'m',role:'user',text:'Earlier question'}];
+  run={id:'run',conversationId:'conv',status:'working'};
+  const page=await browser.newPage();
+  try {
+    await page.route('**/api/ask/runs/run/pause',route=>{
+      run={...run,status:'complete'};
+      messages.push({id:'a',role:'assistant',text:'Already finished',runId:'run'});
+      return route.fulfill({status:409,json:{code:'ASK_RUN_STATE',error:'This run cannot be changed now.'}});
+    });
+    await page.goto(base);
+    await openHistory(page);
+    await page.getByRole('button',{name:'Usage'}).click();
+    await page.getByRole('button',{name:'Pause',exact:true}).click();
+    await page.getByText('Already finished').waitFor({timeout:3000});
+    assert.equal(await page.getByRole('alert').count(),0);
+    assert.equal(await page.getByRole('button',{name:'Resume'}).count(),0);
+    assert.equal(await page.locator('.ask-message--user').count(),1);
+  } finally { await page.close(); }
+});
+
+test('paused history can resume a held answer after a failed resume',async()=>{
+  messages=[{id:'m',role:'user',text:'Saved question'}];
+  run={id:'run',conversationId:'conv',status:'paused'};
+  const page=await browser.newPage();
+  let resumes=0;
+  try {
+    await page.route('**/api/ask/runs/run/resume',route=>{
+      if (++resumes===1) return route.fulfill({status:503,json:{error:'Please try again'}});
+      run={...run,status:'complete'};
+      messages.push({id:'a',role:'assistant',text:'Held answer',runId:'run'});
+      return route.fulfill({json:{run}});
+    });
+    await page.goto(base);
+    await openHistory(page);
+    await page.getByRole('button',{name:'Usage'}).click();
+    const resume=page.getByRole('button',{name:'Resume',exact:true});
+    await resume.click({timeout:3000});
+    assert.match(await page.getByRole('alert').innerText({timeout:2500}),/Please try again/);
+    await resume.click();
+    await page.getByText('Held answer').waitFor({timeout:3000});
+    assert.equal(await page.locator('.ask-message--assistant').count(),1);
+    assert.equal(resumes,2);
+  } finally { await page.close(); }
 });

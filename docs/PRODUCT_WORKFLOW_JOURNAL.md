@@ -2664,3 +2664,21 @@ the loop, reduced motion, leading pin actions without selecting a chat,
 draft preservation, failed pin recovery and per-user collapse on reload.
 Pinned chats survive the 100-recent window. Unpinning restores original
 activity order. Desktop rail stays independent of the chat scroll.
+
+## 2026-12-21 · Ask pause and resume · local QA
+
+Requested one composer action and removal of inline Cancel. Verified the
+working and paused states, draft retention, minimize/reopen, report scope
+and late response recovery. Queued work waits. An active provider call may
+finish while paused. Its output is held until access is checked at resume.
+The history race found in review is covered by interleaved concurrent resumes.
+See F-20261221-ASKPAUSE01 and F-20261221-ASKHISTORY01.
+
+- node --test frontend/src/app/ask-assistant.browser.test.js frontend/src/features/ask/*.test.js src/server/modules/ask/*.test.js src/server/routes/ask.routes.test.js
+  passed 279 with 19 skipped. Browser checks failed before the controls and scope changes.
+- npm run test:ask:db passed 66 on disposable PostgreSQL after the initial
+  pause and history regression failures. Includes migration 237.
+- /tmp/askpause21/e2elog2 records one worker attempt and one reply per
+  local Chromium session at 1440×900 and touch-emulated 390×844 with a
+  QA user, local API, real worker and simulated interpretation. No physical
+  phone, production data, live model, staging deployment or business DB migration.

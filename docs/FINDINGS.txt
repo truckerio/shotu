@@ -392,6 +392,30 @@ and wider offline workflow guidance. Unknown workflows still clarify safely.
 FIXED HISTORY
 =============
 
+F-20261221-ASKPAUSE01 — Ask had no reversible pause or scoped report link
+Fixed locally Dec 21. The inline Cancel discarded work. The composer now swaps
+Send, Pause and Resume. Paused jobs wait or hold in-flight output until authorized
+resume. Report links identify yard and period when available. Browser regressions
+failed on missing Pause and scope, then passed. Database regressions failed on
+missing pause behavior, then passed. See /tmp/askpause21/{red,resultred,dbred,all2,racegreen}.
+Requires migration 237. No staging or live AI verification.
+
+F-20261221-ASKHISTORY01 — A reply could be missed during history refresh
+Fixed locally Dec 21. Reading messages before runs could leave a terminal run
+without a visible reply and stop polling. Read runs first and reconcile replies
+published between reads. The interleaved database regression failed before
+and passed after with one reply from two simultaneous resume attempts.
+See /tmp/askpause21/{racered,racegreen} and the journal for commands.
+
+F-20261221-ASKRING01 — Double focus ring on floating Ask
+Fixed locally Dec 21. Browser regression in /tmp/askring21/red reproduced the
+shared 3px textarea shadow overlapping the rounded bar. Scoped box-shadow: none to
+the floating Ask textarea. Outer focus border retained. Running
+node --test --test-name-pattern='floating Ask keeps' frontend/src/app/ask-assistant.browser.test.js
+failed on the 3px shadow before and passed afterward at 1440, 390 and 320.
+All 96 passed with node --test frontend/src/app/ask-assistant.browser.test.js frontend/src/features/ask/*.test.js.
+Local Chromium only. See /tmp/askring21/{red,green,all}.
+
 F-20261221-ASKSIDEBAR01 — Chat history reversed and lacked personal pins
 Fixed locally Dec 21. Signed-in localhost Office before change measured
 216px rail, 167px title, 0 → −146px → 0. Prior ASKHISTORYHOVER01 and

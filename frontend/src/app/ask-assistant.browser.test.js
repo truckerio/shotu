@@ -117,7 +117,7 @@ test('global Ask opens without navigating away, restores focus and fits desktop 
         const polls=[];
         page.on('request',request=>{
           const path=new URL(request.url()).pathname;
-          if (path.startsWith('/api/ask/runs/')) polls.push(path.split('/').at(-1));
+          if (request.method()==='GET' && path.startsWith('/api/ask/runs/')) polls.push(path.split('/').at(-1));
         });
         let sends=0, done=false;
         const completePoll=async id=>{
@@ -139,10 +139,42 @@ test('global Ask opens without navigating away, restores focus and fits desktop 
           ? {id:'u',runId:'unavailableJob',role:'assistant',text:'Unavailable',result:{type:'unavailable'}}
           : sends===1
           ? {id:'a',runId:'job',role:'assistant',text:'Three inspections due'}
-          : {id:'report',runId:'reportJob',role:'assistant',text:'Inspection summary',result:{type:'report',report:{title:'Due inspections',metrics:[],tables:[],charts:[]}}}]:[]}}));
+          : {id:'report',runId:'reportJob',role:'assistant',text:'Inspection summary',result:{type:'report',report:{title:'Due inspections',scope:{locations:[{name:'Chino shop'}],period:{from:'2026-12-01',to:'2026-12-31'}},metrics:[],tables:[],charts:[]}}}]:[]}}));
         await page.route('**/api/ask/runs/job', r=>r.fulfill({json:{run:run()}}));
+        const actions=[];
+        for(const action of ['pause','resume']) {
+          await page.route('**/api/ask/runs/job/'+action,route=>{
+            actions.push([route.request().method(),action]);
+            return route.fulfill({json:{run:{...run(),status:action==='pause'?'paused':'working'}}});
+          });
+        }
         await question.press('Enter');
-        await dialog.getByRole('button',{name:'Cancel'}).waitFor();
+        const composer=dialog.locator('.ask-composer');
+        const pause=composer.getByRole('button',{name:'Pause',exact:true});
+        const resume=composer.getByRole('button',{name:'Resume',exact:true});
+        await pause.waitFor();
+        assert.equal(await dialog.getByRole('button',{name:'Cancel'}).count(),0);
+        await dialog.locator('.ask-activity').waitFor();
+        const pauseBounds=await pause.boundingBox();
+        assert.ok(pauseBounds.width>=44 && pauseBounds.height>=44);
+        if (width===390) await pause.tap(); else await pause.click();
+        await resume.waitFor();
+        await dialog.getByText('Paused',{exact:true}).waitFor();
+        assert.deepEqual(await resume.boundingBox(),pauseBounds);
+        await question.fill('My next question');
+        await question.press('Enter');
+        await page.clock.fastForward(5000);
+        assert.equal(sends,1);
+        assert.deepEqual(polls,[]);
+        await minimize.click();
+        await dialog.waitFor({state:'hidden'});
+        assert.equal(await launcher.getAttribute('title'),'Ask paused');
+        assert.equal(await launcher.locator('.ask-activity,.ask-ready').count(),0);
+        await launcher.click();
+        assert.equal(await question.inputValue(),'My next question');
+        if(width===390) await resume.tap(); else await resume.click();
+        await pause.waitFor();
+        assert.deepEqual(actions,[['POST','pause'],['POST','resume']]);
         await dialog.locator('.ask-activity').waitFor();
         await minimize.click();
         await dialog.waitFor({state:'hidden'});
@@ -153,7 +185,7 @@ test('global Ask opens without navigating away, restores focus and fits desktop 
         await page.evaluate(()=>history.pushState({},'', '?workorder=24681357-aaaa-4bbb-8ccc-123456789012'));
         if (width===390) {
           await launcher.click();
-          await dialog.getByRole('button',{name:'Cancel'}).waitFor();
+          await dialog.getByRole('button',{name:'Pause',exact:true}).waitFor();
           await minimize.click();
           await dialog.waitFor({state:'hidden'});
         }
@@ -189,7 +221,7 @@ test('global Ask opens without navigating away, restores focus and fits desktop 
         await page.route('**/api/ask/runs/reportJob', r=>r.fulfill({json:{run:run()}}));
         await question.fill('Which inspections are due by vehicle in December?');
         await question.press('Enter');
-        await dialog.getByRole('button',{name:'Cancel'}).waitFor();
+        await dialog.getByRole('button',{name:'Pause',exact:true}).waitFor();
         await minimize.click();
         await dialog.waitFor({state:'hidden'});
         assert.equal(await badge.count(),0);
@@ -202,6 +234,7 @@ test('global Ask opens without navigating away, restores focus and fits desktop 
         assert.match(await launcher.getAttribute('title'),/Report ready/);
         if (width===390) await badge.tap(); else await badge.click();
         await dialog.getByText('Inspection summary').waitFor();
+        await dialog.locator('.ask-messages').getByText('Chino shop · 2026-12-01 – 2026-12-31',{exact:true}).waitFor();
         await dialog.getByRole('link',{name:'Open report'}).click();
         await dialog.getByText('Due inspections',{exact:true}).first().waitFor();
         await dialog.getByRole('button',{name:'Back to conversation'}).click();
@@ -214,7 +247,7 @@ test('global Ask opens without navigating away, restores focus and fits desktop 
         await page.route('**/api/ask/runs/unavailableJob', r=>r.fulfill({json:{run:run()}}));
         await question.fill('Check another vehicle');
         await question.press('Enter');
-        await dialog.getByRole('button',{name:'Cancel'}).waitFor();
+        await dialog.getByRole('button',{name:'Pause',exact:true}).waitFor();
         await minimize.click();
         await dialog.waitFor({state:'hidden'});
         await launcher.locator('.ask-activity').waitFor();
@@ -361,6 +394,12 @@ test('floating Ask keeps controls aligned and routes a typed yard across authori
       const buttons=await Promise.all(['History','New conversation','Minimize Ask'].map(name=>dialog.getByRole('button',{name,exact:true}).boundingBox()));
       assert.ok(buttons.every((b,i)=>b.width>=44 && b.height>=44 && Math.abs(b.y-buttons[0].y)<2 && (!i || b.x>=buttons[i-1].x+buttons[i-1].width-1)),JSON.stringify(buttons));
       assert.equal(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth),true);
+      if (width<500) await input.tap(); else await input.click();
+      assert.deepEqual(await input.evaluate(field=>{
+        const inner=getComputedStyle(field);
+        const bar=getComputedStyle(field.parentElement);
+        return [field.matches(':focus'),inner.boxShadow,inner.outlineStyle,inner.borderTopWidth,bar.borderTopColor];
+      }),[true,'none','none','0px','rgb(0, 113, 227)'],'Only the rounded Ask bar should indicate focus');
       await dialog.getByRole('button',{name:/inspections are due/i}).click();
       assert.match(await input.inputValue(),/inspections/i);
       assert.equal(created.length,0);
