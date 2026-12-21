@@ -72,7 +72,7 @@
   border-radius: 27px;
 }
 .ask-workspace .ask-composer > div:focus-within { border-color: #0071e3; background: white; }
-.ask-workspace .ask-composer textarea { box-sizing: border-box; flex: 1; min-width: 0; min-height: 44px; max-height: 160px; resize: none; overflow-y: auto; border: 0; outline: 0; box-shadow: none; padding: 10px; background: transparent; font: inherit; font-size: 16px; line-height: 1.5; }
+.ask-workspace .ask-composer textarea { box-sizing: border-box; flex: 1; min-width: 0; min-height: 44px; max-height: 160px; resize: none; overflow-y: auto; border: 0; outline: 0; box-shadow: none; padding: 10px; background: transparent; font: 400 16px/1.5 var(--font-sans, system-ui, sans-serif); }
 .ask-workspace .ask-composer textarea:focus { outline: 0; box-shadow: none; }
 .ask-workspace .ask-composer .button {
   flex: 0 0 44px;
@@ -86,6 +86,7 @@
   height: 44px;
   padding: 0;
 }
+.ask-workspace .ask-composer .button svg { width: 20px; height: 20px; }
 .ask-workspace .ask-composer .button:disabled { background: #dfe2e8; color: #626873; opacity: 1; }
 .ask-report-pane { flex: 1 1 55%; min-width: 0; overflow: auto; border-left: 1px solid #e7e7e7; }
 .ask-report {

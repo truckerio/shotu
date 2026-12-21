@@ -2692,3 +2692,13 @@ failed at 1440, 768, 390 and 320. Afterward all 98 passed with
 node --test frontend/src/app/ask-assistant.browser.test.js frontend/src/features/ask/*.test.js
 and 10 focused tests passed with the same patch applied locally to staging
 source 37647d3, including chat pins. No hosted or physical phone test.
+
+### Ask staging check · 2026-12-21 · f0405d7
+
+F-20261221-ASKPILL01. Both signed-in surfaces returned Chino 14 workorders
+at 1440 and Pomona DEMO-FS19915 stock 2 at touch-emulated 390. All four
+first submissions matched SQL, paused and resumed once, and opened the
+report. The 54px bars matched except for inherited font stacks and arrow
+sizes. New rendered icon and font checks failed then passed in both views.
+node --test --test-name-pattern='Reports Ask occupies|floating Ask keeps' frontend/src/app/ask-assistant.browser.test.js frontend/src/features/ask/ask-chat-layout.browser.test.js
+See /tmp/shipbar21/{live,red,green}. Follow-up style change verified locally.

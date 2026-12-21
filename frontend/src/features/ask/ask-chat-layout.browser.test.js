@@ -60,6 +60,10 @@ for(const width of [1440,768,390,320]) test(`Reports Ask occupies available heig
   for(const text of ['', 'Low stock?']){
    await input.fill(text);
    await input.focus();
+   assert.deepEqual(await input.evaluate(field=>{
+     const icon=field.parentElement.querySelector('button svg').getBoundingClientRect();
+     return [icon.width,icon.height,getComputedStyle(field).fontFamily.split(',')[0]];
+   }),[20,20,'system-ui']);
    const appearance=await input.evaluate(el=>{
     const bar=el.parentElement, button=bar.querySelector('button');
     const field=getComputedStyle(el), outer=getComputedStyle(bar);

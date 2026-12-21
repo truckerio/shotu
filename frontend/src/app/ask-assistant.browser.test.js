@@ -396,6 +396,10 @@ test('floating Ask keeps controls aligned and routes a typed yard across authori
       assert.equal(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth),true);
       if (width<500) await input.tap(); else await input.click();
       assert.deepEqual(await input.evaluate(field=>{
+        const icon=field.parentElement.querySelector('button svg').getBoundingClientRect();
+        return [icon.width,icon.height,getComputedStyle(field).fontFamily.split(',')[0]];
+      }),[20,20,'system-ui']);
+      assert.deepEqual(await input.evaluate(field=>{
         const inner=getComputedStyle(field);
         const bar=getComputedStyle(field.parentElement);
         return [field.matches(':focus'),inner.boxShadow,inner.outlineStyle,inner.borderTopWidth,bar.borderTopColor];

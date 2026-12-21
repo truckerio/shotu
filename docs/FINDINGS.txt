@@ -399,6 +399,10 @@ shadow). Shared the arrow, 44px circular control, pill and outer focus
 border across both surfaces. Related floating fix F-20261221-ASKRING01.
 Regression failed before at all four widths and passed after. See
 /tmp/askpill21/{red,all,stagetest2} and workflow journal. Not deployed.
+Reopened Dec 21 on staging f0405d7. Arrow SVG was 24px in Reports and
+20px in floating Ask, with different inherited font stacks. Both 44px
+controls worked. Fixed locally by sharing a 20px SVG rule and system font.
+Five rendered regressions failed before and passed after. See journal.
 
 F-20261221-ASKPAUSE01 — Ask had no reversible pause or scoped report link
 Fixed locally Dec 21. The inline Cancel discarded work. The composer now swaps
