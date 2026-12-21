@@ -1,5 +1,5 @@
 WORKORDER GENERATOR — FINDINGS AND FIXED HISTORY
-Updated: 2026-12-20 America/Los_Angeles
+Updated: 2026-12-21 America/Los_Angeles
 
 Purpose: one durable record of what is wrong, why it matters, the evidence,
 what changed, and what is actually verified. Read rules.md before updating.
@@ -9,17 +9,22 @@ Fixed history retains the original ID and evidence. Reopen an ID if it returns.
 OPEN FINDINGS
 =============
 
-F-20261220-ASKJOBYARD01 — Chino workorder count requested clarification
-Awaiting verification Dec 20. Staging 739304b signed-in desktop 1440×900 with live AI.
-“How many workorders were created by status at DEMO — Chino shop in December 2026?”
-selected Chino but asked which report to use. Mobile touch emulation 390×844
-returned the correct 14. One submission and one worker attempt each. The
-general planner remains in use for workorder counts. Raw provider intent
-unconfirmed. See /tmp/dueyard20/jobs-{1440,390}.json and jobs-chat-1440.png.
-Explicit created workorder counts by status at a named shop now use the
-guided report path with authorized location lookup and month handling.
-node --test src/server/modules/ask/ask-provider.test.js reproduced help
-instead of report and passed 20/20 after the change. Retest on staging.
+F-20261220-ASKSTOCKYARD01 — Pomona stock failed on mobile staging
+Awaiting staging verification Dec 21. Observed Dec 20 on 59e10da. “Show stock on hand by part at Pomona shop.”
+failed with ASK_PROVIDER_INVALID on touch Chromium 390×844 and offered
+Retry. “What about Chino shop?” then asked which topic. One attempt each.
+Desktop returned the expected one Pomona part and seven Chino parts.
+Investigate provider output validation and context after a failure. Cause
+unconfirmed. See /tmp/jobyard20/pomona-chat-390.png, switch-390.json and
+attempts.json. No stock data changed.
+Use guided current stock by part for one named yard and context-aware
+yard changes. Resolve the new name through normal access checks. Recover
+only the topic of an immediately preceding invalid request in a new chat.
+node --test src/server/modules/ask/ask-provider.test.js reproduced lost
+scope and invalid dates, then passed 26/26. npm run test:ask:db reproduced
+the absent failed prompt snapshot and passed after the repository fix.
+The original provider payload was unavailable, so the specific invalid
+field or termination reason from staging is unknown.
 
 F-20261220-INLINEREVIEW01 — Review invoice lost the purchase order comparison
 Awaiting verification on staging. Dec 20, 2026. Staging QA-BILLPANE-1220.pdf
@@ -403,6 +408,20 @@ and wider offline workflow guidance. Unknown workflows still clarify safely.
 
 FIXED HISTORY
 =============
+
+F-20261220-ASKJOBYARD01 — Chino workorder count requested clarification
+Fixed Dec 20 staging 59e10da. Staging 739304b signed-in desktop 1440×900 with live AI.
+“How many workorders were created by status at DEMO — Chino shop in December 2026?”
+selected Chino but asked which report to use. Mobile touch emulation 390×844
+returned the correct 14. One submission and one worker attempt each. The
+general planner remains in use for workorder counts. Raw provider intent
+unconfirmed. See /tmp/dueyard20/jobs-{1440,390}.json and jobs-chat-1440.png.
+Explicit created workorder counts by status at a named shop now use the
+guided report path with authorized location lookup and month handling.
+node --test src/server/modules/ask/ask-provider.test.js reproduced help
+instead of report and passed 20/20 after the change. Hosted original prompt passed
+once on each layout. Chino only, December 2026, 14 created, 11 closed and
+one each accepted, open and in progress. See /tmp/jobyard20/outcome.
 
 F-20261220-ASKDUEYARD01 — Yard-specific overdue inspection question classified as help
 Fixed on staging 739304b Dec 20. On staging 2044c5b office desktop 1440×900 the first request

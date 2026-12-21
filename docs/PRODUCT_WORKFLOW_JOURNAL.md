@@ -2614,3 +2614,13 @@ reset and stock switches against unchanged staging source data. 11/12
 first submissions passed. Desktop Chino workorders requested clarification
 (F-20261220-ASKJOBYARD01), mobile returned 14. No retries or physical device.
 Evidence in /tmp/dueyard20/outcome, attempts.json and Ask-yards-739304b.html.
+
+## 2026-12-20 — Chino workorders, staging 59e10da
+
+F-20261220-ASKJOBYARD01 passed the original first question on signed-in
+1440×900 Chromium and 390×844 touch emulation with live AI. Verified 14
+created in December, status counts, notification, link and restored chat.
+Both inspection switches passed. Ten of twelve first attempts passed.
+Mobile Pomona stock and its dependent follow-up missed expected reports
+(F-20261220-ASKSTOCKYARD01). Read-only source snapshots matched before
+and after. See /tmp/jobyard20/outcome and Ask-yards-59e10da.html.

@@ -86,16 +86,43 @@ const guidedScopeSchema = {
 };
 // One explicit yard can use the same fixed report intent as the picker.
 // Pass its name through normal authorized entity resolution, never as an ID.
-function directReport(question, period) {
-  const text = question.trim();
-  const jobs = /^how many work ?orders were created by status(?= at )/i.exec(text);
-  const prefix = jobs || /^(?:which inspections are overdue|(?:(?:show|give|list)(?: me)? )?overdue inspections) by vehicle/i.exec(text);
-  if (!prefix) return null;
-  const match = /^(?: at (?<location>[\p{L}\p{N}][\p{L}\p{N} .’'–—-]{0,112} (?:shop|yard)))?(?: (?:in|for) (?<month>[a-z]+) (?<year>\d{4}))?[?.!]?$/iu.exec(text.slice(prefix[0].length));
-  if (!match || (jobs && !match.groups.location)) return null;
-  const {location,month:monthName,year} = match.groups;
+function directScope(suffix) {
+  const match = /^(?: at (?<location>[\p{L}\p{N}][\p{L}\p{N} .’'–—-]{0,112} (?:shop|yard)))?(?: (?:in|for) (?<month>[a-z]+) (?<year>\d{4}))?[?.!]?$/iu.exec(suffix);
+  if (!match) return null;
+  const {location} = match.groups;
   // Relative references, multiple locations and extra filters need the full planner.
   if (location && /\b(?:this|that|my|our|all|current|selected|same|and|or|vs|versus|except|excluding|only|for|with|compare|compared)\b/i.test(location)) return null;
+  return match.groups;
+}
+
+const stockByPart = /^(?:(?:show|list)(?: me)? )?(?:current )?stock on hand by part(?= at )/i;
+function failedStockByPart(question) {
+  if (!question) return false;
+  const text = question.trim();
+  const prefix = stockByPart.exec(text);
+  const scope = prefix && directScope(text.slice(prefix[0].length));
+  return Boolean(scope?.location && !scope.month);
+}
+
+function directReport(question, period, today, previousPlan, failedQuestion) {
+  const text = question.trim();
+  const jobs = /^how many work ?orders were created by status(?= at )/i.exec(text);
+  const stock = stockByPart.exec(text);
+  const priorStock = previousPlan?.metric==='stock_on_hand' && previousPlan.groupBy?.length===1 &&
+    previousPlan.groupBy[0]==='part' && !previousPlan.comparisonPeriod && !previousPlan.order;
+  // Recover only the topic of a failed request. Never reuse its yard.
+  const followUp = (priorStock || (!previousPlan && failedStockByPart(failedQuestion))) &&
+    /^what about(?= )/i.exec(text);
+  const prefix = stock || followUp || jobs || /^(?:which inspections are overdue|(?:(?:show|give|list)(?: me)? )?overdue inspections) by vehicle/i.exec(text);
+  if (!prefix) return null;
+  const suffix = (followUp ? ' at' : '') + text.slice(prefix[0].length);
+  const scope = directScope(suffix);
+  if (!scope || (jobs && !scope.location)) return null;
+  const {location,month:monthName,year} = scope;
+  if (stock || followUp) {
+    if (!location || monthName || (followUp && /\b(?:at|in|from|near|by)\b/i.test(location))) return null;
+    return {draft:question,metric:'stock_on_hand',groupBy:['part'],period:{from:today,to:today},location};
+  }
   if (monthName) {
     const months = 'january february march april may june july august september october november december'.split(' ');
     const month = months.indexOf(monthName.toLowerCase()) + 1;
@@ -130,13 +157,13 @@ function guidedReportInput(guided, context) {
   ];
 }
 
-export async function interpretAsk({question,attention,previousPlan,period,initialFilters,currency,timezone='UTC',clarificationContext,previousRecord}, dependencies={}) {
+export async function interpretAsk({question,attention,previousPlan,period,initialFilters,currency,timezone='UTC',clarificationContext,previousRecord,failedQuestion}, dependencies={}) {
   let today; try { const parts=new Intl.DateTimeFormat('en-CA',{timeZone:timezone,year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(dependencies.now?.() || new Date()); const get=type=>parts.find(p=>p.type===type).value; today=`${get('year')}-${get('month')}-${get('day')}`; } catch { throw failure('ASK_PROVIDER_INVALID'); }
   const env=dependencies.env || process.env;
   const key=env.REPORTS_OPENAI_API_KEY || env.OPENAI_API_KEY;
   const endpoint=reportAskProviderInternals.providerEndpoint(env);
   if (!key || !endpoint) throw failure();
-  const direct = !attention && !clarificationContext && directReport(question,period);
+  const direct = !attention && !clarificationContext && directReport(question,period,today,previousRecord ? null : previousPlan,failedQuestion);
   const guided = direct || (!attention && guidedReport(question));
   if (direct) period = direct.period;
   const controller=new AbortController(); const timeout=setTimeout(()=>controller.abort(),15000);
@@ -147,6 +174,14 @@ export async function interpretAsk({question,attention,previousPlan,period,initi
       throw failure(!response.ok && [401,403].includes(response.status) ? 'ASK_PROVIDER_CONFIGURATION' : response.ok ? 'ASK_PROVIDER_INVALID' : 'ASK_PROVIDER_UNAVAILABLE');
     }
     if (!response.ok) throw failure([401,403].includes(response.status) || ['model_not_found','invalid_api_key'].includes(decoded?.error?.code) ? 'ASK_PROVIDER_CONFIGURATION' : 'ASK_PROVIDER_UNAVAILABLE');
+    // A truncated generation has no usable fields. Only an explicit current
+    // stock request has all scope fields fixed locally, including today's date.
+    if (direct?.metric==='stock_on_hand' && decoded.status==='incomplete' &&
+        decoded.incomplete_details?.reason==='max_output_tokens') {
+      return {intent:'report',metrics:[direct.metric],groupBy:direct.groupBy,period,
+        entitySearch:[{kind:'location',text:direct.location}],currency:null,assetType:null,
+        comparisonPeriod:null,order:null,clarification:null};
+    }
     if(decoded.status==='incomplete') throw failure('ASK_PROVIDER_INVALID');
     const output=decoded.output_text || decoded.output?.flatMap(x=>x.content || []).find(x=>typeof x.text==='string')?.text;
     let data; try {data=JSON.parse(output);} catch {throw failure('ASK_PROVIDER_INVALID');}
@@ -162,7 +197,9 @@ export async function interpretAsk({question,attention,previousPlan,period,initi
       };
     }
     if (guided) {
-      if (!data || Object.keys(data).some(key=>!guidedScopeFields.includes(key))) throw failure('ASK_PROVIDER_INVALID');
+      if (!data || typeof data!=='object' || Array.isArray(data) || Object.keys(data).some(key=>!guidedScopeFields.includes(key))) throw failure('ASK_PROVIDER_INVALID');
+      // Stock on hand is a current snapshot. Its date comes from the shop clock.
+      if (direct?.metric==='stock_on_hand') data.period=period;
       const intent = {...data,type:'report',metrics:[guided.metric],groupBy:guided.groupBy,assetType:null};
       data = {intent};
     }

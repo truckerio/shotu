@@ -331,7 +331,9 @@ export async function executeAskQuestion(run,context,dependencies={}) {
       if (choice) throw error;
     }
   }
-  const interpretation=choice?.pending?.interpretation || await (dependencies.interpret || interpretAsk)({question:run.text,attention:attention?.options,previousPlan:authorizedPrior,previousRecord,period:authorizedPrior?.period || run.period,initialFilters:authorizedPrior?.filters || run.initial_filters,currency:authorizedPrior?.currency || run.currency,timezone:run.timezone || 'UTC',clarificationContext},dependencies);
+  const interpretation=choice?.pending?.interpretation || await (dependencies.interpret || interpretAsk)({question:run.text,attention:attention?.options,previousPlan:authorizedPrior,previousRecord,
+    failedQuestion:!latest && !prior ? run.input_context?.failedQuestion : undefined,
+    period:authorizedPrior?.period || run.period,initialFilters:authorizedPrior?.filters || run.initial_filters,currency:authorizedPrior?.currency || run.currency,timezone:run.timezone || 'UTC',clarificationContext},dependencies);
   if (attention?.options && !interpretation.clarification) {
     if (interpretation.metrics?.length !== 1 || interpretation.metrics[0] !== attention.options.metric ||
         interpretation.entitySearch.some(item=>item.kind!=='location') || interpretation.comparisonPeriod ||

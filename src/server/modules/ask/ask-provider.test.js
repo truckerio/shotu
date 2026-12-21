@@ -298,3 +298,68 @@ test('workorder filters and other dates stay on the general planner', async () =
     assert.equal(result.intent,'help');
   }
 });
+
+const stockQuestion='Show stock on hand by part at Pomona shop.';
+const stockPlan={metric:'stock_on_hand',groupBy:['part'],filters:{},locationIds:['old'],period:{from:'2026-12-19',to:'2026-12-19'}};
+const stockProvider = (onCall=()=>{}) => ({
+  env:{OPENAI_API_KEY:'test'},now:()=>new Date('2026-12-20T12:00:00Z'),
+  fetchImpl:async (_url,request)=>{
+    onCall();
+    const schema=JSON.parse(request.body).text.format.schema;
+    const output=schema.properties.intent ? {intent:{type:'help',topic:null}} : {
+      entitySearch:[{kind:'location',text:'Other shop'}],period:stockPlan.period,currency:null,
+      comparisonPeriod:null,order:null,clarification:'Which topic?'
+    };
+    return Response.json({output_text:JSON.stringify(output)});
+  }
+});
+for (const [label,context,location] of [
+  ['explicit stock by part',{question:stockQuestion},'Pomona shop'],
+  ['stock yard follow-up',{question:'What about Chino shop?',previousPlan:stockPlan},'Chino shop'],
+  ['stock yard follow-up after invalid provider output',{question:'What about Chino shop?',failedQuestion:stockQuestion},'Chino shop'],
+]) test(label+' uses one call and only the newly named yard',async()=>{
+  let calls=0;
+  const result=await interpretAsk(context,stockProvider(()=>calls++));
+  assert.equal(calls,1);
+  assert.equal(result.intent,'report');
+  assert.deepEqual(result.metrics,['stock_on_hand']);
+  assert.deepEqual(result.groupBy,['part']);
+  assert.deepEqual(result.entitySearch,[{kind:'location',text:location}]);
+  assert.deepEqual(result.period,{from:'2026-12-20',to:'2026-12-20'});
+  assert.equal(result.clarification,null);
+});
+
+test('explicit current stock remains scoped when generation hits the token limit',async()=>{
+  const result=await interpretAsk({question:stockQuestion},{...stockProvider(),fetchImpl:async()=>Response.json({status:'incomplete',incomplete_details:{reason:'max_output_tokens'}})});
+  assert.deepEqual(result.metrics,['stock_on_hand']);
+  assert.deepEqual(result.entitySearch,[{kind:'location',text:'Pomona shop'}]);
+});
+
+test('stock routing leaves ambiguous, filtered and unrelated requests to the planner',async()=>{
+  for (const context of [
+    {question:'What about Chino shop?'},
+    {question:'What about overdue invoices at Chino shop?',previousPlan:stockPlan},
+    {question:'What about brake pads at Chino shop?',failedQuestion:stockQuestion},
+    {question:'What about purchases in Chino shop?',previousPlan:stockPlan},
+    {question:'What about Chino shop?',previousPlan:{...stockPlan,metric:'stock_available'}},
+    {question:'What about Chino shop?',previousPlan:{...stockPlan,groupBy:['yard']}},
+    {question:'What about Chino shop?',failedQuestion:'Show purchases for Pomona shop.'},
+    {question:'Show stock on hand by part at Pomona shop and Chino shop.'},
+    {question:'Show stock on hand by part at Pomona shop for tires.'},
+    {question:'Show stock on hand by part at this yard.'},
+    {question:'Show stock on hand by part at Pomona shop in December 2026.'},
+    {question:stockQuestion,clarificationContext:{originalQuestion:'What was purchased?'}},
+  ]) assert.equal((await interpretAsk(context,stockProvider())).intent,'help');
+  await assert.rejects(interpretAsk({question:stockQuestion},{...stockProvider(),fetchImpl:async()=>Response.json({}, {status:401})}),{code:'ASK_PROVIDER_CONFIGURATION'});
+});
+
+test('invalid generated dates cannot break a current stock report or carry the previous yard',async()=>{
+  const result=await interpretAsk({question:'What about Chino shop?',previousPlan:stockPlan},{
+    ...stockProvider(),fetchImpl:async()=>Response.json({output_text:JSON.stringify({
+      entitySearch:[{kind:'location',text:'Pomona shop'}],period:{from:'today',to:'today'},
+      currency:null,order:null,comparisonPeriod:null,clarification:null,
+    })}),
+  });
+  assert.deepEqual(result.period,{from:'2026-12-20',to:'2026-12-20'});
+  assert.deepEqual(result.entitySearch,[{kind:'location',text:'Chino shop'}]);
+});

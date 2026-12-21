@@ -15,6 +15,10 @@ export async function claimAskRun(pool = getPool()) {
   ) update ask_runs r set status='working',progress='Working',lease_token=$1,
       lease_until=now()+interval '90 seconds',attempts=attempts+1,
       input_context=coalesce(r.input_context,jsonb_build_object(
+        'failedQuestion',case when candidate.text ~* '^[[:space:]]*what about ' then (select case when p.status='failed' and p.error->>'code'='ASK_PROVIDER_INVALID' then m.body end
+          from ask_runs p join ask_messages m on m.id=p.message_id
+          where p.conversation_id=r.conversation_id and (p.created_at,p.id)<(r.created_at,r.id)
+          order by p.created_at desc,p.id desc limit 1) end,
         'priorPlan',(select p.result->'plan' from ask_runs p where p.conversation_id=r.conversation_id and (p.created_at,p.id)<(r.created_at,r.id) and p.result ? 'plan' order by p.created_at desc,p.id desc limit 1),
         'latest',(select p.result-'report' from ask_runs p where p.conversation_id=r.conversation_id and (p.created_at,p.id)<(r.created_at,r.id) and p.result is not null order by p.created_at desc,p.id desc limit 1)))
     from candidate where r.id=candidate.id
