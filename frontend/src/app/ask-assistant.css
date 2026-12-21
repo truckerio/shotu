@@ -224,7 +224,8 @@
 @media (prefers-reduced-motion: no-preference) {
   .ask-activity { animation: ask-spin .8s linear infinite; }
   .ask-assistant-overlay[data-entering] { animation: ask-fade 200ms ease-out; }
-  .ask-assistant-overlay[data-exiting] { animation: ask-fade 160ms ease-in reverse; }
+  /* Stay transparent until the longer panel exit releases the overlay. */
+  .ask-assistant-overlay[data-exiting] { animation: ask-fade 160ms ease-in reverse forwards; }
   .ask-assistant-modal[data-entering] { animation: ask-expand 300ms cubic-bezier(.2,.8,.2,1); }
   .ask-assistant-modal[data-exiting] { animation: ask-expand 200ms ease-in reverse; }
 }

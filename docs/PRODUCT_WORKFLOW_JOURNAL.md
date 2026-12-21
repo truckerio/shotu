@@ -2635,3 +2635,22 @@ The Chino follow-up returned three of that part among seven parts totaling
 overdue inspection switches matched expectations. No source changes detected.
 See /tmp/stockyard20/outcome and Ask-yards-16132a9.html. Separate local
 browser timing concern recorded in F-20261221-ASKBROWSERTIME01.
+
+## 2026-12-21 — Ask polling test, staging bfcc00d
+
+F-20261221-ASKBROWSERTIME01 addressed in the browser fixture. Live signed-in
+1440×900 and touch-emulated 390×844 Chromium used real timers and AI.
+12 submissions, 12 single-attempt reports across eight chats. Verified
+stock per part and unit (Pomona 2 ea, Chino 20 ea and 21 gal), 14 Chino
+workorders by status and three Chino versus zero Pomona overdue inspections.
+Notifications, links, yard switches, reset and restored history passed.
+Source snapshots unchanged. See /tmp/askclock21/verified and Ask-yards-bfcc00d.html.
+
+## 2026-12-21 — Floating Ask close animation
+
+F-20261221-ASKFLASH01 reproduced locally in a Chromium browser fixture.
+Minimize, Escape and outside dismissal briefly restored backdrop opacity.
+After the CSS fix, all 12 frame traces in Chromium and WebKit at 1440×844
+and touch-emulated 390×844 faded without a rebound. Focus restoration,
+reduced motion, draft retention and notifications passed in the Ask tests.
+Evidence in /tmp/askflicker21. No staging or physical device verification.

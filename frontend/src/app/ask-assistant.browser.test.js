@@ -18,6 +18,13 @@ test('global Ask opens without navigating away, restores focus and fits desktop 
         await page.addInitScript(()=>localStorage.setItem('workorder.navigation.desktopCollapsed','true'));
         await page.addInitScript(() => {
           window.motion = [];
+          window.exitOpacity = [];
+          document.addEventListener('animationend', event => {
+            if (event.target.matches('.ask-assistant-overlay[data-exiting]')) {
+              // The shrinking panel can keep the overlay mounted after its fade.
+              window.exitOpacity.push(Number(getComputedStyle(event.target).opacity));
+            }
+          });
           document.addEventListener('animationstart', event => {
             if (event.target.matches('.ask-assistant-modal')) window.motion.push(event.animationName);
           });
@@ -68,6 +75,14 @@ test('global Ask opens without navigating away, restores focus and fits desktop 
         assert.equal(await page.getByLabel('Unsaved repair').inputValue(),'Unsubmitted repair');
         await page.waitForFunction(()=>document.activeElement?.matches('.ask-assistant-launcher'));
         assert.deepEqual(await page.evaluate(()=>window.motion), ['ask-expand','ask-expand']);
+        await launcher.click();
+        const minimizeAsk = dialog.getByRole('button',{name:'Minimize Ask'});
+        await minimizeAsk.waitFor();
+        await dialog.evaluate(el => Promise.all(el.closest('.ask-assistant-modal').getAnimations().map(a => a.finished)));
+        if (width===390) await minimizeAsk.tap(); else await minimizeAsk.click();
+        await page.locator('.ask-assistant-overlay').waitFor({state:'detached'});
+        assert.deepEqual(await page.evaluate(()=>window.exitOpacity),[0,0],
+          'Escape and Minimize must keep the backdrop transparent after the fade');
         await page.emulateMedia({reducedMotion:'reduce'});
         await page.clock.install();
         await page.reload();

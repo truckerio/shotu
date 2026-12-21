@@ -9,18 +9,6 @@ Fixed history retains the original ID and evidence. Reopen an ID if it returns.
 OPEN FINDINGS
 =============
 
-F-20261221-ASKBROWSERTIME01 — Local browser timing instability
-Awaiting verification Dec 21. Local Chromium /tmp/stockyard20/local and local3 timed out
-after 4s at ask-assistant.browser.test.js lines 134 and 189 respectively.
-Combined rerun local2 and isolated ui passed without test changes. No
-staging failure observed. Investigate timing under load separately.
-The fixture switched completion flags while the next status check depended
-on browser timer scheduling. Pausing the clock reproduced both 4s failures
-with node --test --test-name-pattern='global Ask' frontend/src/app/ask-assistant.browser.test.js
-(/tmp/askclock21/red and red2). Explicitly advance each one-second poll,
-assert exact requests and resume before navigation. Same check passed both
-widths in green3. No product timeout changes.
-
 F-20261220-INLINEREVIEW01 — Review invoice lost the purchase order comparison
 Awaiting verification on staging. Dec 20, 2026. Staging QA-BILLPANE-1220.pdf
 opened a separate review workspace with no purchasing panes. The draft button
@@ -403,6 +391,33 @@ and wider offline workflow guidance. Unknown workflows still clarify safely.
 
 FIXED HISTORY
 =============
+
+F-20261221-ASKFLASH01 — Ask backdrop flashes after closing
+Fixed locally Dec 21. Local Chromium 1440×844 and touch-emulated 390×844.
+Minimize, Escape and outside dismissal all returned to opacity 1 for
+4–5 frames after reaching 0. The 160ms fade reverted to base opacity while
+the 200ms panel exit was running. See /tmp/askflicker21/before and red.
+Retained the fade endpoint with forwards fill until removal. The browser
+regression measured opacity 1 before and 0 after Escape and Minimize using
+node --test --test-name-pattern='global Ask' frontend/src/app/ask-assistant.browser.test.js.
+All 96 passed with node --test frontend/src/app/ask-assistant.browser.test.js frontend/src/features/ask/*.test.js.
+Local Chromium and WebKit traces for all three gestures stayed at zero after
+the fade on both widths. See /tmp/askflicker21/{after,safari,full}. No deployment.
+
+F-20261221-ASKBROWSERTIME01 — Local browser timing instability
+Fixed Dec 21 in bfcc00d. Local Chromium /tmp/stockyard20/local and local3 timed out
+after 4s at ask-assistant.browser.test.js lines 134 and 189 respectively.
+Combined rerun local2 and isolated ui passed without test changes. No
+staging failure observed. Original scheduling delay not traced to a specific host event.
+The fixture switched completion flags while the next status check depended
+on browser timer scheduling. Pausing the clock reproduced both 4s failures
+with node --test --test-name-pattern='global Ask' frontend/src/app/ask-assistant.browser.test.js
+(/tmp/askclock21/red and red2). Explicitly advance each one-second poll,
+assert exact requests and resume before navigation. Same check passed both
+widths in green3. No product timeout changes.
+Five consecutive focused passes plus independent verification. Wider Ask
+suite 277 passed, 19 skipped. Live staging 12/12 with no retry on desktop
+and touch emulation. Test-only change. See /tmp/askclock21/verified.
 
 F-20261220-ASKSTOCKYARD01 — Pomona stock failed on mobile staging
 Fixed on staging 16132a9 Dec 21. Observed Dec 20 on 59e10da. “Show stock on hand by part at Pomona shop.”
