@@ -138,7 +138,7 @@ for (const role of ['Office', 'Admin']) {
 
         await history.click();
         await page.getByRole('dialog', { name: 'Conversation history' })
-          .getByRole('button', { name: 'New conversation' }).click();
+          .getByRole('button', { name: 'New chat' }).click();
         await transcript.getByRole('heading', { name: 'What would you like to know?' }).waitFor();
         const reset = await measureChat(page);
         assert.equal(reset.pageHeight, empty.pageHeight);

@@ -29,6 +29,43 @@ test('routes persist help and reports, isolate owners, reauthorize and export sn
   let context=await currentAskContext(profile,pool); assert.ok(context?.actor);
   const created=await request('POST','/api/ask/conversations',{companyId:company,locationIds:[shop],timezone:'UTC',period:{from:'2026-12-01',to:'2026-12-09'}},context);
   assert.equal(created.status,201); conv=created.body.conversation.id;
+  await t.test('personal chat pins survive reload beyond 100 recents and respect current access',async()=>{
+   const pin=(id,pinned,actor=context)=>request('POST',`/api/ask/conversations/${id}/pin`,{pinned},actor);
+   const list=async()=> (await request('GET',`/api/ask/conversations?companyId=${company}`,null,context)).body;
+   const first=await pin(conv,true);
+   assert.equal(first.status,200);
+   const chat=first.body.conversation;
+   assert.ok(chat.pinnedAt);
+   assert.deepEqual(chat.updatedAt,created.body.conversation.updatedAt);
+   assert.deepEqual((await pin(conv,true)).body.conversation.pinnedAt,chat.pinnedAt);
+   assert.equal((await pin(conv,'false')).status,400);
+   assert.equal((await pin(conv,false,null)).status,401);
+   assert.equal((await pin(conv,false,{...context,actor:{id:randomUUID()}})).status,404);
+   assert.equal((await pin(conv,false,{...context,companyIds:new Set()})).status,404);
+   assert.equal((await pin(conv,false,{...context,locationIds:new Set()})).status,404);
+   assert.equal((await pin(conv,false,{...context,sessionMode:'kiosk'})).status,403);
+   try {
+    const {rows}=await pool.query(`insert into ask_conversations(owner_id,company_id,location_ids,kind)
+      select $1,$2,array[$3::uuid],case when n=1 then 'pinned_report' else 'chat' end
+      from generate_series(1,103) n returning id,kind`,[profile,company,shop]);
+    const hidden=rows.find(row=>row.kind==='pinned_report').id;
+    assert.equal((await pin(hidden,true)).status,404);
+    const recent=rows.filter(row=>row.kind==='chat').map(row=>row.id).sort().reverse();
+    const second=recent.pop();
+    assert.equal((await pin(second,true)).status,200);
+    const {ownerId,conversations}=await list();
+    assert.equal(ownerId,profile);
+    assert.deepEqual(conversations.map(row=>row.id),[second,conv,...recent.slice(0,100)]);
+    assert.deepEqual(conversations[1].pinnedAt,chat.pinnedAt);
+    assert.equal((await pin(conv,false)).body.conversation.pinnedAt,null);
+    assert.equal((await list()).conversations.some(row=>row.id===conv),false);
+    const detail=await request('GET',`/api/ask/conversations/${conv}`,null,context);
+    assert.equal(detail.body.conversation.pinnedAt,null);
+    assert.deepEqual(detail.body.conversation.updatedAt,chat.updatedAt);
+   } finally {
+    await pool.query('delete from ask_conversations where owner_id=$1 and id<>$2',[profile,conv]);
+   }
+  });
   const post=await request('POST',`/api/ask/conversations/${conv}/messages`,{text:'How do I make an invoice from a workorder?',clientMessageId:randomUUID()},context); assert.equal(post.status,202);
   await processAskRun(await claimAskRun(pool),askWorkerDependencies({pool}));
   let details=await request('GET',`/api/ask/conversations/${conv}`,null,context); assert.equal(details.body.messages.at(-1).result.type,'answer');

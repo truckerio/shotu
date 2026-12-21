@@ -13,15 +13,16 @@ import * as repo from '../db/repositories/ask.repo.js';
 
 const uuid=z.string().regex(/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i);
 const create=z.object({companyId:uuid,locationIds:z.array(uuid).min(1).max(100),context:z.object({kind:z.string().max(40),id:uuid}).strict().optional(),timezone:z.string().max(100).optional(),period:z.object({from:z.string().regex(/^\d{4}-\d{2}-\d{2}$/),to:z.string().regex(/^\d{4}-\d{2}-\d{2}$/)}).strict().optional(),currency:z.string().regex(/^[A-Z]{3}$/).optional(),initialFilters:z.object({partId:uuid.optional(),supplierId:uuid.optional()}).strict().optional()}).strict();
+const pin=z.object({pinned:z.boolean()}).strict();
 const message=z.object({text:z.string().trim().min(1).max(4000),clientMessageId:uuid,choiceId:z.string().max(100).optional()}).strict();
-const cv=r=>({id:r.id,title:r.title,companyId:r.company_id,locationIds:r.location_ids,context:r.context,timezone:r.timezone,period:r.period,currency:r.currency,initialFilters:r.initial_filters || {},createdAt:r.created_at,updatedAt:r.updated_at});
+const cv=r=>({id:r.id,title:r.title,companyId:r.company_id,locationIds:r.location_ids,context:r.context,timezone:r.timezone,period:r.period,currency:r.currency,initialFilters:r.initial_filters || {},createdAt:r.created_at,updatedAt:r.updated_at,pinnedAt:r.pinned_at ?? null});
 const run=r=>({id:r.id,conversationId:r.conversation_id,status:r.status,progress:r.progress,result:r.result,error:r.error,createdAt:r.created_at,completedAt:r.completed_at});
 const msg=r=>({id:r.id,role:r.role,text:r.body,runId:r.run_id,createdAt:r.created_at,result:r.result});
 export async function handleAskApi(req,res,url,helpers,dependencies={}) {
  if(await handleAskSharedReportsApi(req,res,url,helpers,dependencies)) return true;
  if(await handleAskPinsApi(req,res,url,helpers,dependencies)) return true;
  const path=url.pathname; const contextPath=path==='/api/ask/context' && req.method==='GET'; const base=path==='/api/ask/conversations';
- const cm=path.match(/^\/api\/ask\/conversations\/([0-9a-f-]+)(?:\/(messages))?$/i);
+ const cm=path.match(/^\/api\/ask\/conversations\/([0-9a-f-]+)(?:\/(messages|pin))?$/i);
  const rm=path.match(/^\/api\/ask\/runs\/([0-9a-f-]+)(?:\/(cancel|retry|export))?$/i);
  if(!contextPath && !(base && ['GET','POST'].includes(req.method)) && !(cm && ((req.method==='GET'&&!cm[2])||(req.method==='POST'&&cm[2]))) && !(rm && ((req.method==='GET'&&(!rm[2]||rm[2]==='export'))||(req.method==='POST'&&['cancel','retry'].includes(rm[2]))))) return false;
  res.setHeader('cache-control','private, no-store');
@@ -37,11 +38,16 @@ export async function handleAskApi(req,res,url,helpers,dependencies={}) {
    const companyId=uuid.parse(url.searchParams.get('companyId'));
    const rows=await repo.listAskConversations(context.actor.id,companyId,pool); const visible=[];
    for(const row of rows) { try { await auth(row); visible.push(cv(row)); } catch(error) { if(![403,404].includes(error.statusCode)) throw error; } }
-   helpers.sendJson(res,200,{conversations:visible});
+   helpers.sendJson(res,200,{ownerId:context.actor.id,conversations:visible});
   } else if(cm) {
    const id=uuid.parse(cm[1]); const row=await repo.getAskConversation(id,context.actor.id,pool);
    if(!row || row.kind==='pinned_report') throw new AuthError(404,'ASK_NOT_FOUND','Conversation not found.'); await auth(row);
-   if(cm[2]) { const input=message.parse(await helpers.readBody(req)); const result=await repo.enqueueAskMessage(id,context.actor.id,input.text,input.clientMessageId,input.choiceId,pool); helpers.sendJson(res,202,{run:{id:result.id,status:result.status,conversationId:result.conversation_id},conversationId:id}); }
+   if(cm[2]?.toLowerCase()==='pin') {
+    const {pinned}=pin.parse(await helpers.readBody(req));
+    const updated=await repo.setAskConversationPin(id,context.actor.id,row.company_id,pinned,pool);
+    if(!updated) throw new AuthError(404,'ASK_NOT_FOUND','Conversation not found.');
+    helpers.sendJson(res,200,{conversation:cv(updated)});
+   } else if(cm[2]) { const input=message.parse(await helpers.readBody(req)); const result=await repo.enqueueAskMessage(id,context.actor.id,input.text,input.clientMessageId,input.choiceId,pool); helpers.sendJson(res,202,{run:{id:result.id,status:result.status,conversationId:result.conversation_id},conversationId:id}); }
    else { const messages=await repo.getAskMessages(id,pool); const runs=await repo.getAskRuns(id,pool); const visibleResults=[...runs,...messages].map(r=>r.result).filter(Boolean); visibleResults.forEach(requireCurrentChoiceAuthorization); const protectedResults=visibleResults.filter(result=>result?.type==='report' || result?.requiresFinancial); const plans=protectedResults.map(result=>result.plan || result.pending?.accessPlan).filter(Boolean); const records=visibleResults.map(result=>result.accessRecord).filter(Boolean); const lookups=visibleResults.map(result=>result.authorizationMetadata).filter(Boolean); const recordLookups=visibleResults.flatMap(recordAuthorization); if(protectedResults.length || records.length || lookups.length || recordLookups.length) await auth(row,Boolean(protectedResults.length),plans,records,lookups,recordLookups); helpers.sendJson(res,200,{conversation:cv(row),messages:messages.map(msg),runs:runs.map(run)}); }
   } else {
    const id=uuid.parse(rm[1]); const row=await repo.getAskRun(id,context.actor.id,pool);

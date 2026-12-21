@@ -13,7 +13,7 @@ before(async () => { server=createServer(async(req,res)=>{ const url=new URL(req
 after(async()=>{await browser?.close();await new Promise(resolve=>server?.close(resolve));});
 test('conversation persists, renders report and preserves follow-up context on phone',async()=>{messages=[];run=null;calls=[];const page=await browser.newPage({viewport:{width:390,height:844}});try{await page.goto(base);await page.getByLabel('Your question').fill('Show usage');await page.getByRole('button',{name:'Ask',exact:true}).click();await page.getByRole('button',{name:'View report'}).waitFor();assert.deepEqual(calls.find(c=>c.method==='POST'&&c.path.endsWith('/conversations')).body.locationIds,['yard']);assert.deepEqual(calls.find(c=>c.method==='POST'&&c.path.endsWith('/conversations')).body.initialFilters,{partId:'part-1',supplierId:'supplier-1'});assert.equal(calls.find(c=>c.method==='POST'&&c.path.endsWith('/conversations')).body.currency,'USD');await page.getByRole('button',{name:'View report'}).click();await page.getByRole('heading',{name:'Recorded usage'}).waitFor();await page.waitForFunction(()=>document.activeElement?.textContent==='Recorded usage');assert.ok(await page.getByText('12.50 gal',{exact:true}).count() >= 1);assert.equal(await csvHref(page),'/api/ask/runs/run/export?format=csv');await page.getByRole('button',{name:'December 6'}).click();await page.waitForFunction(()=>document.body.textContent.includes('Working'));assert.equal(calls.filter(c=>c.path.endsWith('/messages')).at(-1).body.text,'Show December 6');assert.equal(calls.filter(c=>c.path.endsWith('/messages')).at(-1).body.choiceId,'report:run:0:0');await page.getByRole('button',{name:'View report'}).last().waitFor();await page.getByRole('button',{name:'View report'}).last().click();await page.getByRole('button',{name:'Back to conversation'}).click();await page.waitForFunction(()=>document.activeElement?.textContent==='View report');await page.getByRole('button',{name:'Received'}).click();await page.waitForFunction(()=>document.body.textContent.includes('Working'));assert.equal(calls.filter(c=>c.path.endsWith('/messages')).at(-1).body.choiceId,'received');await page.reload();await openHistory(page);await page.getByRole('button',{name:'Usage'}).click();await page.getByText('Show usage').waitFor();}finally{await page.close();}});
 test('opening an older report shows the selected report rather than the newest one',async()=>{messages=[{id:'old',role:'assistant',text:'First report',runId:'old-run',result:{type:'report',report:{...report,title:'First report'}}},{id:'new',role:'assistant',text:'Second report',runId:'new-run',result:{type:'report',report:{...report,title:'Second report'}}}];run={id:'new-run',conversationId:'conv',status:'complete'};const page=await browser.newPage({viewport:{width:390,height:844}});try{await page.goto(base);await openHistory(page);await page.getByRole('button',{name:'Usage'}).click();await page.getByRole('button',{name:'View report'}).first().click();await page.getByRole('heading',{name:'First report',exact:true}).waitFor({timeout:2000});assert.match(await csvHref(page),/old-run/);}finally{await page.close();}});
-test('a late cancellation cannot overwrite a new conversation',async()=>{messages=[{id:'m',role:'user',text:'Earlier question'}];run={id:'run',conversationId:'conv',status:'working'};const page=await browser.newPage();try{await page.route('**/api/ask/runs/run/cancel',async route=>{await new Promise(resolve=>setTimeout(resolve,500));await route.fulfill({json:{run:{id:'run',conversationId:'conv',status:'cancelled'}}});});await page.goto(base);await openHistory(page);await page.getByRole('button',{name:'Usage'}).click();await page.getByRole('button',{name:'Cancel'}).click();await page.getByRole('button',{name:'New conversation'}).click();await page.waitForTimeout(750);assert.equal(await page.getByText('Cancelled.',{exact:false}).count(),0);assert.equal(await page.getByText('Earlier question').count(),0);}finally{await page.close();}});
+test('a late cancellation cannot overwrite a new conversation',async()=>{messages=[{id:'m',role:'user',text:'Earlier question'}];run={id:'run',conversationId:'conv',status:'working'};const page=await browser.newPage();try{await page.route('**/api/ask/runs/run/cancel',async route=>{await new Promise(resolve=>setTimeout(resolve,500));await route.fulfill({json:{run:{id:'run',conversationId:'conv',status:'cancelled'}}});});await page.goto(base);await openHistory(page);await page.getByRole('button',{name:'Usage'}).click();await page.getByRole('button',{name:'Cancel'}).click();await page.getByRole('button',{name:'New chat'}).click();await page.waitForTimeout(750);assert.equal(await page.getByText('Cancelled.',{exact:false}).count(),0);assert.equal(await page.getByText('Earlier question').count(),0);}finally{await page.close();}});
 
 test('history scope and row currencies reflect the saved conversation and report',async()=>{conversationData={id:'conv',title:'Usage',companyId:'co',locationIds:['yard'],period:{from:'2025-01-01',to:'2025-01-31'}};messages=[{id:'m',role:'assistant',text:'Financial report',runId:'run',result:{type:'report',plan:{locationIds:['yard'],period:{from:'2025-01-01',to:'2025-01-31'},filters:{}},report:{...report,title:'Financial report',tables:[{id:'money',title:'Amounts',columns:[{id:'name',label:'Name'},{id:'value',label:'Amount',format:'money'}],rows:[{id:'u',name:'US',value:'1234.50',currency:'USD'},{id:'e',name:'Europe',value:'20.00',currency:'EUR'}]}]}}}];run={id:'run',conversationId:'conv',status:'complete'};const page=await browser.newPage();try{await page.goto(base);await openHistory(page);await page.getByRole('button',{name:'Usage'}).click();await page.getByText('2025-01-01 – 2025-01-31').waitFor();await page.getByText('USD 1,234.50',{exact:true}).waitFor();await page.getByText('EUR 20.00',{exact:true}).waitFor();}finally{conversationData={id:'conv',title:'Usage',companyId:'co'};await page.close();}});
 test('a failed status poll can be retried without losing the conversation',async()=>{messages=[];run=null;let first=true;const page=await browser.newPage();try{await page.route('**/api/ask/runs/run',async route=>{if(first){first=false;await route.fulfill({status:503,json:{error:{message:'Status unavailable'}}});}else await route.continue();});await page.goto(base);await page.getByLabel('Your question').fill('Show usage');await page.getByRole('button',{name:'Ask',exact:true}).click();await page.getByRole('alert').getByText('Status unavailable').waitFor();await page.getByRole('button',{name:'Try again'}).click();await page.getByRole('button',{name:'View report'}).waitFor();assert.equal(await page.getByText('Show usage').count(),1);}finally{await page.close();}});
@@ -316,7 +316,7 @@ test('an arriving answer does not scroll away from older messages being read', a
   } finally {releasePoll();await page.close();}
 });
 
-for (const width of [1440,390]) test('history stays single-line with its new action above the scroll at '+width+'px', async () => {
+for (const width of [1440,390]) test('history keeps compact rows with its new action above the scroll at '+width+'px', async () => {
   messages=[]; run=null;
   const page=await browser.newPage({viewport:{width,height:844}});
   const title='How do I review purchases and repair costs for all of our trucks across every shop this month?';
@@ -327,14 +327,14 @@ for (const width of [1440,390]) test('history stays single-line with its new act
     await openHistory(page);
     const host=width>1100?page.locator('.ask-history-rail'):page.getByRole('dialog',{name:'Conversation history'});
     const list=host.getByRole('navigation',{name:'Conversation history'});
-    const first=list.getByRole('button').first();
+    const first=list.getByRole('button',{name:title+' 0',exact:true});
     await first.waitFor();
     const row=await first.evaluate(element=>{const style=getComputedStyle(element);return {whiteSpace:style.whiteSpace,overflow:style.textOverflow,fontSize:parseFloat(style.fontSize),height:element.getBoundingClientRect().height};});
     assert.equal(row.whiteSpace,'nowrap');
     assert.equal(row.overflow,'ellipsis');
-    assert.ok(row.fontSize<=14 && row.height>=44 && row.height<=48,JSON.stringify(row));
+    assert.ok(row.fontSize<=14 && row.height>=(width>1100?34:44) && row.height<=(width>1100?36:48),JSON.stringify(row));
     assert.equal(await first.getAttribute('title'),title+' 0');
-    const action=host.getByRole('button',{name:'New conversation',exact:true});
+    const action=host.getByRole('button',{name:'New chat',exact:true});
     const before=await action.boundingBox();
     const scrolled=await list.evaluate(element=>{element.scrollTop=element.scrollHeight;return {top:element.scrollTop,visible:element.clientHeight,total:element.scrollHeight};});
     assert.ok(scrolled.top>0,JSON.stringify(scrolled));
@@ -354,8 +354,8 @@ for (const width of [1440,390]) test('untitled saved chats cannot look like the 
     const host=width>1100?page.locator('.ask-history-rail'):page.getByRole('dialog',{name:'Conversation history'});
     const list=host.getByRole('navigation',{name:'Conversation history'});
     await list.getByRole('button',{name:'Untitled chat',exact:true}).waitFor({timeout:2000});
-    assert.equal(await list.getByRole('button',{name:'New conversation',exact:true}).count(),0);
-    assert.equal(await host.getByRole('button',{name:'New conversation',exact:true}).count(),1);
+    assert.equal(await list.getByRole('button',{name:'New chat',exact:true}).count(),0);
+    assert.equal(await host.getByRole('button',{name:'New chat',exact:true}).count(),1);
     await list.getByRole('button',{name:'Untitled chat',exact:true}).click();
     await page.getByText('Saved untitled question',{exact:true}).waitFor();
     assert.ok(calls.some(call=>call.path==='/api/ask/conversations/conv' && call.method==='GET'));
@@ -367,7 +367,7 @@ for (const width of [1440,390]) test('untitled saved chats cannot look like the 
   } finally {await page.close();}
 });
 
-for (const width of [1440,390]) test('overflowing history titles move back and forth on hover and reset at '+width+'px', async () => {
+for (const width of [1440,390]) test('overflowing history titles loop left seamlessly on hover and reset at '+width+'px', async () => {
   messages=[]; run=null;
   const page=await browser.newPage({viewport:{width,height:844}});
   const title='Show every purchase, repair and service cost for all trucks and trailers across every shop for the entire year';
@@ -376,25 +376,29 @@ for (const width of [1440,390]) test('overflowing history titles move back and f
     await page.goto(base); await openHistory(page);
     const row=page.getByRole('navigation',{name:'Conversation history'}).getByRole('button',{name:title,exact:true});
     await row.hover();
-    await page.waitForFunction(()=>document.querySelector('.ask-history button')?.getAnimations({subtree:true}).length>0,{},{timeout:1500});
+    await page.waitForFunction(()=>document.querySelector('.ask-history-title-text')?.getAnimations({subtree:true}).length>0,{},{timeout:1500});
     const motion=await row.evaluate(element=>{
       const text=element.querySelector('.ask-history-title-text');
       const animation=text.getAnimations()[0]; animation.pause();
       const {duration,delay}=animation.effect.getTiming();
       const x=()=>new DOMMatrix(getComputedStyle(text).transform).m41;
-      animation.currentTime=delay; const start=x();
-      animation.currentTime=delay+duration*.5; const end=x();
-      animation.currentTime=delay+duration; const returned=x();
-      return {start,end,returned,duration,delay,overflow:text.scrollWidth-text.parentElement.clientWidth};
+      const samples = [0,.25,.5,.75,.9999,1,1.75,2.75].map(t => {
+        animation.currentTime=delay+duration*t;
+        return x();
+      });
+      return {samples,duration,delay,step:text.getBoundingClientRect().width,copy:getComputedStyle(text,'::after').content};
     });
-    assert.ok(motion.overflow>0 && motion.end < -10,JSON.stringify(motion));
-    assert.ok(motion.delay<=200 && motion.duration/2<=Math.max(1000,motion.overflow/80*1000),JSON.stringify(motion));
-    assert.ok(Math.abs(motion.end+motion.overflow)<2,JSON.stringify(motion));
-    assert.ok(Math.abs(motion.start)<1 && Math.abs(motion.returned)<1,JSON.stringify(motion));
+    const {samples,step,duration,delay,copy}=motion;
+    assert.equal(copy,JSON.stringify(title));
+    assert.equal(delay,0);
+    assert.ok(step*1000/duration>=70 && step*1000/duration<=90);
+    for (const [i,fraction] of [0,.25,.5,.75,1,0,.75,.75].entries())
+      assert.ok(Math.abs(samples[i]+step*fraction)<1,JSON.stringify(motion));
     await page.getByRole('navigation',{name:'Conversation history'}).getByRole('button',{name:'Purchases',exact:true}).hover();
     assert.equal(await row.evaluate(el=>el.getAnimations({subtree:true}).length),0);
-    assert.equal(await page.locator('.ask-history button').nth(1).evaluate(el=>el.getAnimations({subtree:true}).length),0);
-    await page.locator(".ask-history button").nth(1).focus();
+    assert.equal(await page.getByRole('button',{name:'Purchases',exact:true}).evaluate(el=>el.getAnimations({subtree:true}).length),0);
+    await row.focus();
+    await page.keyboard.press("Tab");
     await page.keyboard.press("Shift+Tab");
     await page.waitForFunction(()=>document.activeElement?.getAnimations({subtree:true}).length>0);
     await page.emulateMedia({reducedMotion:'reduce'});
@@ -410,3 +414,90 @@ async function csvHref(page) {
   const href=await page.getByRole('menuitem',{name:'Export CSV',exact:true}).getAttribute('href');
   await page.keyboard.press('Escape');return href;
 }
+
+for (const width of [1440,1280,1024,390,320]) test('chat pins and independent disclosures at '+width+'px', async () => {
+  messages=[]; run=null; calls=[];
+  const page=await browser.newPage({viewport:{width,height:844},hasTouch:width<=1024});
+  page.setDefaultTimeout(2500);
+  let ownerId='user-a', pinnedAt=null, fail=true;
+  const title='QA repair costs for the entire truck fleet across all locations and all recorded dates';
+  const thread=()=>({id:'conv',title,companyId:'co',pinnedAt,updatedAt:'2026-12-20'});
+  try {
+    await page.route('**/api/ask/conversations?companyId=co',r=>r.fulfill({json:{ownerId,conversations:[thread(),{id:'two',title:'Second',companyId:'co',updatedAt:'2026-12-19'}]}}));
+    await page.route('**/api/ask/conversations/conv/pin',r=>{
+      if(fail) return r.fulfill({status:503,json:{message:'Pin failed'}});
+      pinnedAt=r.request().postDataJSON().pinned?'2026-12-21':null;
+      return r.fulfill({json:{conversation:thread()}});
+    });
+    await page.goto(base);
+    await page.getByLabel('Your question').fill('Keep this draft');
+    await openHistory(page);
+    const nav=page.getByRole('navigation',{name:'Conversation history'});
+    const toggle=name=>nav.getByRole('button',{name,exact:true});
+    const row=toggle(title);
+    await row.waitFor();
+    if(width>1100){
+      const rail=await page.locator('.ask-history-rail').boundingBox();
+      assert.ok(rail.width>=260 && rail.width<=280);
+      assert.ok((await row.locator('.ask-history-title').boundingBox()).width>=208);
+    } else {
+      assert.ok((await row.boundingBox()).height>=44);
+      assert.ok((await row.locator('.ask-history-title').boundingBox()).height<=41);
+      assert.equal(await row.evaluate(el=>el.getAnimations({subtree:true}).length),0);
+    }
+    await toggle('Pin chat').first().click();
+    await nav.getByRole('alert').waitFor();
+    assert.equal(await toggle('Unpin chat').count(),0);
+    fail=false;
+    await toggle('Pin chat').first().click();
+    await toggle('Unpin chat').waitFor();
+    assert.equal(await row.count(),1);
+    assert.equal(calls.filter(c=>c.path.endsWith('/conv')).length,0);
+    assert.equal(await page.getByLabel('Your question').inputValue(),'Keep this draft');
+    await toggle('Recents').click();
+    assert.equal(await toggle('Second').count(),0);
+    assert.equal(await row.count(),1);
+    await toggle('Pinned').click();
+    await page.reload(); await openHistory(page);
+    await toggle('Pinned').waitFor();
+    for(const name of ['Pinned','Recents']) assert.equal(await toggle(name).getAttribute('aria-expanded'),'false');
+    await toggle('Pinned').click();
+    await toggle('Unpin chat').click();
+    await toggle('Unpin chat').waitFor({state:'detached'});
+    if(await toggle('Recents').getAttribute('aria-expanded')==='false') await toggle('Recents').click();
+    await row.waitFor();
+    assert.deepEqual(await nav.locator('.ask-history-title').allTextContents(),[title,'Second']);
+    await toggle('Recents').click();
+    ownerId='user-b';
+    await page.reload(); await openHistory(page);
+    await row.waitFor();
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  } finally { await page.close(); }
+});
+
+test('late initial history cannot remove a newly submitted chat from Recents', async () => {
+  messages=[]; run=null; calls=[];
+  const page=await browser.newPage({viewport:{width:1440,height:900}});
+  page.setDefaultTimeout(4000);
+  let release, requests=0;
+  const delayed=new Promise(resolve=>{release=resolve;});
+  try {
+    await page.route('**/api/ask/conversations?companyId=co',async route=>{
+      const initial=++requests===1;
+      if(initial) await delayed;
+      await route.fulfill({json:{ownerId:'qa',conversations:initial?[]:[conversationData]}});
+    });
+    await page.goto(base);
+    await page.getByText('Loading conversations…').waitFor();
+    await page.getByLabel('Your question').fill('Show usage');
+    await page.getByRole('button',{name:'Ask',exact:true}).click();
+    await page.getByRole('button',{name:'View report',exact:true}).waitFor();
+    const row=page.getByRole('button',{name:'Usage',exact:true});
+    await row.waitFor();
+    const received=page.waitForResponse(r=>r.url().includes('/conversations?companyId=co'));
+    release();
+    await (await received).finished();
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+    assert.equal(await row.count(),1);
+  } finally { release(); await page.close(); }
+});

@@ -1,3 +1,4 @@
+import { ConversationHistory } from "./ConversationHistory.jsx";
 import { ArrowLeft, ArrowUp, ArrowUpRight, ClockRewind, Edit05 } from "@untitledui/icons";
 import { IconButton } from "../../components/ui/IconButton.jsx";
 import { useAskCompanyRole } from "../../app/AskAssistant.jsx";
@@ -15,27 +16,15 @@ import { PinReportSheet } from "./PinReportSheet.jsx";
 
 const active = (status) => status === "queued" || status === "working";
 const terminal = (status) => !active(status);
-// Measure only the interacted row, so history loading needs no observers or timers.
-const measureHistoryTitle = (event) => {
-  const button = event.currentTarget;
-  const viewport = button.querySelector(".ask-history-title");
-  const text = viewport.firstElementChild;
-  const overflow = Math.max(0, Math.ceil(text.getBoundingClientRect().width) - viewport.clientWidth);
-  button.style.setProperty("--history-title-travel", `${-overflow}px`);
-  button.style.setProperty("--history-title-duration", `${Math.max(2, overflow / 45)}s`);
-  button.dataset.overflow = String(overflow > 1);
-};
-
-const historyTitle = (value) => {
-  const title = typeof value === "string" ? value.trim() : "";
-  return !title || title.toLowerCase() === "new conversation" ? "Untitled chat" : title;
-};
 /** Shared conversation surface for Reports and the application-wide panel. */
 export function AskWorkspace({ locations = [], companyId: suppliedCompanyId, locationIds: suppliedLocationIds, period, context, currency, initialFilters, getNewContext, initialReport, onCompanyChange, onWorkingChange, onReplyReady, variant = "workspace" }) {
   const companyId = suppliedCompanyId || locations[0]?.companyId || locations[0]?.company_id || "";
   const locationIds = suppliedLocationIds || locations.filter((location) => (location.companyId || location.company_id) === companyId).map((location) => location.id);
   const role = useAskCompanyRole(companyId);
   const scopeKey = JSON.stringify([role, companyId, locationIds, period, context, currency, initialFilters]);
+  const [historyOwner, setHistoryOwner] = useState(null);
+  const [pinRevision, setPinRevision] = useState(0);
+  const historyVersion = useRef(0);
   const [historyAttempt, setHistoryAttempt] = useState(0);
   const [history, setHistory] = useState(null), [conversation, setConversation] = useState(null), [messages, setMessages] = useState([]), [run, setRun] = useState(null), [draft, setDraft] = useState(""), [error, setError] = useState(""), [busy, setBusy] = useState(false), [reportOpen, setReportOpen] = useState(false), [historyOpen, setHistoryOpen] = useState(false);
   const panel = variant === "panel";
@@ -59,9 +48,17 @@ export function AskWorkspace({ locations = [], companyId: suppliedCompanyId, loc
   }, [messages, run, error]);
   const loadHistory = useCallback(async () => {
     if (!companyId) return;
-    const sequence = generation.current;
-    const payload = await request(`/conversations?companyId=${encodeURIComponent(companyId)}`);
-    if (sequence === generation.current) setHistory(payload.conversations || []);
+    const version = ++historyVersion.current;
+    try {
+      const payload = await request(`/conversations?companyId=${encodeURIComponent(companyId)}`);
+      if (version !== historyVersion.current) return;
+      setHistoryOwner(payload.ownerId);
+      setHistory(payload.conversations || []);
+    } catch (err) {
+      if (version !== historyVersion.current) return;
+      setHistory(list => list ?? undefined);
+      throw err;
+    }
   }, [companyId]);
   const loadConversation = useCallback(async (id) => {
     const sequence = generation.current;
@@ -77,10 +74,26 @@ export function AskWorkspace({ locations = [], companyId: suppliedCompanyId, loc
   }, [scopeKey]);
   useLayoutEffect(() => {
     setHistory(companyId ? null : []);
-    let mounted = true;
-    if (companyId) request(`/conversations?companyId=${encodeURIComponent(companyId)}`).then((payload) => { if (mounted) setHistory(list => list ?? payload.conversations ?? []); }).catch(() => { if (mounted) setHistory(list => list ?? undefined); });
-    return () => { mounted = false; };
+    setHistoryOwner(null);
   }, [scopeKey, historyAttempt]);
+  useLayoutEffect(() => {
+    function onPin({ detail }) {
+      if (!panel && detail.companyId !== companyId) return;
+      // Update both mounted surfaces without resetting the active draft or report.
+      const update = list => list?.map(item => item.id === detail.id ? { ...item, pinnedAt: detail.pinnedAt } : item) ?? list;
+      setHistory(update);
+      setOtherHistory(update);
+      historyVersion.current++;
+      setPinRevision(value => value + 1);
+    }
+    window.addEventListener("ask-chat-pin", onPin);
+    return () => window.removeEventListener("ask-chat-pin", onPin);
+  }, [companyId, panel]);
+  useLayoutEffect(() => {
+    // Initial, post-send and post-pin reads share the same ordering guard.
+    loadHistory().catch(() => {}); // The history section renders its own retry action.
+    return () => { historyVersion.current++; };
+  }, [scopeKey, historyAttempt, pinRevision, loadHistory]);
   // Keep conversations accessible across companies without a company picker.
   useLayoutEffect(() => {
     if (!panel || !historyOpen || !onCompanyChange) return;
@@ -292,17 +305,16 @@ export function AskWorkspace({ locations = [], companyId: suppliedCompanyId, loc
   const yardLabel = !yardNames.length ? "Company-wide" : yardNames.length === 1 ? yardNames[0] : `${yardNames.length} yards`;
   const companyName = companyShops[0]?.companyName;
   const scopeLabel = [yardLabel, companyName].filter(Boolean).join(" · ");
-  const historyContent = <><Button onClick={newConversation}>New conversation</Button><nav className="ask-history" aria-label="Conversation history">{history == null ? (
-    history === null ? <p role="status">Loading conversations…</p> : (
-      <div><p role="alert">Could not load conversations.</p><Button onClick={() => setHistoryAttempt(n => n + 1)}>Try again</Button></div>
-    )
-  ) : threads.length ? threads.map((item) => {
-    const owner = panel && item.companyId !== companyId && locations.find(l => l.companyId === item.companyId)?.companyName;
-    const title = historyTitle(item.title) + (owner ? " · " + owner : "");
-    return <button key={item.id} type="button" title={title} onMouseEnter={measureHistoryTitle} onFocus={measureHistoryTitle} onClick={() => selectConversation(item.id, item.companyId)} aria-current={item.id === conversation?.id ? "page" : undefined}><span className="ask-history-title"><span className="ask-history-title-text">{title}</span></span></button>;
-  }) : otherHistory && <p>No conversations yet.</p>}
-  {otherHistory === undefined && <p role="status">Loading other conversations…</p>}
-  {otherHistory === null && <p role="status">Some conversations could not be loaded.</p>}</nav></>;
+  const historyContent = <ConversationHistory key={JSON.stringify([companyId, historyOwner])}
+    ownerId={historyOwner} panel={panel} threads={history && threads} activeId={conversation?.id}
+    companyName={item => panel && item.companyId !== companyId && locations.find(l => l.companyId === item.companyId)?.companyName}
+    onSelect={selectConversation} onNew={newConversation}>
+    {history === null && <p role="status">Loading conversations…</p>}
+    {history === undefined && <div><p role="alert">Could not load conversations.</p><Button onClick={() => setHistoryAttempt(n => n + 1)}>Try again</Button></div>}
+    {history && !threads.length && otherHistory && <p>No conversations yet.</p>}
+    {otherHistory === undefined && <p role="status">Loading other conversations…</p>}
+    {otherHistory === null && <p role="status">Some conversations could not be loaded.</p>}
+  </ConversationHistory>;
   return <div className={`ask-workspace ask-workspace--${variant}${reportOpen ? " is-report-open" : ""}`}>
     {pinOpen && report ? <PinReportSheet key={reportRunId} open onClose={() => setPinOpen(false)} runId={reportRunId} report={report} hasComparison={Boolean((reportMessage?.result || run?.result)?.plan?.comparisonPeriod)} onSaved={() => { setPinOpen(false); refreshPins(); window.dispatchEvent(new Event("ask-pins-changed")); }} /> : null}
     {!compact ? <aside className="ask-history-rail">{historyContent}</aside> : null}

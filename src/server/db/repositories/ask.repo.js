@@ -65,7 +65,21 @@ export async function getAskConversation(id, ownerId, pool = getPool()) {
   return (await pool.query('select * from ask_conversations where id=$1 and owner_id=$2', [id,ownerId])).rows[0] || null;
 }
 export async function listAskConversations(ownerId, companyId, pool = getPool()) {
-  return (await pool.query("select * from ask_conversations where owner_id=$1 and company_id=$2 and kind='chat' order by updated_at desc limit 100", [ownerId,companyId])).rows;
+  return (await pool.query(`
+    select * from ask_conversations
+    where owner_id=$1 and company_id=$2 and kind='chat' and pinned_at is not null
+    union all
+    (select * from ask_conversations
+     where owner_id=$1 and company_id=$2 and kind='chat' and pinned_at is null
+     order by updated_at desc, id desc limit 100)
+    order by pinned_at desc nulls last, updated_at desc, id desc`, [ownerId,companyId])).rows;
+}
+export async function setAskConversationPin(id, ownerId, companyId, pinned, pool = getPool()) {
+  const result = await pool.query(`update ask_conversations
+    set pinned_at=case when $4 then coalesce(pinned_at, now()) else null end
+    where id=$1 and owner_id=$2 and company_id=$3 and kind='chat'
+    returning *`, [id,ownerId,companyId,pinned]);
+  return result.rows[0] || null;
 }
 export async function getAskMessages(conversationId, pool = getPool()) {
   return (await pool.query('select * from (select * from ask_messages where conversation_id=$1 order by created_at desc,id desc limit 500) recent order by created_at,id', [conversationId])).rows;

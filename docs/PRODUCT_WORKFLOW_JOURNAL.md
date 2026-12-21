@@ -2654,3 +2654,13 @@ After the CSS fix, all 12 frame traces in Chromium and WebKit at 1440×844
 and touch-emulated 390×844 faded without a rebound. Focus restoration,
 reduced motion, draft retention and notifications passed in the Ask tests.
 Evidence in /tmp/askflicker21. No staging or physical device verification.
+
+### 2026-12-21 — Personal Reports Ask history
+
+F-20261221-ASKSIDEBAR01. Signed-in localhost Office reopened a saved thread
+and started a blank conversation at 1440 and 390. User requested one-way
+hover motion and collapsible chat groups. Local browser fixtures verified
+the loop, reduced motion, leading pin actions without selecting a chat,
+draft preservation, failed pin recovery and per-user collapse on reload.
+Pinned chats survive the 100-recent window. Unpinning restores original
+activity order. Desktop rail stays independent of the chat scroll.

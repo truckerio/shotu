@@ -392,6 +392,23 @@ and wider offline workflow guidance. Unknown workflows still clarify safely.
 FIXED HISTORY
 =============
 
+F-20261221-ASKSIDEBAR01 — Chat history reversed and lacked personal pins
+Fixed locally Dec 21. Signed-in localhost Office before change measured
+216px rail, 167px title, 0 → −146px → 0. Prior ASKHISTORYHOVER01 and
+ASKHISTORYSPEED01 deliberately reversed. New request supersedes that behavior.
+ConversationHistory now loops left by one title plus 24px, preserves reduced
+motion, separates Pinned and Recents and persists per-owner preferences.
+Migration 238 adds chat pin time separately from saved report definitions.
+node --test --test-name-pattern='loop left|chat pins|compact rows' frontend/src/features/ask/ask-workspace.browser.test.js
+RED 9 failures before changes, GREEN 9 passed at 320–1440px.
+npm run test:ask:db RED missing pin route, GREEN 67 passed on isolated PG16,
+including owner, permissions, old pins and unchanged chat timestamps.
+Review also reproduced a late initial history read hiding a new chat.
+Shared request ordering fixed it. The 'late initial history' browser test
+failed with zero rows then passed with one. Full local Reports browser
+workflow passed including pin and unpin from separate pages.
+Hosted and physical device verification pending at commit.
+
 F-20261221-ASKFLASH01 — Ask backdrop flashes after closing
 Fixed locally Dec 21. Local Chromium 1440×844 and touch-emulated 390×844.
 Minimize, Escape and outside dismissal all returned to opacity 1 for

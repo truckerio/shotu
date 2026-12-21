@@ -748,8 +748,15 @@ try {
     await item.press("Escape");
   }
   await page.screenshot({ path: join(artifacts, "ask.png"), fullPage: false });
+  const activeChat = page.locator('.ask-chat-row:has([aria-current])');
+  await activeChat.getByRole('button', { name: 'Pin chat', exact: true }).click();
+  await activeChat.getByRole('button', { name: 'Unpin chat', exact: true }).waitFor();
+  assert.ok(await page.locator('.ask-report').isVisible());
   const shareOwner = await office.newPage();
   await shareOwner.goto(page.url());
+  const savedChat = shareOwner.locator('.ask-chat-row').filter({hasText:/How do approvals work for estimates/i});
+  await savedChat.getByRole('button', { name: 'Unpin chat', exact: true }).click();
+  await savedChat.getByRole('button', { name: 'Pin chat', exact: true }).waitFor();
   await shareOwner.getByRole("navigation", { name: "Conversation history" }).getByRole("button", { name: /How do approvals work for estimates/i }).click();
   await shareOwner.getByRole("button", {name:"View report",exact:true}).first().click();
   // Two real sessions share one live report on desktop and phone. SMTP is
@@ -865,7 +872,7 @@ try {
     assert.ok(fit.bottom <= fit.limit + 1, JSON.stringify(fit));
   }
   await page.setViewportSize({width:1440,height:900});
-  await page.getByRole("button", { name: "New conversation", exact: true }).click();
+  await page.getByRole("button", { name: "New chat", exact: true }).click();
   await page.locator(".ask-history-rail").getByRole("navigation", { name: "Conversation history" }).waitFor();
   assert.equal(await page.getByRole("button", { name: "History", exact: true }).count(), 0, "Desktop history stays visible without a drawer button.");
   await page.getByRole("navigation", { name: "Conversation history" }).getByRole("button", { name: /How do approvals work for estimates/i }).click();
