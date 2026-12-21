@@ -62,10 +62,31 @@
 .ask-sources ul { padding-left: 20px; }
  .ask-composer { padding: 12px max(16px, calc((100% - 720px) / 2)) 20px; }
 .ask-composer label { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.ask-composer > div { display: flex; gap: 8px; align-items: flex-end; padding: 6px; border: 1px solid #d2d2d7; border-radius: 18px; background: #fff; }
-.ask-composer > div:focus-within { border-color: #8b939a; }
-.ask-composer textarea { flex: 1; min-width: 0; min-height: 44px; max-height: 160px; resize: none; overflow-y: auto; border: 0; outline: 0; padding: 10px; background: transparent; font: inherit; font-size: 16px; line-height: 1.5; }
-.ask-composer .button { min-width: 44px; min-height: 44px; }
+.ask-workspace .ask-composer > div {
+  display: flex;
+  gap: 8px;
+  align-items: flex-end;
+  padding: 4px 4px 4px 8px;
+  background: #f5f5f7;
+  border: 1px solid transparent;
+  border-radius: 27px;
+}
+.ask-workspace .ask-composer > div:focus-within { border-color: #0071e3; background: white; }
+.ask-workspace .ask-composer textarea { box-sizing: border-box; flex: 1; min-width: 0; min-height: 44px; max-height: 160px; resize: none; overflow-y: auto; border: 0; outline: 0; box-shadow: none; padding: 10px; background: transparent; font: inherit; font-size: 16px; line-height: 1.5; }
+.ask-workspace .ask-composer textarea:focus { outline: 0; box-shadow: none; }
+.ask-workspace .ask-composer .button {
+  flex: 0 0 44px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  color: white;
+  background: #0071e3;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+}
+.ask-workspace .ask-composer .button:disabled { background: #dfe2e8; color: #626873; opacity: 1; }
 .ask-report-pane { flex: 1 1 55%; min-width: 0; overflow: auto; border-left: 1px solid #e7e7e7; }
 .ask-report {
  --report-muted: #62626a;
@@ -137,7 +158,7 @@
 .ask-workspace--panel .ask-report-pane { display: none; height: 100%; }
 .ask-workspace--panel.is-report-open .ask-report-pane { display: block; }
 .ask-workspace--panel .ask-back { display: inline-flex; min-height: 44px; margin: 12px 16px 0; }
-.ask-conversation-header .button, .ask-composer .button { width: auto; flex: 0 0 auto; }
+.ask-conversation-header .button { width: auto; flex: 0 0 auto; }
 
 .secondary-detail-overlay:not(.is-bottom):has(.ask-history) { justify-content: flex-start; }
 .secondary-detail-overlay:not(.is-bottom):has(.ask-history) .secondary-detail-modal { border-left: 0; border-right: 1px solid #e4e7ec; }

@@ -181,26 +181,6 @@
 .ask-window-body .ask-message--user { width: fit-content; border-radius: 20px; padding: 5px 16px; }
 .ask-window-body .ask-message > span { position: absolute; clip-path: inset(50%); }
 .ask-window-body .ask-composer { padding: 8px 16px 16px; }
-.ask-window-body .ask-composer > div {
-  padding: 4px 4px 4px 8px;
-  background: #f5f5f7;
-  border: 1px solid transparent;
-  border-radius: 27px;
-}
-.ask-window-body .ask-composer > div:focus-within { border-color: #0071e3; background: white; }
-.ask-window-body .ask-composer textarea { box-sizing: border-box; font-family: inherit; box-shadow: none; }
-.ask-window-body .ask-composer .button {
-  display: grid;
-  place-items: center;
-  border: 0;
-  border-radius: 50%;
-  color: white;
-  background: #0071e3;
-  width: 44px;
-  height: 44px;
-  padding: 0;
-}
-.ask-window-body .ask-composer .button:disabled { background: #dfe2e8; color: #626873; opacity: 1; }
 .ask-assistant-dialog:has(.is-report-open) { padding-top: 64px; }
 #root:has(.ask-workspace--workspace) .ask-assistant-launcher { display: none; }
 @media (max-width: 700px) {

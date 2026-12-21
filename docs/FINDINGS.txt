@@ -392,6 +392,14 @@ and wider offline workflow guidance. Unknown workflows still clarify safely.
 FIXED HISTORY
 =============
 
+F-20261221-ASKPILL01 — Reports Ask composer diverged from floating Ask
+Fixed locally Dec 21. The panel-only arrow and CSS left Reports with text,
+an 18px radius and competing textarea focus styles (2px outline plus 3px
+shadow). Shared the arrow, 44px circular control, pill and outer focus
+border across both surfaces. Related floating fix F-20261221-ASKRING01.
+Regression failed before at all four widths and passed after. See
+/tmp/askpill21/{red,all,stagetest2} and workflow journal. Not deployed.
+
 F-20261221-ASKPAUSE01 — Ask had no reversible pause or scoped report link
 Fixed locally Dec 21. The inline Cancel discarded work. The composer now swaps
 Send, Pause and Resume. Paused jobs wait or hold in-flight output until authorized

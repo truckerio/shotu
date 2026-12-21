@@ -55,6 +55,27 @@ for(const width of [1440,768,390,320]) test(`Reports Ask occupies available heig
   const g=await page.evaluate(()=>{const box=s=>document.querySelector(s).getBoundingClientRect().toJSON();return {tab:box('.reports-tab-content'),workspace:box('.ask-workspace'),composer:box('.ask-composer'),input:box('.ask-composer textarea'),send:box('.ask-composer button'),scroll:document.documentElement.scrollWidth};});
   if(width>700){assert.ok(Math.abs(g.workspace.height-g.tab.height)<2,JSON.stringify(g));assert.ok(g.workspace.height>550,JSON.stringify(g));}
   assert.ok(g.composer.bottom<=900 && g.input.width>=120 && g.send.right<=width && g.scroll<=width,JSON.stringify(g));
+  const input=page.getByLabel('Your question');
+  const send=page.locator('.ask-composer button');
+  for(const text of ['', 'Low stock?']){
+   await input.fill(text);
+   await input.focus();
+   const appearance=await input.evaluate(el=>{
+    const bar=el.parentElement, button=bar.querySelector('button');
+    const field=getComputedStyle(el), outer=getComputedStyle(bar);
+    return {
+     outline:field.outlineWidth, shadow:field.boxShadow, border:field.borderWidth,
+     focus:outer.borderColor, rounded:parseFloat(outer.borderRadius)>=bar.offsetHeight/2,
+     circle:getComputedStyle(button).borderRadius, icon:!!button.querySelector('svg'),
+     label:button.textContent.trim(), size:[button.offsetWidth,button.offsetHeight],
+    };
+   });
+   assert.deepEqual(appearance,{
+    outline:'0px', shadow:'none', border:'0px', focus:'rgb(0, 113, 227)', rounded:true,
+    circle:'50%', icon:true, label:'', size:[44,44],
+   });
+   assert.equal(await send.isEnabled(),Boolean(text));
+  }
   if(width===1440){const rail=await page.locator('.ask-history-rail').boundingBox(), chat=await page.locator('.ask-conversation').boundingBox();assert.ok(rail.x+rail.width<=chat.x+1);}
  }finally{await page.close();}
 });

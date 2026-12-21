@@ -397,7 +397,7 @@ export function AskWorkspace({ locations = [], companyId: suppliedCompanyId, loc
           aria-label={control || "Ask"} title={control || "Send"}
           disabled={control ? busy : !draft.trim() || locked || !companyId}
           onClick={control ? () => runAction(paused ? "resume" : "pause") : undefined}>
-          {control ? <RunIcon paused={paused} /> : panel ? <ArrowUp aria-hidden="true" /> : "Ask"}
+          {control ? <RunIcon paused={paused} /> : <ArrowUp aria-hidden="true" />}
         </Button>
       </div>{!companyId ? <p>Select a company to use Ask.</p> : null}</form>
     </section>

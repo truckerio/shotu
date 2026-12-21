@@ -2682,3 +2682,13 @@ See F-20261221-ASKPAUSE01 and F-20261221-ASKHISTORY01.
   local Chromium session at 1440×900 and touch-emulated 390×844 with a
   QA user, local API, real worker and simulated interpretation. No physical
   phone, production data, live model, staging deployment or business DB migration.
+
+## 2026-12-21 · Reports Ask composer · local Chromium
+
+F-20261221-ASKPILL01. Requested matching floating Ask. Verified a shared
+round arrow, empty/typed states and one outer focus border. Before the fix
+node --test --test-name-pattern='Reports Ask occupies' frontend/src/features/ask/ask-chat-layout.browser.test.js
+failed at 1440, 768, 390 and 320. Afterward all 98 passed with
+node --test frontend/src/app/ask-assistant.browser.test.js frontend/src/features/ask/*.test.js
+and 10 focused tests passed with the same patch applied locally to staging
+source 37647d3, including chat pins. No hosted or physical phone test.
