@@ -17,7 +17,11 @@ had no attached supplier invoice, so additional local fixtures reproduce
 the missing link for attached, allocated and multiple documents. Users
 should reach the correct record or original from chat and details without
 matching a supplier manually. Local verification in /tmp/asklinks22.
-Awaiting staging verification. No invoice inferred from a supplier name.
+No invoice inferred from a supplier name. Staging 0193475 linked receipt
+orders but split PO-45F84D45 over three lines in the 390px workspace
+because the reference and order shared one flex row. See /tmp/asklinks22/
+final/shots/receipt-reports-390-answer.png. Both variants failed the
+separate-line test before switching to a separate grid row. Awaiting retest.
 
 F-20261222-ASKGUIDE01 — Invoice help stops early and forecasts get workflow guidance
 Open. Dec 22 junior staging 96d8cbb. All four layouts responded to How do I

@@ -397,3 +397,16 @@
 @media (pointer:coarse) {
   .ask-invoice-links a, .ask-purchase-links a { min-height:44px; }
 }
+@container (max-width: 460px) {
+  .ask-inline-table[data-wide="true"]:not([data-orders]) td:has(> :is(.ask-purchase-links,.ask-invoice-links)) {
+    display:grid;
+    grid-template-columns:auto minmax(0,1fr);
+    row-gap:0;
+  }
+  .ask-inline-table[data-wide="true"] td:has(> :is(.ask-purchase-links,.ask-invoice-links))::before { max-width:none; }
+  .ask-inline-table td > :is(.ask-purchase-links,.ask-invoice-links) {
+    grid-column:1/-1;
+    margin:0;
+    justify-self:end;
+  }
+}

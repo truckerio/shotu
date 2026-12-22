@@ -734,3 +734,33 @@ test('receipt summaries keep matching order and original invoice links beside th
     }
   } finally {await page.close();messages=[];}
 });
+
+for (const variant of ['workspace','panel']) {
+  test('phone receipt links stay readable below the reference in '+variant,async()=>{
+    const page=await browser.newPage({viewport:{width:390,height:844},hasTouch:true});
+    page.setDefaultTimeout(4000);
+    const result={type:'record_lookup',recordQuery:{kind:'receipt',mode:'list'},report:{
+      ...report,title:'Stock receipts',metrics:[],charts:[],tables:[{id:'receipt',title:'Stock receipts',
+        columns:['reference','status','lines','posted'].map(id=>({id,label:id})),
+        rows:['B1 · complete','A2 · balance'].map((label,i)=>({
+          reference:'DEMO delivery '+label,status:'Posted',lines:1,posted:'2026-12-06',href:'/receipt/'+i,
+          purchaseOrders:[{id:'p',number:'PO-45F84D45',href:'/order/55'}]
+        }))}]}};
+    messages=[{id:'q',role:'user',text:'List stock receipts'},{id:'a',runId:'receipt',role:'assistant',text:'Stock receipts',result}];
+    run=null;
+    try {
+      await page.goto(base+'?'+variant);
+      await openHistory(page);
+      await page.getByRole('button',{name:'Usage'}).click();
+      const row=page.locator('.ask-message--assistant tbody tr').first();
+      const ref=await row.getByRole('link',{name:/DEMO delivery/}).boundingBox();
+      const order=row.getByRole('link',{name:'PO-45F84D45'});
+      const box=await order.boundingBox();
+      assert.ok(box.y>=ref.y+ref.height-1,'order has a separate line');
+      assert.equal(await order.evaluate(a=>{
+        const range=document.createRange(); range.selectNodeContents(a);
+        return new Set([...range.getClientRects()].map(rect=>rect.top)).size;
+      }),1);
+    } finally {await page.close();messages=[];}
+  });
+}
