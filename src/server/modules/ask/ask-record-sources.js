@@ -1,3 +1,4 @@
+import { searchPurchaseInvoiceDocuments } from '../../db/repositories/invoice-extractions.repo.js';
 import { operationalRecordSources } from './ask-operational-record-sources.js';
 import { effectiveCompanyContext } from '../../auth/company-role.js';
 import { searchCustomerDirectory } from '../customers/customer-directory.service.js';
@@ -62,6 +63,46 @@ async function parts(input,context,dependencies) {
   return result.items;
 }
 
+const companyParam = scope => scope?.companyId ? {companyId:scope.companyId} : {};
+export function purchaseOrderHref(row,scope) {
+  return inventory('purchases',{purchaseOrderId:row.id,purchaseOrderNumber:row.number,
+    taskLocation:row.locationId,...companyParam(scope)});
+}
+
+const invoiceSource = id => '/api/office/invoice-extractions/'+encodeURIComponent(id)+'/source';
+
+export async function purchaseInvoiceLinks(orders,scope,context,dependencies={}) {
+  const links=new Map();
+  const locations=new Map(orders.filter(order=>scoped(order,scope) || (!order.companyId && scope.locationIds.includes(order.locationId)))
+    .map(order=>[order.id,order.locationId]));
+  if (!locations.size) return links;
+  const read=dependencies.supplierInvoices || {};
+  const documents=await searchScopedSupplierInvoiceIdentities(context,{
+    companyId:scope.companyId,locationIds:[...new Set(locations.values())],orderIds:[...locations.keys()],
+  },{search:searchPurchaseInvoiceDocuments,query:dependencies.client?.query.bind(dependencies.client) || read.query});
+  for (const doc of documents) {
+    if (!locations.has(doc.po) || doc.locationId!==locations.get(doc.po)) continue;
+    if (!links.has(doc.po)) links.set(doc.po,[]);
+    const entries=links.get(doc.po);
+    const label='Invoice '+(doc.number || doc.reference || entries.length+1);
+    if (doc.sourceAvailable) entries.push({id:doc.id,label,href:invoiceSource(doc.id)});
+    else if (doc.bill) entries.push({id:doc.bill,bill:true,label:'Download '+label,
+      href:'/api/office/inventory/purchasing/'+doc.po+'/bills/'+doc.bill});
+    else entries.push({id:doc.id,label,href:inventory('inbound',{invoiceRun:doc.id,taskLocation:doc.locationId,...companyParam(scope)})});
+  }
+  return links;
+}
+
+// Uploaded bills are governed by the PO itself. Intake links must also
+// survive the ordinary supplier-invoice recheck when a saved answer opens.
+export function purchaseInvoiceAccess(links,scope) {
+  const ids=[...new Set([...links.values()].flat().filter(link=>!link.bill).map(link=>link.id))];
+  const checks=[];
+  for (let i=0;i<ids.length;i+=10) checks.push({kind:'supplier_invoice',companyId:scope.companyId,
+    locationIds:scope.locationIds,ids:ids.slice(i,i+10)});
+  return checks;
+}
+
 export const recordSources = Object.freeze({
   ...operationalRecordSources,
   customer:{
@@ -94,9 +135,9 @@ export const recordSources = Object.freeze({
   purchase:{
     label:'purchase order',plural:'Purchase orders',columns:[field('number','Purchase order'),field('supplier','Supplier'),field('status','Status'),field('created','Created (UTC)'),field('total','Order amount','money')],
     search:(input,context,dependencies)=>searchScopedPurchaseOrderIdentities(context,input,dependencies.purchases),
-    project:row=>({id:row.id,number:row.number,supplier:row.supplier,status:recordStatusLabel(row.status),created:date(row.createdAt),
+    project:(row,scope)=>({id:row.id,number:row.number,supplier:row.supplier,status:recordStatusLabel(row.status),created:date(row.createdAt),
       total:row.total ?? null,currency:row.currency,
-      href:inventory('purchases',{purchaseOrderId:row.id,purchaseOrderNumber:row.number,taskLocation:row.locationId})}),
+      href:purchaseOrderHref(row,scope)}),
     identities:row=>[row.number],
   },
   part:{
@@ -109,8 +150,9 @@ export const recordSources = Object.freeze({
   supplier_invoice:{
     label:'supplier invoice',plural:'Supplier invoice intake',columns:[field('number','Supplier invoice'),field('vendor','Supplier'),field('status','Intake status'),field('issued','Reviewed invoice date'),field('total','Reviewed amount','money')],
     search:(input,context,dependencies)=>searchScopedSupplierInvoiceIdentities(context,input,dependencies.supplierInvoices),
-    project:row=>({id:row.id,number:row.number || row.fileName,vendor:row.vendor,status:recordStatusLabel(row.status),issued:row.invoiceDate,total:row.total ?? null,currency:row.currency,
-      href:inventory('inbound',{invoiceRun:row.id,taskLocation:row.locationId})}),
+    project:(row,scope)=>({id:row.id,number:row.number || row.fileName,vendor:row.vendor,status:recordStatusLabel(row.status),issued:row.invoiceDate,total:row.total ?? null,currency:row.currency,
+      ...(row.sourceAvailable ? {invoiceLinks:[{id:row.id,label:'Original invoice',href:invoiceSource(row.id)}]} : {}),
+      href:inventory('inbound',{invoiceRun:row.id,taskLocation:row.locationId,...companyParam(scope)})}),
     identities:row=>[row.number,row.fileName],
   },
   invoice:{

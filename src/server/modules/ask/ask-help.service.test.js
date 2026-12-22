@@ -173,3 +173,33 @@ test('expanded workflow topics do not claim quantities or grouped reports are in
     assert.equal(answerAppHelp(question), null, question);
   }
 });
+
+test('workorder invoice guidance reaches the final issue action and respects shop access', async () => {
+  const run = { text:'How do I make an invoice from a workorder?', companyId, locationIds:[locationId] };
+  const ask = locationIds => executeAskQuestion(run, context, {
+    resolveHelpModuleScope:async () => ({ locationIds }),
+    interpret:() => assert.fail('Known invoice help should not need the provider'),
+  });
+  const result = await ask([locationId]);
+  assert.equal(result.type, 'answer');
+  assert.match(result.text, /workorder.*Documents.*Review Invoice.*Issue final Invoice/s);
+  assert.match(result.text, /complete/i);
+  assert.match(result.text, /access/i);
+  const denied = await ask([]);
+  assert.equal(denied.type, 'unavailable');
+  assert.doesNotMatch(denied.text, /Issue final Invoice/);
+});
+
+test('sales forecasts explain the limit and suggest historical charges without guessing', async () => {
+  for (const text of ['What will our sales be next year?', 'Forecast revenue for next quarter', 'Show next month’s projected sales']) {
+    const result = await executeAskQuestion({ text, companyId, locationIds:[locationId] }, context, {
+      interpret:() => assert.fail('An unsupported forecast should not depend on classification'),
+    });
+    assert.equal(result.type, 'unavailable');
+    assert.match(result.text, /cannot forecast/i);
+    assert.match(result.text, /Show issued invoice charges by customer last month/i);
+    assert.doesNotMatch(result.text, /which screen|\d/);
+  }
+  assert.equal(answerAppHelp('Show issued invoice charges by customer last month'), null);
+  assert.equal(answerAppHelp('What were our sales last year?'), null);
+});

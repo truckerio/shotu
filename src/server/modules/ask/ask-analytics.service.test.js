@@ -202,3 +202,18 @@ test('current attention reports require one authorized shop and reject unsupport
   client:client(),authorizeProductModule:async()=>{throw new Error('workorders denied')},
  }),/workorders denied/);
 });
+
+test('receipt answers link each contributing order once, including split deliveries',async()=>{
+ const id='33333333-3333-4333-8333-333333333333';
+ const row={purchase_order_id:id,order_number:'PO-3 & 4',location_id:yard,usable_quantity:'1',uom_code:'ea',currency:'USD',unit_cost:'12',line_total:'12',received_at:'2026-12-01'};
+ const c=client([{group_day:'2026-12-01',day_id:'2026-12-01',unit:'USD',value:'24',unknown_count:'0'}]);
+ const query=c.query;
+ c.query=async(sql,...args)=>sql.includes('delivery_line.id as delivery_line_id') ? {rows:[row,row,{...row,usable_quantity:'0',purchase_order_id:companyId}]} : query(sql,...args);
+ const result=await executeAskPlan({...plan,metric:'received_value'},scope,context,{client:c});
+ assert.equal(result.purchaseOrders?.length,1);
+ const params=new URL(result.purchaseOrders[0].href,'https://example.org').searchParams;
+ assert.equal(params.get('purchaseOrderId'),id);
+ assert.equal(params.get('purchaseOrderNumber'),row.order_number);
+ assert.equal(params.get('taskLocation'),yard);
+ assert.equal(params.get('companyId'),companyId);
+});

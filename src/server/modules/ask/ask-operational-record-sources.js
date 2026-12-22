@@ -49,7 +49,13 @@ const queries = {
       case when ${blindDestination} then null else t.quantity::text end as quantity`,
     search: ['p.part_number', 'p.description', `case when ${blindDestination} then '' else t.reason end`] },
   receipt: { id: 'r.id', company: 'r.company_id', location: 'r.location_id', date: 'r.posted_at', status: 'r.status', from: 'local_inventory_receipts r',
-    select: 'r.source_reference as reference,r.source_type as source,r.status,r.line_count as lines,r.posted_at as posted', search: ['r.source_reference'] },
+    select: `r.source_reference as reference,r.source_type as source,r.status,r.line_count as lines,r.posted_at as posted,
+      r.invoice_run_id as "invoiceRunId",
+      array(select distinct d.order_id from inventory_receipt_lines l
+        join inventory_purchase_delivery_lines dl on dl.company_id=l.company_id and dl.receipt_line_id=l.id
+        join inventory_purchase_deliveries d on d.company_id=dl.company_id and d.id=dl.delivery_id
+        where l.company_id=r.company_id and l.receipt_id=r.id and d.location_id=r.location_id
+          and d.status='posted' and d.order_id is not null order by d.order_id) as "orderIds"`, search: ['r.source_reference'] },
   fill: { id: 'e.id', company: 'e.company_id', location: 'e.location_id', date: 'e.occurred_at', status: 'e.evidence_status', asset: 'e.asset_id', assetType: 'a.unit_type',
     from: 'inventory_bulk_fill_evidence e join parts_catalog p on p.company_id=e.company_id and p.id=e.catalog_part_id join assets a on a.company_id=e.company_id and a.id=e.asset_id',
     select: `p.part_number as part,p.id as "partId",coalesce(nullif(a.unit_no,''),a.name) as vehicle,e.quantity::text,e.uom_code as unit,e.evidence_status as status,e.occurred_at as occurred,e.source_kind as source`,

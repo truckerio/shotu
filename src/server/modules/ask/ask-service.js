@@ -1,3 +1,4 @@
+import { purchaseInvoiceAccess } from './ask-record-sources.js';
 import { attentionRequest } from './ask-attention-request.js';
 import { authorizePinnedRun } from './ask-pins.service.js';
 import { authorizeProductModule } from '../access/product-module-access.service.js';
@@ -536,6 +537,20 @@ export function askWorkerDependencies(dependencies={}) {
 }
 
 export function recordAuthorization(result) {
+  // Receipt plans already recheck financial access in every report shop.
+  // Revalidate original invoices and the owners of attached bills as well.
+  if (result?.type==='report' && result.report?.purchaseOrders?.length) {
+    const {purchaseOrders,scope}=result.report;
+    const locations=scope.locations.map(location=>location.id);
+    const access={companyId:scope.companyId,locationIds:locations};
+    const links=new Map(purchaseOrders.map(order=>[order.id,order.invoiceLinks || []]));
+    const checks=purchaseInvoiceAccess(links,access);
+    const billed=purchaseOrders.filter(order=>order.invoiceLinks?.some(link=>link.bill));
+    for (let i=0;i<billed.length;i+=10) {
+      checks.push({...access,kind:'purchase',ids:billed.slice(i,i+10).map(order=>order.id)});
+    }
+    return checks.map(check=>({...check,locationScope:'requested'}));
+  }
   if (result?.type==='record_lookup') return [result.recordAccess,...(result.recordRelatedAccess || [])];
   return result?.recordPending && result.choices?.length ? [result.recordAccess] : [];
 }

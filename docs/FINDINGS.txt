@@ -9,6 +9,34 @@ Fixed history retains the original ID and evidence. Reopen an ID if it returns.
 OPEN FINDINGS
 =============
 
+F-20261222-ASKLINKS01 — Purchase replies do not surface supporting documents
+Dec 22 junior staging 96d8cbb. Signed-in demo purchase number links opened
+the three exact orders at both sizes. Receipt totals lacked direct order
+links and the saved list had no linked-document field. The three demo orders
+had no attached supplier invoice, so additional local fixtures reproduce
+the missing link for attached, allocated and multiple documents. Users
+should reach the correct record or original from chat and details without
+matching a supplier manually. Local verification in /tmp/asklinks22.
+Awaiting staging verification. No invoice inferred from a supplier name.
+
+F-20261222-ASKGUIDE01 — Invoice help stops early and forecasts get workflow guidance
+Open. Dec 22 junior staging 96d8cbb. All four layouts responded to How do I
+make an invoice from a workorder with only open and review instructions.
+Next-year sales got three workflow fallbacks and one general capability
+answer. A phone Reports retry also got workflow guidance. No sales figure
+was invented. The answers leave the user without the invoicing action or
+a clear explanation of the forecast limit. Verify permitted invoice steps
+by role and test direct historical alternatives for unsupported forecasts.
+Evidence /tmp/asklive.dWkobS/{final,retry}/runs, help and unsupported cases.
+
+F-20261222-ASKPROVIDER01 — One failed Odoo count in floating desktop
+Investigating. Dec 22 junior staging 96d8cbb, eight concurrent test contexts.
+The accepted request returned ASK_PROVIDER_UNAVAILABLE. A fresh submission
+returned two archived orders matching the source. Expected a usable reply
+without a second submission. Cause unconfirmed. Inspect provider timing
+before changing retry behavior. Evidence /tmp/asklive.dWkobS/{final,retry}/runs/
+odoo_service_order_count-floating-1440.json. Distinct from missing POSTs.
+
 F-20261222-ASKSUBMIT01 — Two desktop sends had no observed message POST
 Dec 22 staging ae8d6bc in four concurrent browser contexts. Reports List
 service plans and floating inspection count reached the harness timeout
@@ -393,6 +421,11 @@ and separate currency totals, and improves financial and operational
 answers. See Dec 22 journal for RED/GREEN tests, limits and snapshot QA.
 387 passed, 19 skipped, disposable database 67 passed. Four local browser
 combinations showed USD 2,668.00 and the individual amounts. No deployment.
+Hosted verification Dec 22 junior staging 96d8cbb. All eight purchase
+answers across two phrasings and four layouts show the three scoped order
+amounts and USD 2,668.00. Receipts independently total USD 2,174.00.
+All 24 priced or quantified list replies checked against records matched.
+No supplier invoice was available. See journal and /tmp/asklive.dWkobS.
 
 F-20261222-ASKCLARITY01 — Repetitive usage and missing cost answers
 Dec 22 staging ae8d6bc. Mobile Reports consumed_jobs repeated two examples

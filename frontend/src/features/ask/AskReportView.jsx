@@ -90,6 +90,37 @@ export function RecordSource({ item, label, runId }) {
   const href = navigation?.href || item.href;
   return href?.startsWith("/") && !href.startsWith("//") ? <a href={href}>{label}</a> : label;
 }
+export function InvoiceLinks({ links }) {
+  if (!links?.length) return null;
+  return <span className="ask-invoice-links">{links.map(({ label, href }) =>
+    /^\/(?:api\/office\/(?:inventory\/purchasing\/[^/]+\/bills\/[^/]+|invoice-extractions\/[^/]+\/source)|\?[^#]*invoiceRun=[^#]+)$/.test(href)
+      ? <a key={href} href={href} target="_blank" rel="noopener noreferrer">{label}</a> : null
+  )}</span>;
+}
+
+export function PurchaseLinks({ orders, compact = false }) {
+  const [limit,setLimit] = useState(5);
+  if (!orders?.length) return null;
+  return <div className="ask-purchase-links">
+    {!compact && <strong>Purchase orders ({orders.length})</strong>}
+    {orders.slice(0,limit).map(order => <div key={order.id}>
+      <RecordSource item={order} label={order.number} />
+      <InvoiceLinks links={order.invoiceLinks} />
+    </div>)}
+    {orders.length > limit && <button type="button" className="ask-inline-more" onClick={()=>setLimit(limit+20)}>
+      Show {Math.min(20,orders.length-limit)} more orders
+    </button>}
+  </div>;
+}
+
+export function RecordDocuments({ row }) {
+  if (!row?.invoiceLinks?.length && !row?.purchaseOrders?.length) return null;
+  return <>
+    <InvoiceLinks links={row.invoiceLinks} />
+    <PurchaseLinks compact orders={row.purchaseOrders} />
+  </>;
+}
+
 export function Sources({ sources = [], runId, expanded = false }) {
   return sources.length ? <details className="ask-sources" open={expanded}><summary>Sources ({sources.length})</summary><ul>{sources.map((source, i) => <li key={source.id || i}><RecordSource item={source} label={source.label} runId={runId} /></li>)}</ul></details> : null;
 }
@@ -122,6 +153,7 @@ function ManifestTable({ table, currency, runId, heading }) {
             ? <RecordSource item={row} label={String(row[column.id] ?? "Unknown")} runId={runId} />
             : table.id==="purchase" && column.id==="total" ? pricedAmount(row.total,row.currency)
             : display(row[column.id], column.format === "money" ? row.currency || currency : undefined)}
+        {columnIndex === 0 && <RecordDocuments row={row} />}
         </OperationalDataCell>)}
       </OperationalDataRow>)}
     </OperationalDataTable>
@@ -275,6 +307,7 @@ export function Manifest({ report, runId, onFollowup, busy, historical, headingR
     <footer className="ask-report-support">
       {!visibleNotes && remainingNotes.map((notice, index) => <p className="ask-notice" key={index}>{notice}</p>)}
       {!!reportFacts.length && <dl className="ask-report-facts">{reportFacts.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>}
+      <PurchaseLinks orders={report.purchaseOrders} />
       <Sources expanded={!recordLookup} sources={report.sources} runId={runId} />
     </footer>
   </section>;

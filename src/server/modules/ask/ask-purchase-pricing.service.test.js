@@ -23,9 +23,9 @@ test('recorded unit prices weight quantities, preserve SKU and units, and exclud
   await db.query('begin');
   await db.query("set local statement_timeout='5s'");
   await db.query(`create temporary table inventory_purchase_delivery_lines(id uuid,company_id uuid,delivery_id uuid,purchase_line_id uuid,receipt_line_id uuid,outcome text,usable_quantity numeric,held_quantity numeric default 0,rejected_quantity numeric default 0,expected_quantity numeric default 0,uom_code text,reason text default '');
-   create temporary table inventory_purchase_deliveries(id uuid,company_id uuid,order_id uuid,invoice_run_id uuid,location_id uuid,received_at timestamptz,reference text,status text);
+   create temporary table inventory_purchase_deliveries(id uuid,company_id uuid,order_id uuid,invoice_run_id uuid,location_id uuid,received_at timestamptz,reference text,status text,voided_at timestamptz);
    create temporary table inventory_purchase_lines(id uuid,company_id uuid,order_id uuid,catalog_part_id uuid,part_number text,description text,unit_price numeric);
-   create temporary table inventory_purchase_orders(id uuid,company_id uuid,supplier_id uuid,number text,currency text,created_by uuid);
+   create temporary table inventory_purchase_orders(id uuid,company_id uuid,supplier_id uuid,number text,currency text,created_by uuid,location_id uuid);
    create temporary table inventory_suppliers(id uuid,company_id uuid,name text);
    create temporary table locations(id uuid,company_id uuid,name text);
    create temporary table parts_catalog(id uuid,company_id uuid,part_number text,manufacturer text,tracking_mode text);
@@ -46,7 +46,7 @@ test('recorded unit prices weight quantities, preserve SKU and units, and exclud
   let counter=20;
   async function receipt({quantity,cost,currency='USD',uom='gal',receiptUom=uom,sku=part,shop=yard,vendor=supplier,date='2026-12-31T20:00:00Z',tenant=company}) {
    const order=id(counter++),line=id(counter++),delivery=id(counter++),receiptLine=id(counter++),deliveryLine=id(counter++);
-   await db.query("insert into inventory_purchase_orders values($1,$2,$3,$4,'USD',$5)",[order,tenant,vendor,order,actor]);
+   await db.query("insert into inventory_purchase_orders values($1,$2,$3,$4,'USD',$5,$6)",[order,tenant,vendor,order,actor,shop]);
    await db.query("insert into inventory_purchase_lines values($1,$2,$3,$4,$5,'QA product',1)",[line,tenant,order,sku,sku===part?'OIL':'COOLANT']);
    await db.query("insert into inventory_purchase_deliveries values($1,$2,$3,null,$4,$5,'QA receipt','posted')",[delivery,tenant,order,shop,date]);
    await db.query("insert into inventory_receipt_lines values($1,$2,$1,$3,$4,$5,$6,$7,null,'invoice_line')",[receiptLine,tenant,sku,quantity,receiptUom,currency,cost]);

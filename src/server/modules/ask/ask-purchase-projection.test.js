@@ -21,3 +21,12 @@ test('purchase identities expose merchandise amount, currency and unpriced order
    assert.equal(row.currency,'USD');
  }
 });
+
+test('Ask links exact protected supplier originals and never builds a source link for missing files',()=>{
+ const run={id:'run',number:'INV-1',locationId:'shop'};
+ const project=recordSources.supplier_invoice.project;
+ assert.equal(project(run).invoiceLinks,undefined);
+ const linked=project({...run,sourceAvailable:true});
+ assert.equal(linked.invoiceLinks[0].href,'/api/office/invoice-extractions/run/source');
+ assert.match(linked.href,/invoiceRun=run/);
+});

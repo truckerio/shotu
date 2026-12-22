@@ -377,3 +377,23 @@
   .ask-inline-table[data-orders] td:is([data-field="status"],[data-field="created"]) { color:#535961; font-size:.8125rem; }
   .ask-inline-table[data-orders] td[data-field="created"] { text-align:right; }
 }
+
+.ask-invoice-links, .ask-purchase-links > div {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:4px 12px;
+  overflow-wrap:anywhere;
+}
+.ask-purchase-links { margin-block:10px; font-size:.875rem; }
+.ask-invoice-links a, .ask-purchase-links a {
+  display:inline-flex;
+  align-items:center;
+  min-height:32px;
+  color:#005ebd;
+  text-decoration:underline;
+  text-underline-offset:3px;
+}
+@media (pointer:coarse) {
+  .ask-invoice-links a, .ask-purchase-links a { min-height:44px; }
+}

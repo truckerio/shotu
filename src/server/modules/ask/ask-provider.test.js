@@ -482,3 +482,43 @@ test('unit cost with explicit partial dates and additional filters stays on the 
   assert.deepEqual(result.entitySearch,[{kind:'supplier',text:'ABC'}]);
  }
 });
+
+test('transient provider errors retry once with the original archive scope and a fresh timeout', async () => {
+  const question='show Odoo service order count by day across all yards in December 2026';
+  const period={from:'2026-12-01',to:'2026-12-31'};
+  for (const first of [
+    () => new Response('temporarily unavailable',{status:503}),
+    () => { throw new DOMException('timed out','AbortError'); },
+    () => { throw new TypeError('fetch failed',{cause:{code:'ECONNRESET'}}); },
+  ]) {
+    const calls=[];
+    const plan=await interpretAsk({question,period},{env:{OPENAI_API_KEY:'test'},fetchImpl:async (_url,request)=>{
+      calls.push(request);
+      if (calls.length===1) return first();
+      return Response.json({output_text:JSON.stringify({entitySearch:[],period,currency:null,order:null,comparisonPeriod:null,clarification:null})});
+    }});
+    assert.equal(calls.length,2);
+    assert.equal(calls[1].body,calls[0].body);
+    assert.notEqual(calls[1].signal,calls[0].signal);
+    assert.deepEqual(plan.metrics,['odoo_service_order_count']);
+    assert.deepEqual(plan.groupBy,['day']);
+    assert.deepEqual(plan.period,period);
+    assert.deepEqual(plan.entitySearch,[]);
+  }
+});
+
+test('provider retries stop after two calls and skip permanent errors, long backoffs and invalid data', async () => {
+  for (const [status,headers,code,count] of [
+    [502,{},'ASK_PROVIDER_UNAVAILABLE',2],
+    [429,{'retry-after':'30'},'ASK_PROVIDER_UNAVAILABLE',1],
+    [401,{},'ASK_PROVIDER_CONFIGURATION',1],
+    [200,{},'ASK_PROVIDER_INVALID',1],
+  ]) {
+    let calls=0;
+    await assert.rejects(interpretAsk({question:'List purchases'}, {env:{OPENAI_API_KEY:'test'},fetchImpl:async()=>{
+      calls++;
+      return new Response('invalid',{status,headers});
+    }}),{code});
+    assert.equal(calls,count);
+  }
+});

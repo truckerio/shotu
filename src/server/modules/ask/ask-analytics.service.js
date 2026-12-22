@@ -1,3 +1,4 @@
+import { purchaseDocuments, combinePurchaseOrders } from './ask-purchase-links.js';
 import { presentAskReport, useAskRowBudget, askSourceHref, orderAskRows, aggregateAskRows } from './ask-presentation.service.js';
 import { currencyMinorDigits, isSupportedFinancialCurrency } from '../customer-documents/financial-money.js';
 import { ASK_PURCHASE_PRICING_CAPABILITIES, executeAskPurchasePricingPlan } from './ask-purchase-pricing.service.js';
@@ -286,7 +287,7 @@ export async function executeAskPlan(plan,scope,context,dependencies={}) {
    const notices=[...new Set(reports.flatMap(report=>report.notices || []))];
    if (mixedScope) notices.unshift('Selected yards apply to native records. The company-wide archive has no historical shop attribution.');
    const purchase = reports.find(report=>report.definition?.metric==='received_value') || reports.find(report=>report.definition?.metric==='received_quantity');
-   return {...(purchase?.purchaseHighlights ? {purchaseHighlights:purchase.purchaseHighlights} : {}),title:reports.map(report=>report.title).join(' and '),scope:(scoped || reports[0]).scope,metrics:reports.flatMap(report=>report.metrics || []),charts:reports.flatMap(report=>report.charts || []),tables,notices,sources:[...new Map(reports.flatMap(report=>report.sources || []).map(source=>[JSON.stringify(source),source])).values()],definition:plan,asOf:new Date().toISOString()};
+   return {...combinePurchaseOrders(reports),...(purchase?.purchaseHighlights ? {purchaseHighlights:purchase.purchaseHighlights} : {}),title:reports.map(report=>report.title).join(' and '),scope:(scoped || reports[0]).scope,metrics:reports.flatMap(report=>report.metrics || []),charts:reports.flatMap(report=>report.charts || []),tables,notices,sources:[...new Map(reports.flatMap(report=>report.sources || []).map(source=>[JSON.stringify(source),source])).values()],definition:plan,asOf:new Date().toISOString()};
  }
  if (!Object.hasOwn(ASK_CAPABILITIES,plan?.metric)) return unavailable('That measure is not available from a verified source. Ask about recorded purchases, usage, fills, repairs, invoices or inspections.');
  if (!isAskPeriod(plan.period)) return unavailable('Choose a valid date range.');
@@ -300,7 +301,7 @@ export async function executeAskPlan(plan,scope,context,dependencies={}) {
    const baseline=await executeAskPlan({...single,period:comparisonPeriod},scope,context,dependencies);
    if (baseline.type==='unavailable') return baseline;
    const reportChange=!Object.hasOwn(ASK_HISTORY_CAPABILITIES,plan.metric);
-   return compareAskReports(current,baseline,plan,{reportChange});
+   return {...compareAskReports(current,baseline,plan,{reportChange}),...combinePurchaseOrders([current,baseline])};
  }
  if (attentionMetrics.has(plan.metric)) {
    const error = validate(plan);
@@ -382,11 +383,12 @@ export async function executeAskPlan(plan,scope,context,dependencies={}) {
  if(includesFills) notices.push('Actual usage includes workorder consumption and explicitly recorded standalone fills, excluding corrected fills. Workorders use their usage date; fills use their physical occurrence date. Jobs with usage counts workorders only.');
  if(plan.filters?.assetType) notices.push(`Vehicle type: ${plan.filters.assetType}. Results use each event's yard and the registered vehicle type.`);
  if(familyMatch) notices.push(askFamilyScopeNotice(familyMatch, plan.filters?.partId));
- let highlights;
+ let highlights, documents;
  if (['received_value','received_quantity'].includes(plan.metric)) {
   const evidence=await readPurchaseReceiptRows(client,{period:plan.period,timezone:plan.timezone,filters:{supplierId:plan.filters?.supplierId,catalogPartId:plan.filters?.partId,currency:plan.currency}},authorized,{catalogPartIds:familyMatch?.partIds || null,includeUnknownCurrency:true});
   if (evidence.overflow) notices.push('Purchase highlights omitted because the matching receipt detail exceeds 5,000 rows.');
   else {
+   documents=await purchaseDocuments(evidence.rows,authorized,context,dependencies);
    highlights=purchaseHighlights(evidence.rows, {quantityOnly:plan.metric==='received_quantity'});
   }
  }
@@ -399,5 +401,5 @@ export async function executeAskPlan(plan,scope,context,dependencies={}) {
   presentation.charts=daily.charts.filter(chart=>chart.points.length>1);
  }
  for (const row of rows) delete row.preview;
- return {...(highlights ? {purchaseHighlights:highlights} : {}),title:metric.label,scope:{companyId:authorized.companyId,companyName:authorized.company.name,locations:authorized.locations,period:plan.period,timezone:plan.timezone,currency:plan.currency||undefined,assetType:plan.filters?.assetType,family:familyMatch?.family.label},...presentation,tables:[{id:plan.metric,title:metric.label,columns,rows:orderedRows,...(counts.size?{overview:[...counts].map(([label,count])=>({label,name:String(count)}))}:{})}],notices,sources:[{label:metric.source,href:askSourceHref(plan.metric,sourcePlan)},...(includesFills?authorized.locations.map(location=>({label:`Recorded physical fills · ${location.name}`,href:askFillSourceHref(plan,{yardId:location.id})})):[])],definition:plan,asOf:new Date().toISOString()};
+ return {...documents,...(highlights ? {purchaseHighlights:highlights} : {}),title:metric.label,scope:{companyId:authorized.companyId,companyName:authorized.company.name,locations:authorized.locations,period:plan.period,timezone:plan.timezone,currency:plan.currency||undefined,assetType:plan.filters?.assetType,family:familyMatch?.family.label},...presentation,tables:[{id:plan.metric,title:metric.label,columns,rows:orderedRows,...(counts.size?{overview:[...counts].map(([label,count])=>({label,name:String(count)}))}:{})}],notices,sources:[{label:metric.source,href:askSourceHref(plan.metric,sourcePlan)},...(includesFills?authorized.locations.map(location=>({label:`Recorded physical fills · ${location.name}`,href:askFillSourceHref(plan,{yardId:location.id})})):[])],definition:plan,asOf:new Date().toISOString()};
 }

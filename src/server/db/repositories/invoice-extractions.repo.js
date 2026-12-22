@@ -572,6 +572,8 @@ export async function searchSupplierInvoiceIdentities(input, dependencies = {}) 
             nullif(run.reviewed_draft #>> '{invoiceDate,value}','') as "invoiceDate",
             case when run.status='reviewed' then run.reviewed_draft #>> '{total,value}' end as total,
             case when run.status='reviewed' then run.reviewed_draft #>> '{currency,value}' end as currency,
+            exists(select 1 from invoice_source_documents s where s.company_id=run.company_id and s.run_id=run.id
+                   and s.training_status<>'deleted') as "sourceAvailable",
             run.status,run.file_name as "fileName"
        from invoice_extraction_runs run
        cross join lateral (select coalesce(run.reviewed_draft,run.extracted_draft) as data) draft
@@ -589,5 +591,42 @@ export async function searchSupplierInvoiceIdentities(input, dependencies = {}) 
     [input.companyId,input.locationIds,input.ids || null,input.text || "",input.limit,
       input.status || null,input.period?.from || null,input.period?.to || null,input.period?.timezone || 'UTC'],
   );
+  return result.rows;
+}
+
+// Resolve exact attachments and allocations together. A later reading of an
+// identical document in this shop must not produce another invoice link.
+export async function searchPurchaseInvoiceDocuments(input, dependencies = {}) {
+  const runQuery = dependencies.query || query;
+  const result = await runQuery(`
+    with orders as (
+      select id,company_id,location_id from inventory_purchase_orders
+      where company_id=$1 and location_id=any($2::uuid[]) and id=any($3::uuid[])
+    ), documents as (
+      select o.id as po,o.location_id,b.content_sha256 as hash,b.mime_type,b.id as bill,b.reference
+      from orders o join inventory_purchase_bill_documents b on b.company_id=$1 and b.order_id=o.id
+      union all
+      select o.id,o.location_id,r.document_hash,r.mime_type,null,null
+      from orders o join inventory_purchase_lines l on l.company_id=$1 and l.order_id=o.id
+      join inventory_purchase_invoice_allocations a on a.company_id=$1 and a.purchase_line_id=l.id and a.status<>'released'
+      join invoice_extraction_runs r on r.company_id=$1 and r.location_id=o.location_id and r.id=a.invoice_run_id
+      union all
+      select o.id,o.location_id,r.document_hash,r.mime_type,null,null
+      from orders o join inventory_purchase_deliveries d on d.company_id=$1 and d.order_id=o.id
+        and d.location_id=o.location_id and d.status='posted' and d.voided_at is null
+      join invoice_extraction_runs r on r.company_id=$1 and r.location_id=o.location_id and r.id=d.invoice_run_id
+    ), unique_sources as (
+      select distinct on (po,hash,mime_type) * from documents order by po,hash,mime_type,bill nulls last
+    )
+    select d.po,d.location_id as "locationId",d.bill,d.reference,r.id,
+      r.reviewed_draft #>> '{invoiceNumber,value}' as number,
+      exists(select 1 from invoice_source_documents s where s.company_id=$1 and s.run_id=r.id and s.training_status<>'deleted') as "sourceAvailable"
+    from unique_sources d left join lateral (
+      select id,reviewed_draft,extracted_draft from invoice_extraction_runs
+      where company_id=$1 and location_id=d.location_id and document_hash=d.hash and mime_type=d.mime_type
+      order by created_at desc,id desc limit 1
+    ) r on true
+    where coalesce(r.reviewed_draft,r.extracted_draft) #>> '{documentType,value}' is distinct from 'credit_memo'
+    order by d.po,r.id,d.bill`,[input.companyId,input.locationIds,input.orderIds]);
   return result.rows;
 }

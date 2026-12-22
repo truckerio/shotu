@@ -622,9 +622,26 @@ test('record lookup uses canonical identities and reauthorizes saved sources, ch
     select company_id,id,$6::uuid,'LOOKUP-FILTER','QA filter','ea',2,case when number='M-13' then null else 1.2345 end from added
     union all select company_id,id,$6::uuid,'LOOKUP-FILTER','QA filter','ea',1,5 from added where number in ('M-1','M-13')`,
     [company,shop,excludedShop,supplier,profile,part]);
+  // Only active allocations in the same shop and actual PO uploads are evidence.
+  await pool.query(`insert into inventory_purchase_invoice_allocations
+    (company_id,invoice_run_id,invoice_line_index,purchase_line_id,quantity,status,request_hash,created_by)
+    select p.company_id,$2,idx,l.id,1,case when p.number='M-10' then 'released' else 'planned' end,repeat('a',64),$3
+    from inventory_purchase_orders p join inventory_purchase_lines l on l.order_id=p.id
+    cross join generate_series(0,1) idx where p.company_id=$1 and p.number in ('M-10','M-11')`,[company,supplierInvoice,profile]);
+  const bill=await seed(`insert into inventory_purchase_bill_documents
+    (company_id,order_id,uploaded_by,idempotency_key,request_hash,file_name,mime_type,byte_size,content_sha256,reference,ciphertext,iv,auth_tag,key_version)
+    select company_id,id,$2,gen_random_uuid(),repeat('b',64),'legacy.pdf','application/pdf',1,repeat('b',64),'Legacy','x','x','x','1'
+    from inventory_purchase_orders where company_id=$1 and number='M-11' returning id`,[company,profile]);
   const purchases=await ask('Show me purchases this month');
   const purchaseRows=purchases.result.report.tables[0].rows;
   assert.equal(purchaseRows.length,10);
+  const linkedOrder=purchaseRows.find(row=>row.number==='M-11');
+  assert.equal(linkedOrder.invoiceLinks?.length,2);
+  assert.ok(linkedOrder.invoiceLinks.some(link=>link.href.endsWith('/'+linkedOrder.id+'/bills/'+bill)));
+  assert.ok(linkedOrder.invoiceLinks.some(link=>link.href.includes('invoiceRun='+supplierInvoice)));
+  assert.deepEqual(purchases.result.recordRelatedAccess[0].ids,[supplierInvoice]);
+  assert.ok(purchaseRows.filter(row=>row!==linkedOrder).every(row=>!row.invoiceLinks));
+
   assert.match(purchases.result.text,/2\.469 CAD.*29\.69 USD/);
   assert.match(purchases.result.text,/14/);
   assert.equal(purchaseRows[0].total,null);
@@ -636,6 +653,16 @@ test('record lookup uses canonical identities and reauthorizes saved sources, ch
     {currency:'USD',total:'29.69',count:13,excludedCount:2,unknownCount:1},
   ]});
   assert.deepEqual((await get(purchases.id)).body.run.result.report.purchaseSummary,purchases.result.report.purchaseSummary);
+  await pool.query(`insert into invoice_source_documents
+    (company_id,run_id,ciphertext,iv,auth_tag,key_version,content_sha256,mime_type,byte_size,retention_until)
+    values($1,$2,'x',repeat('x',12)::bytea,repeat('x',16)::bytea,'1',repeat('a',64),'application/pdf',1,now()+interval '1 day')`,[company,supplierInvoice]);
+  const sourceHref='/api/office/invoice-extractions/'+supplierInvoice+'/source';
+  const withOriginal=await ask('Show me purchases this month');
+  const linkedOriginal=withOriginal.result.report.tables[0].rows.find(row=>row.id===linkedOrder.id);
+  assert.equal(linkedOriginal.invoiceLinks.filter(link=>link.href===sourceHref).length,1);
+  assert.ok(linkedOriginal.href.includes('companyId='+company));
+  const supplierDetail=await ask('Find supplier invoice BILL-'+suffix);
+  assert.equal(supplierDetail.result.report.tables[0].rows[0].invoiceLinks[0].href,sourceHref);
   const byId=await searchPurchaseOrderIdentities({companyId:company,locationIds:[shop],ids:[purchaseRows[2].id],limit:11},{query:pool.query.bind(pool)});
   assert.equal(byId[0].purchaseSummary,null);
   const probe=await pool.connect();

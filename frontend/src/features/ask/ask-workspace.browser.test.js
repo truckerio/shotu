@@ -674,7 +674,8 @@ for (const variant of ['workspace','panel']) for (const width of [390,1440]) {
         id:'purchase',title:'Purchase orders',
         columns:['number','supplier','status','created','total'].map(id=>({id,label:id,format:id==='total'?'money':undefined})),
         rows:['494','176','1998'].map((total,i)=>({id:String(i),number:'PO-100'+i,supplier:'Regional Truck Supply',
-          status:i?'Received':'Ordered',created:'2026-12-06',total,currency:'USD',href:'/order/'+i}))
+          status:i?'Received':'Ordered',created:'2026-12-06',total,currency:'USD',href:'/order/'+i,
+          invoiceLinks:i===1 ? [{label:'Invoice B',href:'/api/office/invoice-extractions/b/source'},{label:'Invoice C',href:'/api/office/inventory/purchasing/1/bills/c'}] : []}))
       }]}};
     messages=[{id:'q',role:'user',text:'Show me purchases this month'},{id:'a',runId:'po',role:'assistant',text:'Purchase orders',result}];
     run=null;
@@ -688,13 +689,48 @@ for (const variant of ['workspace','panel']) for (const width of [390,1440]) {
       for (const [i,amount] of ['494.00','176.00','1,998.00'].entries()) {
         const row=reply.locator('tbody tr').nth(i);
         assert.ok((await row.innerText()).includes(amount+' USD'));
-        assert.equal(await row.getByRole('link').getAttribute('href'),'/order/'+i);
+        assert.equal(await row.getByRole('link',{name:'PO-100'+i}).getAttribute('href'),'/order/'+i);
       }
+      assert.equal(await reply.getByRole('link',{name:/Invoice [BC]/}).count(),2);
+      const invoice=reply.locator('tbody tr').nth(1).getByRole('link',{name:'Invoice B'});
+      assert.equal(await invoice.getAttribute('href'),'/api/office/invoice-extractions/b/source');
+      assert.equal(await invoice.getAttribute('target'),'_blank');
+      const popup=page.waitForEvent('popup');
+      await invoice.click();
+      const tab=await popup;
+      assert.equal(new URL(tab.url()).pathname,'/api/office/invoice-extractions/b/source');
+      await tab.close();
       assert.ok(await page.locator('.ask-messages').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
       await reply.getByRole('button',{name:'View results'}).click();
       const details=page.locator('.ask-report');
       await details.waitFor();
+      assert.equal(await details.getByRole('link',{name:'Invoice B'}).count(),1);
       assert.match(await details.innerText(),/2,668\.00 USD/);
     }finally{await page.close();messages=[];}
   });
 }
+
+test('receipt summaries keep matching order and original invoice links beside the answer', async()=>{
+  const page=await browser.newPage({viewport:{width:390,height:844},hasTouch:true});
+  page.setDefaultTimeout(4000);
+  const invoice={label:'Invoice A',href:'/api/office/invoice-extractions/a/source'};
+  const result={type:'report',plan:{metric:'received_value',groupBy:[]},report:{
+    ...report,title:'Received purchases',metrics:[{id:'value',label:'Received',value:'45.00',currency:'USD'}],
+    purchaseOrders:[{id:'p',number:'PO-55',href:'/order/55',invoiceLinks:[invoice,{label:'Invoice B',href:'/api/office/invoice-extractions/b/source'}]}]
+  }};
+  messages=[{id:'q',role:'user',text:'How much did we receive?'},{id:'a',runId:'po',role:'assistant',text:'Received purchases',result}];
+  run=null;
+  try {
+    await page.goto(base);
+    await openHistory(page);
+    await page.getByRole('button',{name:'Usage'}).click();
+    const reply=page.locator('.ask-message--assistant');
+    for (const section of [reply,page.locator('.ask-report')]) {
+      await section.waitFor();
+      assert.equal(await section.getByRole('link',{name:'PO-55'}).getAttribute('href'),'/order/55');
+      assert.equal(await section.getByRole('link',{name:'Invoice A'}).getAttribute('href'),invoice.href);
+      assert.equal(await section.getByRole('link',{name:'Invoice B'}).count(),1);
+      if (section===reply) await reply.getByRole('button',{name:'View report'}).click();
+    }
+  } finally {await page.close();messages=[];}
+});

@@ -33,7 +33,7 @@ const topics = [
   ['supplier_invoice_intake',/\b(invoice|bill)s?\b/i,/\b(upload|supplier|extract|vendor)\b/i,'Open Invoice intake, select the receiving shop and upload the supplier document. Review the extracted fields against the source before using the invoice for a receipt.',['Invoice intake','Purchasing']],
   ['report_export',/\b(reports?|results?)\b/i,/\b(csv|pdf|export|download)\b/i,'Run the report with the company, shop and dates you want. Use its CSV or PDF export action and wait for the download.',['Reports']],
   ['estimate_approval',/\bapproval/i,/\bestimat/i,'Prepare the estimate and review its customer, lines and totals. When approval is required, obtain it before moving the approved work into a workorder; the approval-free flow can proceed without that step.',['Create workorder','Customer documents']],
-  ['workorder_invoice',/\b(invoic|payment)/i,/\b(work ?orders?|jobs?)/i,'Open the workorder and review its details before preparing the customer invoice. The available actions depend on the workorder status and your access.',['Workorders','Customer documents']],
+  ['workorder_invoice',/\b(invoic|payment)/i,/\b(work ?orders?|jobs?)/i,'Once the work is complete, open the workorder and choose Workorder tools → Documents → Review Invoice. Check the customer, line items, tax and total, then choose Issue final Invoice. If Review Invoice is missing, check for an existing invoice, required estimate updates or missing document editing access.',['Workorders','Customer documents']],
   ['service_preset',/\b(preset|template)/i,/\b(service|job|work)/i,'In the workorder create flow, select a service preset and choose Apply preset to populate its saved lines. Review the lines and pricing before saving.',['Create workorder','Service presets']],
   ['workorder_parts',/\b(parts?|labor|services?)\b/i,/\b(add|line|work ?order|job)\b/i,'In the workorder create flow, use the line-entry picker to add the required parts and services. Review quantities, rates and tax before saving.',['Create workorder']],
   ['tax_settings',/\btax\b/i,/\b(settings?|change|set|configure)\b/i,'Open Settings → Taxes, choose the shop and select Set up tax or Change tax setup. Enter its ZIP code and choose Find tax settings; supply the location address if requested. Review the proposed treatment and choose Use this setup. Saved part and labor categories use this location setup; review any unresolved tax before issuing a document.',['Taxes']],
@@ -81,8 +81,13 @@ const quantityQuestion=/^how\s+(?:many|much)\b/i;
 const reportQuestion=text=>quantityQuestion.test(text) || ((groupedDataQuestion.test(text) || hasReportQualifiers(text)) && !workflowQuestion.test(text));
 const unavailable=text=>({type:'unavailable',text,sources:[]});
 
+function salesForecast(text) {
+  return /\b(?:sales|revenue)\b/i.test(text) &&
+    /\b(?:forecasts?|forecasting|predict(?:ed|ions?)?|projected|projections?|next (?:week|month|quarter|year)|will (?:our |my |the )?(?:sales|revenue) be)\b/i.test(text);
+}
+
 function findTopic(text,{classified=false,topic=null}={}) {
-  if (reportQuestion(text)) return null;
+  if (salesForecast(text) || reportQuestion(text)) return null;
   if (!classified && !workflowQuestion.test(text) && !askHelpQuestion.test(text) && !processHelpQuestion.test(text)) return null;
   const found=topics.find(([,a,b])=>a.test(text) && b.test(text)) || (topic ? topics.find(([id])=>id===topic) : null) || null;
   if (found?.[0]==='repair_cost' && /^(?:what (?:are|were)|show|list|give me)\b/i.test(text)) return null;
@@ -90,6 +95,9 @@ function findTopic(text,{classified=false,topic=null}={}) {
 }
 
 function renderHelp(text,found,{classified=false}={}) {
+  if (salesForecast(text)) {
+    return unavailable('Ask cannot forecast sales or revenue. For a historical comparison, try “Show issued invoice charges by customer last month”.');
+  }
   if (found) return {type:'answer',text:found[3],sources:found[4].map(label=>({label,...(links[label] ? {href:links[label]} : {})}))};
   if (reportQuestion(text)) return classified
     ? {type:'clarification',text:'Which records or report should I use to answer that data question?',sources:[]}

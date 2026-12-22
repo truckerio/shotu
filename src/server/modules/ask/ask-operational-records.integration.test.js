@@ -292,5 +292,29 @@ test('operational record lookups use scoped stored evidence and reauthorize snap
       const refreshed = await ask('Refresh receipt', `record-refresh:${runId}`);
       assert.equal(refreshed.body.run.result?.type, 'record_lookup');
     });
+    await t.test('only invoice-backed stock receipts expose their authorized supplier invoice',async()=>{
+      const runId=await seed(`insert into invoice_extraction_runs(company_id,location_id,created_by,document_hash,file_name,mime_type,byte_size,idempotency_key,status,provider,model,prompt_version,extracted_draft)
+       values($1,$2,$3,repeat('c',64),'receipt.pdf','application/pdf',42,$4,'needs_review','qa','qa','qa','{}') returning id`,[company,shop,profile,'link-'+suffix]);
+      const physical=await seed(`insert into inventory_receipts(company_id,location_id,created_by,idempotency_key,provider,provider_marker,status,confirmed_at,invoice_run_id)
+        values($1,$2,$3,$4,'local',$4,'confirmed',now(),$5) returning id`,[company,shop,profile,'linked-physical-'+suffix,runId]);
+      await pool.query(`insert into local_inventory_receipts(id,company_id,location_id,created_by,idempotency_key,request_hash,line_count,total_quantity,source_type,source_reference,physical_confirmation,confirmation_hash,invoice_run_id,reviewed_run_version)
+        values($1,$2,$3,$4,$5,repeat('a',64),1,1,'invoice','Supplier receipt','physically_received',repeat('a',64),$6,1)`,[physical,company,shop,profile,'linked-receipt-'+suffix,runId]);
+      const order=await seed("insert into inventory_purchase_orders(company_id,location_id,supplier_id,created_by,number,currency) values($1,$2,$3,$4,$5,'USD') returning id",[company,shop,supplier,profile,'PO-'+suffix]);
+      const line=await seed("insert into inventory_purchase_lines(company_id,order_id,catalog_part_id,part_number,description,uom_code,quantity,unit_price) values($1,$2,$3,'OPS-PART','Test','ea',1,10) returning id",[company,order,part]);
+      const delivery=await seed("insert into inventory_purchase_deliveries(company_id,order_id,invoice_run_id,location_id,received_by,idempotency_key,request_hash) values($1,$2,$3,$4,$5,$6,repeat('a',64)) returning id",[company,order,runId,shop,profile,'link-delivery-'+suffix]);
+      const receivedLine=await seed("insert into inventory_receipt_lines(company_id,receipt_id,line_index,catalog_part_id,product_external_id,part_number,quantity,uom_code,tracking_mode,catalog_tracking_mode) values($1,$2,0,$3,'','OPS-PART',1,'ea','serial','serialized') returning id",[company,physical,part]);
+      await pool.query("insert into inventory_purchase_delivery_lines(company_id,delivery_id,purchase_line_id,receipt_line_id,outcome,actual_quantity,usable_quantity,uom_code) values($1,$2,$3,$4,'accepted',1,1,'ea')",[company,delivery,line,receivedLine]);
+      const result=await run('receipt');
+      const rows=result.report.tables[0].rows;
+      assert.equal(rows.find(row=>row.id===receipt).invoiceLinks,undefined);
+      assert.ok(rows.find(row=>row.id===physical).invoiceLinks?.[0].href.includes('invoiceRun='+runId));
+      const linkedOrder=rows.find(row=>row.id===physical).purchaseOrders[0];
+      assert.equal(linkedOrder.id,order);
+      assert.ok(linkedOrder.href.includes('purchaseOrderId='+order));
+      assert.deepEqual(linkedOrder.invoiceLinks,[],'do not duplicate the receipt invoice');
+      assert.deepEqual(result.recordRelatedAccess[1].ids,[order]);
+      assert.deepEqual(result.recordRelatedAccess[0].ids,[runId]);
+      await authorizeAskRecordResult(result.recordRelatedAccess[0],scope,context,deps);
+    });
   } finally { await pool.end(); await closePool(); }
 });

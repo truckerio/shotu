@@ -1,7 +1,7 @@
 import { AuthError } from '../../auth/errors.js';
 import { listAskContext } from './ask-access.js';
 import { parseRecordQuery, RECORD_DATE_BASIS } from './ask-record-query.js';
-import { readNativeVehicleHistory, readOdooVehicleHistory, recordSearchScope, recordSources, recordStatusLabel } from './ask-record-sources.js';
+import { purchaseOrderHref, purchaseInvoiceAccess, purchaseInvoiceLinks, readNativeVehicleHistory, readOdooVehicleHistory, recordSearchScope, recordSources, recordStatusLabel } from './ask-record-sources.js';
 
 import { readAskWorkorderRecordDetails, authorizeAskWorkorderRecordDetails } from './ask-workorder-record-details.js';
 
@@ -105,12 +105,43 @@ function manifest(title,scope,tables,notices,sources) {
   return {title,scope,metrics:[],charts:[],tables,notices,sources,asOf:new Date().toISOString()};
 }
 
+async function receiptDocuments(rows,projected,scope,context,dependencies) {
+  const invoiceIds=[...new Set(rows.map(row=>row.invoiceRunId).filter(Boolean))];
+  const orderIds=[...new Set(rows.flatMap(row=>row.orderIds || []))];
+  const related=async(kind,ids)=>ids.length ? (await search(kind,{...scope,ids,text:'',limit:ids.length},context,dependencies)).rows : [];
+  const invoices=await related('supplier_invoice',invoiceIds);
+  const orders=await related('purchase',orderIds);
+  const links=await purchaseInvoiceLinks(orders,scope,context,dependencies);
+  const attached=new Map();
+  for (const [index,row] of rows.entries()) {
+    const target=projected[index];
+    const invoice=invoices.find(item=>item.id===row.invoiceRunId && item.locationId===row.locationId);
+    if (invoice) {
+      const detail=recordSources.supplier_invoice.project(invoice,scope);
+      target.invoiceLinks=detail.invoiceLinks || [{id:invoice.id,label:'Invoice intake',href:detail.href}];
+      attached.set(row.id,target.invoiceLinks);
+    }
+    const matched=orders.filter(order=>order.locationId===row.locationId && row.orderIds.includes(order.id));
+    if (matched.length) target.purchaseOrders=matched.map(order=>({
+      id:order.id,number:order.number,locationId:order.locationId,href:purchaseOrderHref(order,scope),
+      invoiceLinks:(links.get(order.id) || []).filter(link=>link.id!==invoice?.id)
+    }));
+  }
+  const checks=purchaseInvoiceAccess([...links.values(),...attached.values()],scope);
+  for (let i=0;i<orders.length;i+=limit) checks.push(accessFor('purchase',scope,orders.slice(i,i+limit)));
+  return checks;
+}
+
 async function render(query,rows,scope,context,selection,related,overflow,dependencies) {
   const source=recordSources[query.kind];
   const {customer,vehicle}=related;
   const title=customer ? (query.kind==='vehicle' ? `Units linked to ${customer.name}` : `${source.plural} for ${customer.name}`)
     : vehicle ? `${source.plural} for ${vehicle.unitNo || vehicle.name || 'selected unit'}` : source.plural;
   const projected=rows.map(row=>source.project(row,scope,context));
+  const links=query.kind==='purchase' ? await purchaseInvoiceLinks(rows,scope,context,dependencies) : new Map();
+  for (const row of projected) if (links.has(row.id)) row.invoiceLinks=links.get(row.id);
+  const invoiceAccess=query.kind==='receipt' ? await receiptDocuments(rows,projected,scope,context,dependencies)
+    : purchaseInvoiceAccess(links,scope);
   const sources=projected.map(row=>({id:row.id,label:row[source.columns[0].id] || source.label,...(row.href?{href:row.href}:{}),...(row.target?{target:row.target}:{})}));
   const notices=[...(source.notices || []),...(overflow ? [`Showing the first ${limit} matching records. Add a more specific name or number to narrow the results.`] : [])];
   if (query.filters?.period) {
@@ -134,6 +165,7 @@ async function render(query,rows,scope,context,selection,related,overflow,depend
     text:projected.length ? title : customer && query.kind==='vehicle' ? `No linked units found for ${customer.name} in this scope.`
       : `No matching ${source.plural.toLowerCase()} in this scope.`,
     sources,recordQuery:query,recordAccess,
+    ...(invoiceAccess.length ? {recordRelatedAccess:invoiceAccess} : {}),
     ...(selection ? {recordSelection:selection} : {}),
     report:{
       ...manifest(title,await describeScope(query,scope,context,dependencies),
