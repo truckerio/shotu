@@ -1,0 +1,18 @@
+name: PDF process cleanup
+on:
+  pull_request:
+  push:
+    branches: [main, staging]
+permissions:
+  contents: read
+jobs:
+  repeated-exports:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: docker build --target pdf-runtime -t pdf-runtime-check - < Dockerfile
+      - run: bash scripts/qa/check-pdf-container.sh pdf-runtime-check

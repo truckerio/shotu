@@ -3028,3 +3028,7 @@ after deployment. See /tmp/unit22/final and /tmp/unit22/variant.
 ### 2026-12-22 — First deployed record-link audit
 
 Junior staging 9fccb23 was confirmed live before new questions. Signed-in Office opened the selected workorders, documents and units, but the general Workorders source opened Units with a saved Units preference. Generic yard labels in detail could lead to different vehicles or dates. See F-20261222-ASKRECORDLINKS01. Two unpriced open workorders also declined optional estimate preview with CUSTOMER_DOCUMENT_EMPTY_ESTIMATE while their workorder details opened correctly. A request for a report opens the report immediately, so the chat must be visible before expanding its records. The QA run stores first observations separately from reopened conversations.
+
+### 2026-12-22 — Repeated document checks
+
+F-20261222-ASKPDFPROCESS01. The initial staging run exposed repeated timeouts exporting customer invoice PDFs late in mobile Reports Ask. The protected revision IDs matched. Container cleanup is covered by the PDF process cleanup workflow. The QA check uses five isolated real Chromium renders and inspects the remaining processes.

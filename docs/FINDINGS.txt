@@ -9,6 +9,16 @@ Fixed history retains the original ID and evidence. Reopen an ID if it returns.
 OPEN FINDINGS
 =============
 
+F-20261222-ASKPDFPROCESS01 — Repeated protected invoice exports time out
+Staging 9fccb23. Late in the four-layout Ask run the export endpoint
+returned HTTP 500 after 30 seconds with missing PDF output. A local
+container using the same base image accumulated 25 defunct processes
+in five Chromium renders, 80 in sixteen. PID exhaustion is a plausible
+cause, not directly measured on Railway. Run npm under Tini in both
+Docker and Railway to reap orphaned children. Keep the existing render
+queue, timeouts, authorization and file validation. Awaiting verification.
+Evidence /tmp/asklive22/{network,redpid,pid256,greenpid}.
+
 F-20261222-ASKRECORDLINKS01 — Reopened for general sources and link labels
 Dec 22 staging 9fccb23. Office's saved Units tab took precedence over
 the Workorders shortcut on four surfaces. Vehicle and day reports put

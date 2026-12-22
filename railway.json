@@ -6,7 +6,7 @@
   },
   "deploy": {
     "preDeployCommand": "npm run db:migrate",
-    "startCommand": "npm start",
+    "startCommand": "/usr/bin/tini -s -- npm start",
     "healthcheckPath": "/health/ready",
     "healthcheckTimeout": 30,
     "restartPolicyType": "ON_FAILURE",
