@@ -9,6 +9,16 @@ Fixed history retains the original ID and evidence. Reopen an ID if it returns.
 OPEN FINDINGS
 =============
 
+F-20261221-ASKMONTH01 — Currency before named month
+Dec 22. Staging source 7c14994 already handled the original month-first
+wording. The provider regression reproduced Dec 1–21 for "at Chino shop
+in USD for December 2026" when the model proposed a partial month.
+Currency extraction only recognized trailing codes. Accept a supported
+code immediately before the calendar month too. Preserve full planning
+for partial ranges, conflicting currencies and additional filters.
+node --test src/server/modules/ask/ask-provider.test.js failed before
+and passed 45/45 after. Live staging verification pending.
+
 F-20261222-ASKLINKS01 — Purchase replies do not surface supporting documents
 Dec 22 junior staging 96d8cbb. Signed-in demo purchase number links opened
 the three exact orders at both sizes. Receipt totals lacked direct order
@@ -3598,3 +3608,10 @@ Existingstagedsourcehaslimitedrecordeddates; no syntheticmonthreceiptsadded.
 Localmulti-datebars/keyboardandrollingdatescheckedseparately. Inventory90tables
 18689rowsunchanged. CIonlystaleintegrationexport-linkassertionfixedandisolated
 ReportsfullbrowserPASS;laterconcurrentchart/pricingchangesremainlocaluncommitted.
+
+F-20261222-ASKSCOPETEST01 — Stale scope test corrected locally
+The Reports browser test for "Show purchases" waited for a picker reserved
+for explicit reports. The original test timed out on the main run and in
+isolation. Updated coverage asserts the submitted question, shop, period,
+filters and currency on ordinary purchases, December unit cost and explicit
+purchase report paths. All three passed in the focused browser run.

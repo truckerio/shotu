@@ -538,7 +538,11 @@ test("expensive supplier selection keeps receipts above the selected minimum", a
   }finally{await page.close();}
 });
 
-test('Ask inherits selected Reports scope and filters in the conversation request', async () => {
+for (const [question, picker] of [
+  ['Show purchases', false],
+  ['Show received unit cost by part in USD for December 2026', false],
+  ['Show a purchase report', true],
+]) test(`Ask inherits selected Reports scope and filters for ${question}`, async () => {
   const page = await newPage();
   let created;
   try {
@@ -546,15 +550,19 @@ test('Ask inherits selected Reports scope and filters in the conversation reques
       const request = route.request(), path = new URL(request.url()).pathname;
       if (path === '/api/ask/conversations' && request.method() === 'POST') { created = request.postDataJSON(); return route.fulfill({ json: { conversation: { id: 'conv', ...created } } }); }
       if (path === '/api/ask/conversations' && request.method() === 'GET') return route.fulfill({ json: { conversations: [] } });
-      if (path.endsWith('/messages')) return route.fulfill({ json: { run: { id: 'run', conversationId: 'conv', status: 'complete' } } });
+      if (path.endsWith('/messages') && request.method() === 'POST') {
+        return route.fulfill({ json: { run: { id: 'run', conversationId: 'conv', status: 'complete' } } });
+      }
       return route.fulfill({ json: { conversation: { id: 'conv', ...created }, messages: [], runs: [] } });
     });
     await page.goto(`${base}/?reportLocation=second&reportFrom=2026-10-01&reportTo=2026-10-31&reportPart=part-1&reportSupplier=supplier-1&reportCurrency=USD`);
     await page.getByRole('tab', { name: 'Ask', exact: true }).click();
-    await page.getByLabel('Your question').fill('Show purchases');
+    await page.getByLabel('Your question').fill(question);
+    const submitted = page.waitForRequest(req => req.method() === 'POST' && req.url().endsWith('/messages'));
     await page.getByRole('button', { name: 'Ask', exact: true }).click();
-    await page.getByRole('button', {name:'Use my question'}).click();
+    if (picker) await page.getByRole('button', {name:'Use my question'}).click();
     await page.waitForFunction(() => document.querySelector('.ask-composer button')?.disabled === true);
+    assert.equal((await submitted).postDataJSON().text, question);
     assert.deepEqual(created.locationIds, ['second']);
     assert.deepEqual(created.period, { from: '2026-10-01', to: '2026-10-31' });
     assert.deepEqual(created.initialFilters, { partId: 'part-1', supplierId: 'supplier-1' });

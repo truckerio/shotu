@@ -134,7 +134,9 @@ function directReport(question, period, today, previousPlan, failedQuestion) {
   const prefix = stock || followUp || jobs || inspections || purchases || pricing || /^(?:which inspections are overdue|(?:(?:show|give|list)(?: me)? )?overdue inspections) by vehicle/i.exec(text);
   if (!prefix && !archive) return null;
   let suffix=archive ? '' : (followUp ? ' at' : '') + text.slice(prefix[0].length);
-  const priceCurrency=pricing && / in ([a-z]{3})(?=[?.!]?$)/i.exec(suffix);
+  // Currency may follow the month or immediately precede it. Keep the
+  // entire remaining suffix for directScope to reject filters and ranges.
+  const priceCurrency=pricing && / in ([a-z]{3})(?=(?: (?:in|for) [a-z]+ \d{4})?[?.!]?$)/i.exec(suffix);
   if (priceCurrency && !isSupportedFinancialCurrency(priceCurrency[1])) return null;
   if (priceCurrency) suffix=suffix.slice(0,priceCurrency.index)+suffix.slice(priceCurrency.index+priceCurrency[0].length);
   const scope = archive || directScope(suffix);

@@ -2983,3 +2983,10 @@ Evidence in /tmp/asklinks22. Before changes, node --test on ask-help.service.tes
 ### 2026-12-22 — Receipt links on narrow screens
 
 Junior staging 0193475, F-20261222-ASKLINKS01. Receipt PO number wrapped across three lines even though horizontal overflow was zero. Put the link below the reference. In /tmp/asklinks22, node --test --test-name-pattern='phone receipt links' frontend/src/features/ask/ask-workspace.browser.test.js failed for workspace and panel before the CSS fix. Both passed after it along with seven related purchase checks. The receipt layout needs a fresh staging check.
+
+## 2026-12-22 — Named-month unit costs
+
+F-20261221-ASKMONTH01. Provider tests now cover both orders of currency
+and month for weighted, minimum and maximum costs, with a named shop or
+selected scope. The month-first wording passed at baseline. Currency-first
+failed until the parser change. Deployment checks pending.

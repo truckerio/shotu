@@ -449,25 +449,37 @@ test('extra filters, yard attribution and partial months remain on the general p
 test('named month unit cost uses full calendar month and explicit currency before any date clarification',async()=>{
  const period={from:'2026-12-01',to:'2026-12-21'};
  for(const [prefix,metric] of [['received','received_unit_cost'],['minimum received','received_min_unit_cost'],['maximum received','received_max_unit_cost']]) {
-  const question=`Show ${prefix} unit cost by part at Chino shop in December 2026 in USD`;
-  const result=await interpretAsk({question,period},{
-   env:{OPENAI_API_KEY:'test'},fetchImpl:async(_url,request)=>{
-    const scope={entitySearch:[],period,currency:null,clarification:'Which dates?',comparisonPeriod:null,order:null};
-    const schema=JSON.parse(request.body).text.format.schema;
-    const output=schema.properties.intent ? {intent:{type:'report',...scope,metrics:[metric],groupBy:['part'],assetType:null}} : scope;
-    return new Response(JSON.stringify({output_text:JSON.stringify(output)}));
-   },
-  });
-  assert.deepEqual(result.period,{from:'2026-12-01',to:'2026-12-31'});
-  assert.equal(result.clarification,null);
-  assert.equal(result.currency,'USD');
-  assert.deepEqual(result.metrics,[metric]);
-  assert.deepEqual(result.entitySearch,[{kind:'location',text:'Chino shop'}]);
+  for(const [suffix,location] of [
+   [' at Chino shop in December 2026 in USD','Chino shop'],
+   [' at Chino shop in USD for December 2026?','Chino shop'],
+   [' in USD in December 2026',null],
+  ]) {
+   const question=`Show ${prefix} unit cost by part${suffix}`;
+   let calls=0;
+   const result=await interpretAsk({question,period},{
+    env:{OPENAI_API_KEY:'test'},fetchImpl:async(_url,request)=>{
+     calls++;
+     const scope={entitySearch:[],period,currency:null,clarification:'Which dates?',comparisonPeriod:null,order:null};
+     const schema=JSON.parse(request.body).text.format.schema;
+     const output=schema.properties.intent ? {intent:{type:'report',...scope,metrics:[metric],groupBy:['part'],assetType:null}} : scope;
+     return new Response(JSON.stringify({output_text:JSON.stringify(output)}));
+    },
+   });
+   assert.deepEqual(result.period,{from:'2026-12-01',to:'2026-12-31'});
+   assert.equal(result.clarification,null);
+   assert.equal(result.currency,'USD');
+   assert.deepEqual(result.metrics,[metric]);
+   assert.equal(calls,1);
+   assert.deepEqual(result.groupBy,['part']);
+   assert.deepEqual(result.entitySearch,location?[{kind:'location',text:location}]:[]);
+  }
  }
 });
 
 test('unit cost with explicit partial dates and additional filters stays on the full planner',async()=>{
  for(const question of [
+  'Show received unit cost by part at Chino shop in USD for December 2026 through December 15',
+  'Show received unit cost by part at Chino shop in USD for December 2026 in CAD',
   'Show received unit cost by part at Chino shop in December 2026 through December 15 in USD',
   'Show received unit cost by part at Chino shop in December 2026 for supplier ABC in USD',
  ]) {
