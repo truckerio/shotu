@@ -3032,3 +3032,20 @@ Junior staging 9fccb23 was confirmed live before new questions. Signed-in Office
 ### 2026-12-22 — Repeated document checks
 
 F-20261222-ASKPDFPROCESS01. The initial staging run exposed repeated timeouts exporting customer invoice PDFs late in mobile Reports Ask. The protected revision IDs matched. Container cleanup is covered by the PDF process cleanup workflow. The QA check uses five isolated real Chromium renders and inspects the remaining processes.
+
+## 2026-12-22 | Ask staging record and document checks
+
+Requested full signed-in validation after publishing. On staging 9fccb23
+all 57 questions across Reports and floating Ask at 1440×900 and touch
+390×844 produced 228 replies, one worker attempt each. Used the live AI
+configuration and QA company records. Checked 390 distinct destinations
+by layout and role, including 334 record targets. Reopened four explicit
+reports to check their records when the report panel covered chat.
+Ordered USD 2,680.34 and received USD 2,186.34 differ by one open order.
+On f7a49d7 the four Office queue links passed after a routed-tab fix.
+All 168 invoice and estimate exports matched numbers and amounts on
+replay after 11 failed mobile downloads. Ran 28 additional live questions.
+One status report clarification and the earlier misleading service month
+are tracked under F-20261222-ASKPLANVEHICLE01. Evidence in /tmp/asklive22
+includes auditlinks.json, attempts.json, reexports.jsonl and retest/runs.
+No physical handset tested.

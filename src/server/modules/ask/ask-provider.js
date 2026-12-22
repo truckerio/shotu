@@ -120,7 +120,8 @@ export function explicitArchiveScope(question) {
 function directReport(question, period, today, previousPlan, failedQuestion) {
   const text = question.trim();
   const archive = explicitArchiveScope(text);
-  const jobs = /^(?:how many work ?orders were created|(?:(?:show|list)(?: me)? )?work ?order counts?) by status\b/i.exec(text);
+  const jobs = /^(?:how many work ?orders were created|(?:(?:show|list)(?: me)? |(?:generate|create|make)(?: me)? a report of )?work ?order counts?) by status\b/i.exec(text);
+  const plans = /^(?:(?:show|list)(?: me)? )?planned services created by vehicle\b/i.exec(text);
   const inspections = /^(?:(?:show|list)(?: me)? )?inspection counts? by yard\b/i.exec(text);
   const purchases = /^(?:(?:show|list)(?: me)? )?(received purchase|direct received) value by day\b/i.exec(text);
   const pricing = /^(?:(?:show|list)(?: me)? )?((?:(?:minimum|maximum) )?received unit cost by part)\b/i.exec(text);
@@ -131,7 +132,7 @@ function directReport(question, period, today, previousPlan, failedQuestion) {
   // Recover only the topic of a failed request. Never reuse its yard.
   const followUp = (priorStock || (!previousPlan && failedStockByPart(failedQuestion))) &&
     /^what about(?= )/i.exec(text);
-  const prefix = stock || followUp || jobs || inspections || purchases || pricing || /^(?:which inspections are overdue|(?:(?:show|give|list)(?: me)? )?overdue inspections) by vehicle/i.exec(text);
+  const prefix = stock || followUp || jobs || plans || inspections || purchases || pricing || /^(?:which inspections are overdue|(?:(?:show|give|list)(?: me)? )?overdue inspections) by vehicle/i.exec(text);
   if (!prefix && !archive) return null;
   let suffix=archive ? '' : (followUp ? ' at' : '') + text.slice(prefix[0].length);
   // Currency may follow the month or immediately precede it. Keep the
@@ -159,6 +160,7 @@ function directReport(question, period, today, previousPlan, failedQuestion) {
   }
   if (!reportPeriod.safeParse(period).success) return null;
   if (archive) return {draft:question,metric:archive.metric,groupBy:archive.groupBy,period};
+  if (plans) return {draft:question,metric:'service_plan_count',groupBy:['vehicle'],period,location};
   if (inspections) return {draft:question,metric:'inspection_count',groupBy:['yard'],period,location};
   if (purchases) {
     const metric = purchases[1].toLowerCase()==='direct received' ? 'direct_received_value' : 'received_value';

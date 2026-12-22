@@ -401,7 +401,10 @@ test('explicit workorder status counts, calendar purchases and company archive u
   for (const [question,metric,dimension,location,expected=month] of [
     ['show inspection count by yard at Chino shop in December 2026','inspection_count','yard','Chino shop'],
     ['show direct received value by day at Chino shop in December 2026','direct_received_value','day','Chino shop'],
+    ['show planned services created by vehicle at Chino shop in December 2026','service_plan_count','vehicle','Chino shop'],
+    ['Show planned services created by vehicle in December 2026','service_plan_count','vehicle'],
     ['show workorder count by status at Chino shop in December 2026','workorder_count','status','Chino shop'],
+    ['Generate a report of workorder count by status in December 2026','workorder_count','status'],
     ['Show work order counts by status for December 2026','workorder_count','status'],
     ['show received purchase value by day at Chino shop in December 2026','received_value','day','Chino shop'],
     ['Show received purchase value by day in February 2024','received_value','day',null,{from:'2024-02-01',to:'2024-02-29'}],
@@ -433,6 +436,7 @@ test('explicit workorder status counts, calendar purchases and company archive u
 test('extra filters, yard attribution and partial months remain on the general planner',async()=>{
   for(const question of [
     'Show received purchase value by day at Chino shop in December 2026 through December 15',
+    'Show planned services created by vehicle and month in December 2026',
     'Show workorder count by status at North Yard and East Yard in December 2026',
     'Show Odoo service order count by day at Chino shop in December 2026',
     'Show Odoo listed part quantity by yard across all yards in December 2026',

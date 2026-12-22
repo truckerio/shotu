@@ -9,26 +9,14 @@ Fixed history retains the original ID and evidence. Reopen an ID if it returns.
 OPEN FINDINGS
 =============
 
-F-20261222-ASKPDFPROCESS01 — Repeated protected invoice exports time out
-Staging 9fccb23. Late in the four-layout Ask run the export endpoint
-returned HTTP 500 after 30 seconds with missing PDF output. A local
-container using the same base image accumulated 25 defunct processes
-in five Chromium renders, 80 in sixteen. PID exhaustion is a plausible
-cause, not directly measured on Railway. Run npm under Tini in both
-Docker and Railway to reap orphaned children. Keep the existing render
-queue, timeouts, authorization and file validation. Awaiting verification.
-Evidence /tmp/asklive22/{network,redpid,pid256,greenpid}.
-
-F-20261222-ASKRECORDLINKS01 — Reopened for general sources and link labels
-Dec 22 staging 9fccb23. Office's saved Units tab took precedence over
-the Workorders shortcut on four surfaces. Vehicle and day reports put
-different links on repeated "All selected yards" labels, and a count of
-remaining links could look like the total. Preserve root preferences,
-respect explicit operations routes, attach the action to the named unit
-or date, and label remaining links separately. New Office routing and
-report-label tests failed at 390 and 1440 before the fixes. The count
-case failed on mobile. Combined Ask and Office browser/unit suite passed
-188/188 locally. Awaiting deployed verification. See /tmp/asklive22.
+F-20261222-ASKPLANVEHICLE01 — Unrequested month and inconsistent status grouping
+On staging 9fccb23 desktop floating Ask grouped two December 20 plans
+by vehicle and month, displaying December 1. On f7a49d7 one desktop
+floating follow-up unexpectedly declined a supported workorder status
+breakdown. The initial four returned 14 workorders correctly. Route both
+explicit phrasings through the scoped planner. Added failing examples,
+then passed 48 provider tests with node --test src/server/modules/ask/ask-provider.test.js.
+Hosted verification pending. See /tmp/asklive22/{providerred,reportred,reportgreen}.
 
 F-20261222-ASKLINKS01 — Long invoice label wraps on desktop
 Dec 22 staging 0be030c. Reports Ask 1440×900, List stock receipts.
@@ -403,6 +391,36 @@ and wider offline workflow guidance. Unknown workflows still clarify safely.
 
 FIXED HISTORY
 =============
+
+F-20261222-ASKPDFPROCESS01 — Repeated protected invoice exports time out
+Staging 9fccb23. Late in the four-layout Ask run the export endpoint
+returned HTTP 500 after 30 seconds with missing PDF output. A local
+container using the same base image accumulated 25 defunct processes
+in five Chromium renders, 80 in sixteen. PID exhaustion is a plausible
+cause, not directly measured on Railway. Run npm under Tini in both
+Docker and Railway to reap orphaned children. Keep the existing render
+queue, timeouts, authorization and file validation. Initial verification pending at discovery.
+Evidence /tmp/asklive22/{network,redpid,pid256,greenpid}.
+
+Fixed on staging f7a49d7. Local container stress passed 180 exports
+without defunct processes. All 168 staging exports matched the expected
+number and amount on replay, including the 11 failed mobile downloads.
+The hosted cause remains inferred. See /tmp/asklive22/finalproof.py.
+
+F-20261222-ASKRECORDLINKS01 — Reopened for general sources and link labels
+Dec 22 staging 9fccb23. Office's saved Units tab took precedence over
+the Workorders shortcut on four surfaces. Vehicle and day reports put
+different links on repeated "All selected yards" labels, and a count of
+remaining links could look like the total. Preserve root preferences,
+respect explicit operations routes, attach the action to the named unit
+or date, and label remaining links separately. New Office routing and
+report-label tests failed at 390 and 1440 before the fixes. The count
+case failed on mobile. Combined Ask and Office browser/unit suite passed
+188/188 locally. Deployment pending at discovery. See /tmp/asklive22.
+
+Fixed on staging f7a49d7. All four queue destinations reopened correctly.
+The new link and count labels passed rendered checks in both widths.
+
 
 F-20261221-ASKMONTH01 — Currency before named month
 Dec 22. Staging source 7c14994 already handled the original month-first
