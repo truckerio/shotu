@@ -1,5 +1,5 @@
-import { purchaseDocuments, combinePurchaseOrders } from './ask-purchase-links.js';
-import { presentAskReport, useAskRowBudget, askSourceHref, orderAskRows, aggregateAskRows } from './ask-presentation.service.js';
+import { purchaseDocuments, combineRecordLinks } from './ask-purchase-links.js';
+import { askPartRecordHref, presentAskReport, useAskRowBudget, askSourceHref, orderAskRows, aggregateAskRows } from './ask-presentation.service.js';
 import { currencyMinorDigits, isSupportedFinancialCurrency } from '../customer-documents/financial-money.js';
 import { ASK_PURCHASE_PRICING_CAPABILITIES, executeAskPurchasePricingPlan } from './ask-purchase-pricing.service.js';
 import { executeAskFinancialPlan } from './ask-financial.service.js';
@@ -185,7 +185,10 @@ function queryFor(plan,allYards) {
   metric=plan.metric==='received_quantity'?'sum(dl.usable_quantity)':'sum(case when upper(rl.currency)=any($11::text[]) then round(dl.usable_quantity*rl.unit_cost,($12::integer[])[array_position($11::text[],upper(rl.currency))]) end)';
   unknown=plan.metric==='received_value'?"count(*) filter(where dl.usable_quantity>0 and (rl.unit_cost is null or rl.currency is null or not (upper(rl.currency)=any($11::text[]))))":"0";
  } else {
-  selections.push('count(*)::text as usage_records');
+  // Usage stays in the consuming yard after a workorder moves. Only link
+  // jobs whose current yard is also in the authorized report scope.
+  selections.push('count(*)::text as usage_records',
+    `(array_agg(distinct jsonb_build_object('id',w.id,'label',w.serial,'yard',w.location_id)))[1:5001] as record_refs`);
   if (plan.groupBy.length) selections.push(
    'count(distinct a.workorder_id)::text as job_count',
    'count(distinct w.asset_id)::text as vehicle_count'
@@ -222,13 +225,17 @@ function otherQuery(plan) {
  let source,where,unit,value;
  if(stock) {
    const stockValue = plan.metric==='stock_available' ? 'greatest(i.quantity_on_hand-i.quantity_reserved,0)' : 'i.quantity_on_hand';
-   selects.push('count(*)::text as stock_records',`count(*) filter(where ${stockValue}=0)::text as empty_records`);
+   selects.push("(array_agg(distinct jsonb_build_object('partId',p.id,'label',p.part_number)))[1:5001] as record_refs",
+     'count(*)::text as stock_records',`count(*) filter(where ${stockValue}=0)::text as empty_records`);
    source=`inventory_items i join parts_catalog p on p.company_id=i.company_id and p.id=i.catalog_part_id ${catalogFamilyJoin(plan,'p.id','p.company_id')}`;
    where=`i.company_id=$1 and i.location_id=$2 and i.source_provider='local' and ($7::uuid is null or i.catalog_part_id=$7) and $8::uuid is null and $3::date is not null and $4::date is not null and $5::text is not null and ($6::text is null or $6::text is not null) and ($9::uuid[] is null or i.catalog_part_id=any($9)) and $10::text is null`;
    unit='i.uom_code'; value=`sum(${stockValue})`;
  } else {
    const alias=service?'sp':inspection?'i':'w'; source=service?'vehicle_service_plans sp left join assets v on v.company_id=sp.company_id and v.id=sp.asset_id':inspection?'inspections i left join assets v on v.company_id=i.company_id and v.id=i.asset_id':'operational_workorders w left join assets v on v.company_id=w.company_id and v.id=w.asset_id';
    where=`${alias}.company_id=$1 and ${alias}.${service?'origin_location_id':'location_id'}=$2 and ${time}>=($3::date::timestamp at time zone $5) and ${time}<(($4::date+1)::timestamp at time zone $5) and $7::uuid is null and ($8::uuid is null or ${alias}.asset_id=$8) and ($6::text is null or $6::text is not null) and $9::uuid[] is null and ${askAssetTypeFilter('v','$10')}`;
+   if (service) source+=' left join operational_workorders origin on origin.company_id=sp.company_id and origin.id=sp.origin_workorder_id and origin.location_id=sp.origin_location_id';
+   const record=inspection?'i':service?'origin':'w';
+   selects.push(`(array_agg(distinct jsonb_build_object('id',${record}.id,'label',${record}.${inspection?'inspection_number':'serial'}${service?", 'planId',sp.id,'description',left(sp.work_description,120)":''})))[1:5001] as record_refs`);
    if (service) selects.push("count(*) filter(where sp.state='open')::text as open_plans");
    if (plan.metric==='inspection_count') selects.push("count(*) filter(where i.status not in ('completed','cancelled') and i.due_at<=now())::text as currently_due");
    if (plan.metric==='inspection_due_count') selects.push("to_char(min(i.due_at) at time zone $5,'YYYY-MM-DD') as oldest_due");
@@ -239,6 +246,23 @@ function otherQuery(plan) {
    value=plan.metric==='workorder_turnaround_hours'?"avg(extract(epoch from (w.closed_at-w.created_at))/3600)":"count(*)";
  }
  return `select ${[...selects,`${unit} as unit`,`${value}::text as value`,"'0'::text as unknown_count",...(plan.metric==='workorder_turnaround_hours'?["sum(extract(epoch from (w.closed_at-w.created_at)))::text as weight_sum","count(*)::text as sample_count"]:[])].join(', ')} from ${source} where ${where} group by ${[...group,unit].join(', ')} order by ${[...group,unit].join(', ')} limit 5001`;
+}
+
+function contributingRecord(ref,metric,locationId,authorized,context) {
+ if (metric.startsWith('stock_')) {
+  const href=askPartRecordHref({partId:ref.partId,yardId:locationId},authorized);
+  const shop=authorized.locations.length>1 && authorized.locations.find(location=>location.id===locationId);
+  return href ? {label:shop ? ref.label+' · '+shop.name : ref.label,href} : null;
+ }
+ if (ref.fillId) {
+  const params=new URLSearchParams({view:'inventory',adminView:'inventory',inventorySection:'stock',fillLocation:locationId,fillEvent:ref.fillId});
+  return {label:`Fill · ${ref.part} · ${ref.quantity} ${ref.unit}`,href:'/?'+params};
+ }
+ if (!ref.id || !ref.label || (metric.startsWith('consumed_') && !authorized.locationIds.includes(ref.yard))) return null;
+ const params=metric.startsWith('inspection_')
+  ? {...(context.actor.role==='admin'?{adminView:'operations'}:{}),from:'inspection',inspection:ref.id,anchor:'summary'}
+  : {workorder:ref.id,...(metric==='service_plan_count'?{section:'service',servicePlanId:ref.planId}:metric.startsWith('consumed_')?{section:'parts'}:{})};
+ return {label:ref.description ? ref.label+' · '+ref.description : ref.label,href:'/?'+new URLSearchParams(params)};
 }
 
 export async function authorizeAskPlanAccess(plan,scope,context,dependencies={}) {
@@ -287,7 +311,7 @@ export async function executeAskPlan(plan,scope,context,dependencies={}) {
    const notices=[...new Set(reports.flatMap(report=>report.notices || []))];
    if (mixedScope) notices.unshift('Selected yards apply to native records. The company-wide archive has no historical shop attribution.');
    const purchase = reports.find(report=>report.definition?.metric==='received_value') || reports.find(report=>report.definition?.metric==='received_quantity');
-   return {...combinePurchaseOrders(reports),...(purchase?.purchaseHighlights ? {purchaseHighlights:purchase.purchaseHighlights} : {}),title:reports.map(report=>report.title).join(' and '),scope:(scoped || reports[0]).scope,metrics:reports.flatMap(report=>report.metrics || []),charts:reports.flatMap(report=>report.charts || []),tables,notices,sources:[...new Map(reports.flatMap(report=>report.sources || []).map(source=>[JSON.stringify(source),source])).values()],definition:plan,asOf:new Date().toISOString()};
+   return {...combineRecordLinks(reports),...(purchase?.purchaseHighlights ? {purchaseHighlights:purchase.purchaseHighlights} : {}),title:reports.map(report=>report.title).join(' and '),scope:(scoped || reports[0]).scope,metrics:reports.flatMap(report=>report.metrics || []),charts:reports.flatMap(report=>report.charts || []),tables,notices,sources:[...new Map(reports.flatMap(report=>report.sources || []).map(source=>[JSON.stringify(source),source])).values()],definition:plan,asOf:new Date().toISOString()};
  }
  if (!Object.hasOwn(ASK_CAPABILITIES,plan?.metric)) return unavailable('That measure is not available from a verified source. Ask about recorded purchases, usage, fills, repairs, invoices or inspections.');
  if (!isAskPeriod(plan.period)) return unavailable('Choose a valid date range.');
@@ -301,7 +325,7 @@ export async function executeAskPlan(plan,scope,context,dependencies={}) {
    const baseline=await executeAskPlan({...single,period:comparisonPeriod},scope,context,dependencies);
    if (baseline.type==='unavailable') return baseline;
    const reportChange=!Object.hasOwn(ASK_HISTORY_CAPABILITIES,plan.metric);
-   return {...compareAskReports(current,baseline,plan,{reportChange}),...combinePurchaseOrders([current,baseline])};
+   return {...compareAskReports(current,baseline,plan,{reportChange}),...combineRecordLinks([current,baseline])};
  }
  if (attentionMetrics.has(plan.metric)) {
    const error = validate(plan);
@@ -338,7 +362,8 @@ export async function executeAskPlan(plan,scope,context,dependencies={}) {
  }
  // These counts describe disjoint source records across the authorized
  // yard queries. Distinct job, vehicle and supplier counts cannot be added.
- const counts = new Map();
+ let moreRecords=false;
+ const counts = new Map(), recordLinks = new Map();
  let oldestDue;
  const countLabels = {usage_records:'Workorder usage records',standalone_records:'Standalone fills',stock_records:'Stock records',empty_records:'Records at zero',
   open_plans:'Open plans',currently_due:'Currently due',closed_orders:'Currently closed'};
@@ -363,6 +388,11 @@ export async function executeAskPlan(plan,scope,context,dependencies={}) {
     result.rows.push(...fills.rows);
   }
   for (const row of result.rows) {
+    for (const ref of row.record_refs || []) {
+      const link=contributingRecord(ref,plan.metric,location.id,authorized,context);
+      if (link && recordLinks.size >= 5000 && !recordLinks.has(link.href)) { moreRecords=true; break; }
+      if (link) recordLinks.set(link.href,link);
+    }
     if (row.oldest_due && (!oldestDue || row.oldest_due < oldestDue)) oldestDue=row.oldest_due;
     for (const [field,label] of Object.entries(countLabels)) {
       if (row[field]!=null) counts.set(label,(counts.get(label)||0n)+BigInt(row[field]));
@@ -392,8 +422,12 @@ export async function executeAskPlan(plan,scope,context,dependencies={}) {
    highlights=purchaseHighlights(evidence.rows, {quantityOnly:plan.metric==='received_quantity'});
   }
  }
- const sourcePlan={...plan,locationIds:authorized.locations.map(location=>location.id)};
- for (const row of rows) if(!includesFills) row.href=askSourceHref(plan.metric,sourcePlan,row);
+ const sourcePlan={...plan,companyId:authorized.companyId,locationIds:authorized.locations.map(location=>location.id)};
+ for (const row of rows) {
+  if (!includesFills) row.href=askSourceHref(plan.metric,sourcePlan,row);
+  const direct=askPartRecordHref(row,authorized,plan);
+  if (direct) row.recordHref=direct;
+ }
  const orderedRows=orderAskRows(rows,plan.order);
  const presentation=presentAskReport({metric:plan.metric,label:metric.label,rows,groupBy:plan.groupBy,money,order:plan.order,period:plan.period});
  if (dailySummary) {
@@ -401,5 +435,6 @@ export async function executeAskPlan(plan,scope,context,dependencies={}) {
   presentation.charts=daily.charts.filter(chart=>chart.points.length>1);
  }
  for (const row of rows) delete row.preview;
- return {...documents,...(highlights ? {purchaseHighlights:highlights} : {}),title:metric.label,scope:{companyId:authorized.companyId,companyName:authorized.company.name,locations:authorized.locations,period:plan.period,timezone:plan.timezone,currency:plan.currency||undefined,assetType:plan.filters?.assetType,family:familyMatch?.family.label},...presentation,tables:[{id:plan.metric,title:metric.label,columns,rows:orderedRows,...(counts.size?{overview:[...counts].map(([label,count])=>({label,name:String(count)}))}:{})}],notices,sources:[{label:metric.source,href:askSourceHref(plan.metric,sourcePlan)},...(includesFills?authorized.locations.map(location=>({label:`Recorded physical fills · ${location.name}`,href:askFillSourceHref(plan,{yardId:location.id})})):[])],definition:plan,asOf:new Date().toISOString()};
+ const links=recordLinks.size ? {...(moreRecords ? {moreRecords} : {}),recordLinks:[...recordLinks.values()]} : {};
+ return {...links,...documents,...(highlights ? {purchaseHighlights:highlights} : {}),title:metric.label,scope:{companyId:authorized.companyId,companyName:authorized.company.name,locations:authorized.locations,period:plan.period,timezone:plan.timezone,currency:plan.currency||undefined,assetType:plan.filters?.assetType,family:familyMatch?.family.label},...presentation,tables:[{id:plan.metric,title:metric.label,columns,rows:orderedRows,...(counts.size?{overview:[...counts].map(([label,count])=>({label,name:String(count)}))}:{})}],notices,sources:[{label:metric.source,href:askSourceHref(plan.metric,sourcePlan)},...(includesFills?authorized.locations.map(location=>({label:`Recorded physical fills · ${location.name}`,href:askFillSourceHref(plan,{yardId:location.id})})):[])],definition:plan,asOf:new Date().toISOString()};
 }

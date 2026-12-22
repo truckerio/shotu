@@ -23,7 +23,7 @@ export async function authorizeAskHistoryAccess(plan, authorized, context, { cli
 }
 
 const HISTORY = `with history as (
-  select h.id, h.company_id, a.id as asset_id,
+  select h.id, h.company_id, h.reference, h.status, a.id as asset_id,
          coalesce(nullif(a.unit_no,''), a.id::text, 'Unassigned') as vehicle,
          case when h.completion_date_kind='verified_completed' then h.completed_at end as completed_at,
          coalesce(case when h.completion_date_kind='verified_completed' then h.completed_at end,h.recorded_at) as history_date
@@ -65,18 +65,41 @@ export async function executeAskHistoryPlan(plan, authorized, context, dependenc
     left join parts_catalog p on p.company_id=l.company_id and p.id=l.catalog_part_id` : '';
   const filter = quantities ? 'and ($6::uuid is null or l.catalog_part_id=$6)' : 'and $6::uuid is null';
   const group = [...new Set([...groupFields, unit])];
+  const params=[authorized.companyId, plan.period.from, plan.period.to, plan.timezone, plan.filters?.vehicleId || null, plan.filters?.partId || null];
+  const matched=`from history h ${join}
+    where h.history_date >= ($2::date::timestamp at time zone $4)
+      and h.history_date < (($3::date+1)::timestamp at time zone $4)
+      and ($5::uuid is null or h.asset_id=$5) ${filter}`;
   const records = (await client.query(`${HISTORY}
     select ${[...selection, `${unit} as unit`, `${value}::text as value`].join(',')},
            count(distinct h.id) filter(where h.completed_at is not null)::text as completed_count,
            count(distinct h.id) filter(where h.completed_at is null)::text as recorded_count,
            ${quantities ? "count(*) filter(where l.quantity is null or nullif(btrim(l.uom),'') is null)::text" : "'0'::text"} as unknown_count
-    from history h ${join}
-    where h.history_date >= ($2::date::timestamp at time zone $4)
-      and h.history_date < (($3::date+1)::timestamp at time zone $4)
-      and ($5::uuid is null or h.asset_id=$5) ${filter}
+    ${matched}
     group by ${group.join(',')} order by ${group.join(',')} limit 5001`,
-  [authorized.companyId, plan.period.from, plan.period.to, plan.timezone, plan.filters?.vehicleId || null, plan.filters?.partId || null])).rows;
+  params)).rows;
   if (!useAskRowBudget(dependencies,records.length)) return fail('The archive result is too broad. Narrow the period or filter.');
+  // Deduplicate before fetching evidence, even when a part occurs on several lines.
+  const orders=records.length ? (await client.query(`${HISTORY}, matching_orders as (
+    select distinct h.id,h.reference,h.status,h.asset_id,h.history_date,h.completed_at
+    ${matched} order by h.history_date,h.id limit 5001
+  )
+  select o.*,to_char(o.history_date at time zone $4,'YYYY-MM-DD') as day,
+    array(select case when line.line_kind='goods' then
+          concat_ws(' ',left(coalesce(nullif(line.part_number,''),nullif(line.product_name,''),'Part'),160),
+                    '·',coalesce(trim_scale(line.quantity)::text,'Unknown'),nullif(left(line.uom,40),''))
+        else left(line.description,240) end
+      from service_history_lines line
+      where line.company_id=$1 and line.service_order_id=o.id
+        and (line.line_kind='goods' or (line.line_kind='service' and btrim(line.description)<>''))
+      order by (line.catalog_part_id=$6) desc nulls last,line.sequence,line.line_index,line.id limit 101) as service_lines
+  from matching_orders o order by o.history_date,o.id`,params)).rows : [];
+  const recordLinks=orders.slice(0,5000).map(order=>{
+    const record=order.reference || 'Service order '+order.id;
+    return {label:record,target:{kind:'odoo_service_order',archive:true,id:order.id,companyId:authorized.companyId,
+      assetId:order.asset_id,record,status:order.status,date:order.day,
+      dateEvidence:order.completed_at ? 'Completed' : 'Recorded',serviceLines:order.service_lines.slice(0,100),moreLines:order.service_lines.length>100}};
+  });
   const { rows: [sync] } = await client.query(`select last_attempted_at, last_succeeded_at,last_error_at
     from service_history_sync_state where company_id=$1 and source_provider='odoo'`, [authorized.companyId]);
   const freshness = serviceHistoryFreshness({
@@ -96,11 +119,12 @@ export async function executeAskHistoryPlan(plan, authorized, context, dependenc
     {id:'completedCount',label:'Orders with verified completion'}, {id:'recordedCount',label:'Recorded-only orders'},
     ...(quantities ? [{id:'unknownCount',label:'Lines missing quantity or unit'}] : [])];
   return {
-    title: label,
+    title: label,recordLinks,...(orders.length>5000 ? {moreRecords:true} : {}),
     scope: {companyId:authorized.companyId, companyName:authorized.company.name, locations:[], period:plan.period, timezone:plan.timezone},
     ...presentAskReport({metric:plan.metric,label,rows,groupBy:plan.groupBy,order:plan.order}),
     tables:[{id:plan.metric,title:label,columns,rows:orderAskRows(rows,plan.order)}],
     notices:[
+      ...(orders.length>5000 ? ['Only the first 5,000 service order links are shown. Narrow the period to see the others.'] : []),
       'Company-wide Odoo archive. Historical shop attribution is unavailable. Exact links to native workorders are excluded.',
       'Verified completion dates are used when available. Recorded-only orders use their recorded dates. Orders without either date are excluded.',
       ...(quantities ? ['Listed order quantities are separate by unit and may include corrections. They do not establish part installation, consumption, or cost.'] : []),

@@ -175,7 +175,18 @@ export function InventoryInboundWorkspace({ invoiceReview, onReviewChange, billU
     setApprovalId("");
   }} />;
   const detailContent = selected ? <div className="inventory-inbound-detail">
-    <InboundInvoiceDocument onReviewChange={onReviewChange} onReviewed={inboundQueue.refresh} key={`${selected.locationId}:${selected.id}:${selected.selectedDelivery?.id || ""}`} item={selected} refreshKey={refreshKey} onOpenInvoice={onOpenInvoice} onUploadInvoice={onUploadInvoice} uploadControl={billUploadControl}/>
+    {selected.kind === "receipt" && !selected.invoiceRunId ? <section className="purchase-order-document" aria-label="Stock receipt">
+      <header className="purchase-order-document-header"><div>
+        <p className="purchase-order-document-kicker">{selected.status === "reversed" || selected.invoiceStatus === "reversed" ? "Reversed receipt" : "Stock receipt"}</p>
+        <h3>{selected.reference || selected.id}</h3>
+        <p>{selected.locationName}{selected.updatedAt ? " · " + new Date(selected.updatedAt).toLocaleDateString() : ""}</p>
+      </div></header>
+      <dl className="inventory-detail-facts">
+        {selected.receiptLines?.length ? selected.receiptLines.map((line,index) => <div key={index}>
+          <dt>{line.partNumber}</dt><dd>{number(line.quantity)} {line.unit}</dd>
+        </div>) : selected.uomCodes?.length === 1 ? <div><dt>Received</dt><dd>{number(selected.receivedQuantity)} {selected.uomCodes[0]}</dd></div> : null}
+      </dl>
+    </section> : <InboundInvoiceDocument onReviewChange={onReviewChange} onReviewed={inboundQueue.refresh} key={`${selected.locationId}:${selected.id}:${selected.selectedDelivery?.id || ""}`} item={selected} refreshKey={refreshKey} onOpenInvoice={onOpenInvoice} onUploadInvoice={onUploadInvoice} uploadControl={billUploadControl}/>}
     {!selected.invoiceStatus ? <details className="inbound-delivery-evidence" open={Boolean(selected.selectedDelivery || selected.heldQuantity || selected.rejectedQuantity || selected.shortQuantity)}>
       <summary>Recorded delivery · {inboundProgress(selected)}</summary>
       <SecondaryDetailSection title="Receipt progress">{selected.uomCodes?.length > 1 ? <p>Units: {selected.uomCodes.join(", ")}</p> : <dl className="inventory-detail-facts"><div><dt>Expected</dt><dd>{number(selected.expectedQuantity)}</dd></div><div><dt>Received</dt><dd>{number(selected.receivedQuantity)}</dd></div><div><dt>Remaining</dt><dd>{number(selected.remainingQuantity)}</dd></div><div><dt>Held</dt><dd>{number(selected.heldQuantity)}</dd></div><div><dt>Rejected</dt><dd>{number(selected.rejectedQuantity)}</dd></div><div><dt>Short</dt><dd>{number(selected.shortQuantity)}</dd></div></dl>}</SecondaryDetailSection>

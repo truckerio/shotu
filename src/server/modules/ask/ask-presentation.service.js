@@ -150,7 +150,7 @@ export function orderAskRows(rows,order) {
  return [...rows].sort((a,b)=>(a.value==null || b.value==null) ? compareAskValues(a,b,order) : String(a.currency||a.unit||'').localeCompare(String(b.currency||b.unit||'')) || compareAskValues(a,b,order));
 }
 export function askSourceHref(metric,plan={},row={}) {
- if (row.vehicleId && row.vehicle && row.vehicle!=='Unassigned') return `/?${new URLSearchParams({view:'units',adminView:'units',unitSearch:row.vehicle})}`;
+ if (plan.companyId && row.vehicleId && row.vehicle && row.vehicle!=='Unassigned') return `/?${new URLSearchParams({view:'units',adminView:'units',companyId:plan.companyId,unitId:row.vehicleId})}`;
  if (metric.startsWith('received_')||metric.startsWith('stock_')) {
   if ((row.partFamilyId || plan.filters?.partFamilyId) && !(row.partId || plan.filters?.partId)) return undefined;
   const locationId=row.yardId || (plan.locationIds?.length===1 ? plan.locationIds[0] : undefined);
@@ -170,4 +170,12 @@ export function askSourceHref(metric,plan={},row={}) {
 
  if(metric.startsWith('inspection_')) return '/?adminView=operations&inspectionView=list';
  return '/?adminView=operations';
+}
+
+export function askPartRecordHref(row,scope,plan={}) {
+ const locationId=row.yardId || (scope.locationIds.length===1 ? scope.locationIds[0] : undefined);
+ const partId=row.partId || plan.filters?.partId;
+ if (!locationId || !partId || !scope.locationIds.includes(locationId)) return undefined;
+ return '/?'+new URLSearchParams({view:'inventory',adminView:'inventory',inventorySection:'stock',
+  companyId:scope.companyId,taskLocation:locationId,partId});
 }

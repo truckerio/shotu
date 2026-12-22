@@ -27,7 +27,7 @@ function ServiceOrderSource({ identity, label, runId }) {
     try {
       const payload = await request(`/runs/${encodeURIComponent(runId)}`, { cache: "no-store", signal: controller.signal });
       const authorizedRun = payload.run;
-      const target = authorizedRun?.id === runId && authorizedRun.status === "complete"
+      const target = authorizedRun?.id === runId && ["complete","partially_complete"].includes(authorizedRun.status)
         ? findServiceOrderSource(authorizedRun.result, identity) : null;
       if (!target) throw new Error("Service order unavailable");
       if (!controller.signal.aborted) setEvidence({ status: "ready", target });
@@ -60,9 +60,10 @@ function ServiceOrderSource({ identity, label, runId }) {
           </dl>
         </SecondaryDetailSection>
         <SecondaryDetailSection
-          title="Listed service lines"
+          title={target.archive ? "Listed order lines" : "Listed service lines"}
           description="Installation and consumption are unverified."
         >
+          {target.moreLines && <p>Showing the first 100 lines.</p>}
           {target.serviceLines?.length
             ? <ul style={{ overflowWrap: "anywhere" }}>{target.serviceLines.map((line, i) => <li key={i}>{line}</li>)}</ul>
             : <p>No listed service lines are available.</p>}
@@ -87,9 +88,28 @@ export function RecordSource({ item, label, runId }) {
     catch (failure) { setError(failure.message); }
     finally { setPending(false); }
   }}>{label} · PDF</Button>{error ? <span className="ask-error" role="alert">{error}</span> : null}</>;
-  const href = navigation?.href || item.href;
+  const href = item.recordHref || item.href || navigation?.href;
   return href?.startsWith("/") && !href.startsWith("//") ? <a href={href}>{label}</a> : label;
 }
+export function RelatedRecords({ items, runId, visible = [], moreRecords }) {
+  const [limit, setLimit] = useState(3);
+  if (!items?.length) return null;
+  const linked = new Set(visible.map(link => typeof link === 'string' ? link : link?.kind && link.kind+':'+link.id));
+  items = items.filter(item => !linked.has(item.href || item.target?.kind+':'+item.target?.id));
+  if (!items.length) return null;
+  return <section className="ask-related-records" aria-label="Related records">
+    <strong>Records ({items.length})</strong>
+    {moreRecords && <p>Only the first 5,000 links are shown. Narrow the dates or filters to see others.</p>}
+    <div>{items.slice(0,limit).map((item,index) =>
+      <RecordSource item={item} label={item.label} runId={runId} key={index} />
+    )}</div>
+    {items.length > limit && <button type="button" className="ask-inline-more" onClick={()=>setLimit(limit+20)}>
+      Show {Math.min(items.length-limit,20)} more records
+    </button>}
+    {limit > 3 && <button type="button" className="ask-inline-more" onClick={()=>setLimit(3)}>Show fewer records</button>}
+  </section>;
+}
+
 export function InvoiceLinks({ links }) {
   if (!links?.length) return null;
   return <span className="ask-invoice-links">{links.map(({ label, href }) =>
@@ -114,8 +134,15 @@ export function PurchaseLinks({ orders, compact = false }) {
 }
 
 export function RecordDocuments({ row }) {
-  if (!row?.invoiceLinks?.length && !row?.purchaseOrders?.length) return null;
+  const revision = row?.target?.kind === "invoice" && recordSourceNavigation(row.target)?.revisionId;
+  const payment = revision && row.id && ["Receipt","Refund","Reversal"].includes(row.kind);
+  if (!payment && !row?.invoiceLinks?.length && !row?.purchaseOrders?.length) return null;
   return <>
+    {payment && <span className="ask-invoice-links">
+      <a href={"/api/customer-documents/revisions/"+revision+"/payments/export"+(row.kind==="Receipt" ? "?receiptId="+encodeURIComponent(row.id) : "")}>
+        {row.kind==="Receipt" ? "Receipt PDF" : "Statement PDF"}
+      </a>
+    </span>}
     <InvoiceLinks links={row.invoiceLinks} />
     <PurchaseLinks compact orders={row.purchaseOrders} />
   </>;
@@ -144,12 +171,13 @@ function hasPointFilter(point) {
 }
 
 function ManifestTable({ table, currency, runId, heading }) {
+  const partColumn = table.columns.findIndex(column => column.id === "part");
   return <section className="ask-table">
     <h3>{heading || table.title}</h3>
     <OperationalDataTable ariaLabel={table.title} columns={table.columns.map((column, index) => ({ ...column, isRowHeader: index === 0 }))}>
       {table.rows.map((row, index) => <OperationalDataRow id={row.id || `row-${index}`} key={row.id || index}>
         {table.columns.map((column, columnIndex) => <OperationalDataCell key={column.id} label={column.label}>
-          {columnIndex === 0 && (row.target || row.href)
+          {columnIndex === (row.recordHref && partColumn >= 0 ? partColumn : 0) && (row.target?.kind || row.recordHref || row.href)
             ? <RecordSource item={row} label={String(row[column.id] ?? "Unknown")} runId={runId} />
             : table.id==="purchase" && column.id==="total" ? pricedAmount(row.total,row.currency)
             : display(row[column.id], column.format === "money" ? row.currency || currency : undefined)}
@@ -303,6 +331,7 @@ export function Manifest({ report, runId, onFollowup, busy, historical, headingR
       {chartViews.filter((_, index) => index !== primaryChartIndex)}
     </div>
     {visibleNotes && remainingNotes.length ? <aside className="ask-report-coverage" aria-label="Data coverage">{remainingNotes.map((notice, index) => <p className="ask-notice" key={index}>{notice}</p>)}</aside> : null}
+    <RelatedRecords items={report.recordLinks} moreRecords={report.moreRecords} runId={runId} visible={report.tables?.flatMap(table => table.rows.map(row => row.target))} />
     {tableViews}
     <footer className="ask-report-support">
       {!visibleNotes && remainingNotes.map((notice, index) => <p className="ask-notice" key={index}>{notice}</p>)}

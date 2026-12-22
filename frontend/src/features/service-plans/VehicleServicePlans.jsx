@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Button } from "../../components/ui/Button.jsx";
 import { DatePicker } from "../../components/forms/DatePicker.jsx";
 import { Dropdown } from "../../components/forms/Dropdown.jsx";
+import { currentRouteParams } from "../../app/routes/route-state.js";
 import { api } from "../../lib/api.js";
 import { maintenanceTriggerLabel } from "../inspections/inspection-maintenance-model.js";
 import { confirmedServicePlanMileage, emptyPlanDraft, servicePlanPolicy, servicePlanVehiclePath, SERVICE_PLAN_LABELS } from "./service-plans-model.js";
@@ -99,9 +100,18 @@ function workorderHref(id) {
   return `?${new URLSearchParams({ workorder:id, section:"concern" })}`;
 }
 
-function PlanItem({ item, onAction, busy, showOrigin = false }) {
+function PlanItem({ item, onAction, busy, showOrigin = false, selected = false }) {
+  const row = useRef(null);
+  useEffect(() => {
+    if (!selected) return;
+    const node = row.current;
+    const history = node.closest(".vehicle-service-history");
+    if (history) history.open = true;
+    node.focus({ preventScroll:true });
+    node.scrollIntoView({ block:"center" });
+  }, [selected]);
   const status = SERVICE_PLAN_LABELS[item.dueState];
-  return <li className="vehicle-service-plan">
+  return <li ref={row} className="vehicle-service-plan" aria-current={selected || undefined} tabIndex={selected ? -1 : undefined}>
     <strong>{item.description}</strong>
     <p>{status} · {maintenanceTriggerLabel(item.policy)}</p>
     {item.preset && item.preset.label !== item.description
@@ -123,7 +133,7 @@ function workorderActionLabel(action, item) {
   return ACTIONS[action];
 }
 
-function WorkorderPlans({ endpoint, unitName, active }) {
+function WorkorderPlans({ endpoint, unitName, active, selectedId }) {
   const labelId = useId();
   const { data, error, reload } = useServicePlans(endpoint, active);
   const [editor, setEditor] = useState(null);
@@ -247,11 +257,13 @@ function WorkorderPlans({ endpoint, unitName, active }) {
       </div>
     </form> : null}
     {notice ? <p role="status">{notice}</p> : null}
+    {active && selectedId && data && !error && !data.items.some(item => item.id === selectedId)
+      ? <p role="status">The linked service plan is unavailable for this vehicle.</p> : null}
     {upcoming.length ? <ul className="vehicle-service-list">
-      {upcoming.map(item => <PlanItem key={item.id} item={item} showOrigin busy={busy || Boolean(editor)} onAction={data.canCreate ? beginAction : null} />)}
+      {upcoming.map(item => <PlanItem key={item.id} item={item} showOrigin selected={active && selectedId === item.id} busy={busy || Boolean(editor)} onAction={data.canCreate ? beginAction : null} />)}
     </ul> : data && !editor ? <p>{data.unavailable ? "Select a saved vehicle with a matching customer to see service plans." : "No planned work for this vehicle."}</p> : null}
     {history.length ? <details className="vehicle-service-history"><summary>Plan history</summary>
-      <ul className="vehicle-service-list">{history.map(item => <PlanItem key={item.id} item={item} showOrigin busy={busy || Boolean(editor)} onAction={data.canCreate ? beginAction : null} />)}</ul>
+      <ul className="vehicle-service-list">{history.map(item => <PlanItem key={item.id} item={item} showOrigin selected={active && selectedId === item.id} busy={busy || Boolean(editor)} onAction={data.canCreate ? beginAction : null} />)}</ul>
     </details> : null}
   </section>;
 }
@@ -259,7 +271,9 @@ function WorkorderPlans({ endpoint, unitName, active }) {
 export function VehicleServicePlans({ workorderId, companyId, assetId, customerId, unitName, active = true }) {
   if (!workorderId) return null;
   const endpoint = `/api/service-plans/workorders/${encodeURIComponent(workorderId)}`;
-  return <WorkorderPlans key={JSON.stringify([workorderId, companyId, assetId, customerId])} endpoint={endpoint} unitName={unitName} active={active} />;
+  const route = currentRouteParams();
+  const selectedId = route.get("workorder") === workorderId ? route.get("servicePlanId") : null;
+  return <WorkorderPlans selectedId={selectedId} key={JSON.stringify([workorderId, companyId, assetId, customerId])} endpoint={endpoint} unitName={unitName} active={active} />;
 }
 
 function SelectedVehiclePlans({ endpoint }) {

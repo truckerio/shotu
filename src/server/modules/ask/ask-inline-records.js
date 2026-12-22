@@ -93,10 +93,10 @@ export function recordAnswer(result, question = '') {
       return cells;
     });
     const text = rows.length ? result.report.title || 'Service history by source' : 'No matching history in the available sources.';
-    return {text,warnings,columns,rows,targets:all.map(({row})=>row.target || row.href || null)};
+    return {text,warnings,columns,rows,targets:all.map(({row})=>row.href || row.target || null)};
   }
   const rows = all.map(({row}) => selected.map(col => formatted(row,col)));
-  const targets = all.map(({row}) => row.target || row.href || null);
+  const targets = all.map(({row}) => row.href || row.target || null);
   let text = result?.report?.title || result?.text || '';
   if (rows.length === 1) {
     const fields = selected.map((col,index)=>rows[0][index] ? `${col.label || col.id}: ${rows[0][index]}` : '').filter(Boolean);

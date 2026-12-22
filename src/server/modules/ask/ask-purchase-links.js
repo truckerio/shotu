@@ -17,12 +17,19 @@ export async function purchaseDocuments(rows, scope, context, dependencies) {
   return {purchaseOrders};
 }
 
-export function combinePurchaseOrders(reports) {
+export function combineRecordLinks(reports) {
+  const records = new Map();
   const unique = new Map();
   for (const report of reports) {
+    for (const item of report.recordLinks || []) {
+      const key = item.href || (item.target?.id && item.target.kind + ':' + item.target.id);
+      if (key) records.set(key,item);
+    }
     for (const order of report.purchaseOrders || []) unique.set(order.id,order);
   }
   return {
+    ...(records.size ? {recordLinks:[...records.values()].slice(0,5000)} : {}),
+    ...(records.size>5000 || reports.some(report=>report.moreRecords) ? {moreRecords:true} : {}),
     ...(unique.size ? {purchaseOrders:[...unique.values()]} : {}),
   };
 }

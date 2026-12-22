@@ -42,11 +42,18 @@ test('migrated archive counts saved records separately by date proof and lists o
     const baseline = {groupBy:['day'],filters:{},period:{from:'2026-12-01',to:'2026-12-31'},timezone:'UTC'};
     const count = await executeAskHistoryPlan({...baseline,metric:'odoo_service_order_count'},authorized,null,{client});
     assert.deepEqual(count.scope.locations,[]);
+    assert.deepEqual(count.recordLinks.map(x=>[x.label,x.target.id,x.target.assetId]),[['S1',completed.id,null],['S2',recorded.id,null]]);
     assert.deepEqual(count.tables[0].rows.map(row=>[row.day,row.value,row.completedCount,row.recordedCount]),[
       ['2026-12-02','1','1','0'],['2026-12-03','1','0','1'],
     ]);
     const parts = await executeAskHistoryPlan({...baseline,metric:'odoo_listed_part_quantity'},authorized,null,{client});
     assert.deepEqual(Object.fromEntries(parts.tables[0].rows.map(row=>[row.unit,[row.value,row.unknownCount]])),{gal:['3.2500','0'],ea:['2.0000','1'],'Unknown unit':[null,'1']});
+    assert.deepEqual(parts.recordLinks.map(x=>x.target.id),[completed.id,recorded.id]);
+    assert.deepEqual(parts.recordLinks[0].target.serviceLines,['Part · 3.25 gal']);
+    await client.query(`insert into service_history_lines(company_id,service_order_id,external_id,line_kind,quantity,uom)
+      select $1,$2,'extra-'||n,'goods',1,'gal' from generate_series(1,9) n`,[companyId,completed.id]);
+    const extended=await executeAskHistoryPlan({...baseline,metric:'odoo_service_order_count'},authorized,null,{client});
+    assert.equal(extended.recordLinks[0].target.serviceLines.length,10);
     assert.match(parts.notices.join(' '),/do not establish part installation, consumption, or cost/);
   } finally {
     await client.query('rollback');

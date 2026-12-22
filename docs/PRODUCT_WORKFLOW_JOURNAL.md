@@ -2990,3 +2990,37 @@ F-20261221-ASKMONTH01. Provider tests now cover both orders of currency
 and month for weighted, minimum and maximum costs, with a named shop or
 selected scope. The month-first wording passed at baseline. Currency-first
 failed until the parser change. Deployment checks pending.
+
+### 2026-12-22 — Final staging verification for ASKLINKS01, ASKGUIDE01 and ASKPROVIDER01
+
+origin/staging and Railway junior matched 7c14994. The first pass on 0193475 delivered 228/228 but revealed the narrow layout issue. Fresh submissions after the fix passed 228/228 on first send, 57 per layout with signed-in staging demo data, real provider and deterministic app paths. No overflow. Each of 12 receipt PO links fit one line below its reference. Opened all three order destinations in each layout and confirmed 12/12 selected the correct PO. Only explicit requests opened reports. 128 analytical checks and 108 listed rows matched database evidence. Verified forecast alternative with four further submissions. Median completion was 21.7s under eight concurrent browser contexts, maximum 47.3s. Touch emulation only. The three staging POs have no linked invoice. Invoice link tests used disposable fixtures, without an actual staging supplier document.
+
+Evidence /tmp/asklinks22/recheck/final. Local browser rerun 155 passed, DB 69 passed, earlier combined suite 400 passed 19 skipped. Commands and evidence in the task record and testing logs.
+
+### 2026-12-22 — Staging PO and invoice navigation, F-20261222-ASKLINKS01
+
+User requested one staging order with an attached invoice and a real link check. On junior staging 7c14994, used the authorized office account in DEMO Chino shop. Created PO-5F991E52 via the purchasing API and received one new QA-ASK-261222-1352 unit for USD 12.34 because bill attachment requires receipt. Attached QA-INV-261222-1352.pdf. Left this QA order, receipt, unit and bill in staging. Monthly ordered total rose from USD 2,668.00 to 2,680.34. No supplier send or payment.
+
+In /tmp/askdocs22, node verify.mjs and node chrome.mjs chrome submitted Show me purchases this month in four fresh conversations each. Both links passed in Reports Ask and floating Ask, desktop 1440×900 and mobile touch emulation 390×844. All order details matched number, supplier, SKU and price. Chrome opened the PDF. The separate Chromium downloads matched the uploaded file byte for byte in every layout. SHA-256 d153ed0103886e816138cef9a075c75ea31d36fb65d0b6083900809886be5f9b. No physical phone test.
+
+## 2026-12-22 — Related records in Ask
+
+Requested behavior is to open the relevant record from chat without manual lookup, including the floating assistant.
+
+- Before changes, some summaries dropped row navigation and some totals offered general queues. The first signed-in checks found that a PO receipt UUID returned a 404 from standalone inbound detail. Both resolved and cancelled plans for one truck opened the same collapsed history.
+- Local changes preserve document actions on condensed replies and show contributing records progressively. The receipt link now selects the delivery for PO receipts. Standalone receipts show the stock receipt. Vehicle groups use company and unit IDs. Service links select the exact plan in its originating workorder. Supplier links select the supplier in Purchasing. Archive evidence shows up to 100 lines per linked order, with an explicit notice when abbreviated. Large workorder, stock and fill answers show up to 5,000 links without truncating totals.
+- Chromium replay used saved planner decisions from 228 staging runs and current QA data via read-only queries. At 390×844 and 1440×844, both Reports Ask and the floating launcher showed actions for all 216 data responses and four help responses. The eight clarification or unsupported responses had no record target. No horizontal message overflow. The harness exercised one action per actionable reply, intercepting navigation and PDF requests and checking archive detail against the run. This was a local replay without new model calls.
+- Separate checks used a local frontend build over authenticated staging reads, suppressing workorder opened writes. Checked representative workorders, inspections, units, customers, serialized stock, supplier filtering, fill history, transfers and purchase destinations. Verified invoice QA-261218-3, estimate DEMO-EST-000008 and the USD 250.00 receipt in returned PDFs at both widths. Final destination checks matched PO-5F991E52, the 20 gal direct receipt, the selected service plans and the exact unit at both widths. Additional standalone receipt line details depend on the new backend and were exercised by local database and browser tests.
+- Evidence in /tmp/allask22 includes red, bigred, historyred, inv-receipt-red, planred2, finalui, finalnav, finalsuite and finaldb. Local build passed. The targeted Node suite passed 439 with 19 skipped, and npm run test:ask:db passed 69. No hosted deployment, physical phone run or exhaustive live opening of every link. Previously stored results can require a fresh question for new contributor metadata.
+
+### 2026-12-22 — December unit costs on staging 0be030c
+
+F-20261221-ASKMONTH01 passed both word orders in Reports Ask and floating
+chat at 1440×900 and 390×844 touch Chromium. Each returned December 1–31
+and seven matching prices in USD. 228/228 main prompts plus 4 additional
+prompts had a single submission, worker attempt and reply. 128 analytical
+cases matched source data, 116 listed row observations checked. Nine
+standard views verified at both sizes. Live GPT-5.4 mini and built-in
+answers. Eight concurrent browser contexts, median 21.2s, max 42.0s.
+One long invoice label wrapped, F-20261222-ASKLINKS01. Local audit record
+after deployment. See /tmp/unit22/final and /tmp/unit22/variant.

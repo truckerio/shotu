@@ -11,6 +11,7 @@ import { askWorkerDependencies, executeAskQuestion } from './ask-service.js';
 import { processAskRun } from './ask-worker.js';
 import { claimAskRun } from '../../db/repositories/ask.repo.js';
 import { saveLocationWorkorderPolicy } from '../../db/repositories/workorder-policies.repo.js';
+import { readInbound } from '../../db/repositories/inventory-inbound.repo.js';
 import { closePool } from '../../db/pool.js';
 
 const url = process.env.ASK_TEST_DATABASE_URL;
@@ -297,9 +298,9 @@ test('operational record lookups use scoped stored evidence and reauthorize snap
        values($1,$2,$3,repeat('c',64),'receipt.pdf','application/pdf',42,$4,'needs_review','qa','qa','qa','{}') returning id`,[company,shop,profile,'link-'+suffix]);
       const physical=await seed(`insert into inventory_receipts(company_id,location_id,created_by,idempotency_key,provider,provider_marker,status,confirmed_at,invoice_run_id)
         values($1,$2,$3,$4,'local',$4,'confirmed',now(),$5) returning id`,[company,shop,profile,'linked-physical-'+suffix,runId]);
-      await pool.query(`insert into local_inventory_receipts(id,company_id,location_id,created_by,idempotency_key,request_hash,line_count,total_quantity,source_type,source_reference,physical_confirmation,confirmation_hash,invoice_run_id,reviewed_run_version)
-        values($1,$2,$3,$4,$5,repeat('a',64),1,1,'invoice','Supplier receipt','physically_received',repeat('a',64),$6,1)`,[physical,company,shop,profile,'linked-receipt-'+suffix,runId]);
-      const order=await seed("insert into inventory_purchase_orders(company_id,location_id,supplier_id,created_by,number,currency) values($1,$2,$3,$4,$5,'USD') returning id",[company,shop,supplier,profile,'PO-'+suffix]);
+      await pool.query(`insert into local_inventory_receipts(id,company_id,location_id,created_by,idempotency_key,request_hash,line_count,total_quantity,source_type,source_reference,physical_confirmation,confirmation_hash,invoice_run_id,reviewed_run_version,posting_route)
+        values($1,$2,$3,$4,$5,repeat('a',64),1,1,'invoice','Supplier receipt','physically_received',repeat('a',64),$6,1,'purchase_order')`,[physical,company,shop,profile,'linked-receipt-'+suffix,runId]);
+      const order=await seed("insert into inventory_purchase_orders(company_id,location_id,supplier_id,created_by,number,currency,status) values($1,$2,$3,$4,$5,'USD','received') returning id",[company,shop,supplier,profile,'PO-'+suffix]);
       const line=await seed("insert into inventory_purchase_lines(company_id,order_id,catalog_part_id,part_number,description,uom_code,quantity,unit_price) values($1,$2,$3,'OPS-PART','Test','ea',1,10) returning id",[company,order,part]);
       const delivery=await seed("insert into inventory_purchase_deliveries(company_id,order_id,invoice_run_id,location_id,received_by,idempotency_key,request_hash) values($1,$2,$3,$4,$5,$6,repeat('a',64)) returning id",[company,order,runId,shop,profile,'link-delivery-'+suffix]);
       const receivedLine=await seed("insert into inventory_receipt_lines(company_id,receipt_id,line_index,catalog_part_id,product_external_id,part_number,quantity,uom_code,tracking_mode,catalog_tracking_mode) values($1,$2,0,$3,'','OPS-PART',1,'ea','serial','serialized') returning id",[company,physical,part]);
@@ -308,6 +309,18 @@ test('operational record lookups use scoped stored evidence and reauthorize snap
       const rows=result.report.tables[0].rows;
       assert.equal(rows.find(row=>row.id===receipt).invoiceLinks,undefined);
       assert.ok(rows.find(row=>row.id===physical).invoiceLinks?.[0].href.includes('invoiceRun='+runId));
+      const source = id => new URL(rows.find(row=>row.id===id).href,'https://example.test').searchParams;
+      const inbound = (id,location=shop) => readInbound({companyIds:[company],locationIds:[location],id});
+      const direct = await inbound(source(receipt).get('receiptId'));
+      assert.equal(direct.id,receipt);
+      assert.equal(direct.reference,'OPS-RECEIPT');
+      assert.equal(direct.status,'posted');
+      assert.equal(await inbound(physical),null,'PO receipts are not standalone inbound records');
+      assert.equal(source(physical).get('deliveryId'),delivery);
+      const target = await inbound(source(physical).get('deliveryId'));
+      assert.equal(target.selectedDelivery.id,delivery);
+      assert.equal(target.poId,order);
+      assert.equal(await inbound(delivery,outside),null);
       const linkedOrder=rows.find(row=>row.id===physical).purchaseOrders[0];
       assert.equal(linkedOrder.id,order);
       assert.ok(linkedOrder.href.includes('purchaseOrderId='+order));

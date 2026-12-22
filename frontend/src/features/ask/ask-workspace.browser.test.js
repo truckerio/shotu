@@ -764,3 +764,46 @@ for (const variant of ['workspace','panel']) {
     } finally {await page.close();messages=[];}
   });
 }
+
+for (const variant of ['workspace','panel']) for (const width of [390,1440]) {
+  test(`contributing records open from Ask and report in ${variant} at ${width}`,async()=>{
+    const page=await browser.newPage({viewport:{width,height:844},hasTouch:width===390});
+    page.setDefaultTimeout(3000);
+    const recordLinks=Array.from({length:7},(_,i)=>({label:'WO-10'+i,href:'/?workorder=job'+i}));
+    const result={type:'report',report:{...report,recordLinks,metrics:[{id:'workorder_count',label:'Workorders',value:'7'}],tables:[]}};
+    messages=[{id:'q',role:'user',text:'How many workorders?'},{id:'a',role:'assistant',runId:'work',text:'Workorders',result}];
+    run=null;
+    try {
+      await page.goto(base+'?'+variant);
+      await openHistory(page);await page.getByRole('button',{name:'Usage'}).click();
+      const reply=page.locator('.ask-message--assistant');
+      await reply.waitFor();
+      assert.equal(await reply.getByRole('link',{name:'WO-100'}).count(),1);
+      await reply.getByRole('button',{name:/Show .*more records/}).click();
+      assert.equal(await reply.getByRole('link',{name:'WO-106'}).getAttribute('href'),'/?workorder=job6');
+      assert.ok(await reply.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+      if (variant==='panel') {
+        await reply.getByRole('link',{name:'WO-106'}).click();
+        await page.waitForURL('**/?workorder=job6');
+        return;
+      }
+      await reply.getByRole('button',{name:'View report'}).click();
+      const first=page.locator('.ask-report').getByRole('link',{name:'WO-100'});
+      await first.click();
+      await page.waitForURL('**/?workorder=job0');
+    } finally {await page.close();messages=[];}
+  });
+}
+test('invoice payment answers offer original receipt as well as invoice',async()=>{
+  const page=await browser.newPage({viewport:{width:390,height:844}});
+  const id='11111111-1111-4111-8111-111111111111',companyId='22222222-2222-4222-8222-222222222222';
+  const result={type:'record_lookup',recordQuery:{kind:'payment'},report:{...report,title:'Invoice payments',tables:[{id:'payment',columns:[{id:'number',label:'Invoice'},{id:'kind',label:'Entry'}],rows:[{id:companyId,number:'INV-1',kind:'Receipt',target:{kind:'invoice',id,companyId}}]}]}};
+  messages=[{id:'reply',role:'assistant',text:'Payment',runId:'a',result}];run=null;
+  try {
+    await page.goto(base+'?panel');await openHistory(page);await page.getByRole('button',{name:'Usage'}).click();
+    const reply=page.locator('.ask-message--assistant');await reply.waitFor();
+    assert.equal(await reply.getByRole('link',{name:'Receipt PDF'}).count(),1);
+    assert.equal(await reply.getByRole('link',{name:'Receipt PDF'}).getAttribute('href'),'/api/customer-documents/revisions/'+id+'/payments/export?receiptId='+companyId);
+    assert.equal(await reply.getByRole('button',{name:/INV-1.*PDF/}).count(),1);
+  } finally {await page.close();messages=[];}
+});

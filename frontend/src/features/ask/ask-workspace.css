@@ -55,7 +55,7 @@
 .ask-message > span { font-size: 12px; font-weight: 600; color: #62686e; }
 .ask-message p { font-size: 16px; line-height: 1.5; margin: 6px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .ask-message--user { margin-left: auto; padding: 10px 12px; background: #f4f5f6; border-radius: 10px; }
-.ask-message button { margin: 6px 6px 0 0; }
+.ask-message button { margin: 6px 6px 0 0; max-width:calc(100% - 6px); }
 .ask-error { color: #9b2828; }
 .ask-notice { color: #62686e; font-size: 13px; }
 .ask-sources { font-size: 13px; margin-top: 8px; }
@@ -409,4 +409,21 @@
     margin:0;
     justify-self:end;
   }
+}
+
+.ask-related-records { margin-block:10px; font-size:.875rem; }
+.ask-related-records > div { display:flex; flex-wrap:wrap; align-items:center; gap:0 14px; }
+.ask-related-records :is(a,.ask-source-link) {
+  display:inline-flex;
+  align-items:center;
+  min-height:34px;
+  max-width:100%;
+  white-space:normal;
+  overflow-wrap:anywhere;
+  color:#005ebd;
+  text-decoration:underline;
+  text-underline-offset:3px;
+}
+@media (pointer:coarse) {
+  .ask-related-records :is(a,.ask-source-link) { min-height:44px; }
 }

@@ -48,7 +48,8 @@ export async function readAskFillConsumptionRows(plan, companyId, locationId, cl
     from inventory_bulk_fill_cost_allocations c where c.company_id=e.company_id and c.fill_event_id=e.id
   ) cost on true` : '';
   const fields = money ? ["$10::text as unit", 'sum(cost.selected_cost)::text as value', 'count(*) filter(where coalesce(cost.allocated_quantity,0)<>e.quantity or coalesce(cost.incomplete,true))::text as unknown_count'] : ['e.uom_code as unit', 'sum(e.quantity)::text as value', "'0'::text as unknown_count"];
-  fields.push('count(distinct e.id)::text as standalone_records');
+  fields.push('count(distinct e.id)::text as standalone_records',
+    "(array_agg(distinct jsonb_build_object('fillId',e.id,'part',p.part_number,'quantity',e.quantity::text,'unit',e.uom_code)))[1:5001] as record_refs");
   const sql = `/* ask standalone fill consumption */ select ${[...selections, ...fields].join(', ')} ${fillSource(plan,costs)}
     ${grouping.length ? `group by ${grouping.join(', ')}` : ''} having count(e.id)>0
     order by ${groups.length ? groups.map(key => `"${key}_id"`).join(', ') + ', ' : ''}unit limit 5001`;
@@ -97,11 +98,15 @@ export async function executeAskFillPlan(plan, scope, context, dependencies = {}
   const groupExpressions = groups.flatMap(key => fillDimensions[key]);
   const quantity = plan.metric === 'fill_quantity';
   const select = [...selections, "to_char(max(e.occurred_at) at time zone $5,'YYYY-MM-DD') as last_fill", "count(distinct (e.source_kind,e.id))::text as events", `${quantity ? 'e.uom_code' : "'fills'::text"} as unit`, `${quantity ? 'sum(e.quantity)' : 'count(distinct (e.source_kind,e.id))'}::text as value`];
+  select.push(`(array_agg(jsonb_build_object('fillId',e.id,'source',e.source_kind,'part',p.part_number,
+    'vehicle',a.unit_no,'quantity',e.quantity::text,'unit',e.uom_code) order by e.occurred_at desc,e.id))[1:5001] as record_refs`);
   const grouping = [...groupExpressions, ...(quantity ? ['e.uom_code'] : [])];
   const sql = `select ${select.join(', ')} ${fillSource(plan,'',true)}
     ${grouping.length ? `group by ${grouping.join(', ')}` : ''}
     order by ${groups.length ? groups.map(key => `"${key}_id"`).join(', ') + ', ' : ''}unit limit 5001`;
   let rows = [];
+  let moreRecords=false;
+  const recordLinks=[];
   let needsReview = false, lastFill;
   let eventCount = 0n;
   for (const location of authorized.locations) {
@@ -109,6 +114,12 @@ export async function executeAskFillPlan(plan, scope, context, dependencies = {}
     const result = await client.query(sql, parameters);
     if (!useAskRowBudget(dependencies, result.rows.length)) return unavailable('This report exceeds the 5,000-row result limit. Narrow the period or filters.');
     for (const row of result.rows) {
+      for(const event of row.record_refs || []) {
+        if(recordLinks.length>=5000) { moreRecords=true; break; }
+        const params=new URLSearchParams({view:'inventory',adminView:'inventory',inventorySection:'stock',
+          companyId:authorized.companyId,fillLocation:location.id,fillEvent:event.fillId,fillSource:event.source});
+        recordLinks.push({label:[event.part,event.vehicle,event.quantity+' '+event.unit].filter(Boolean).join(' · '),href:'/?'+params});
+      }
       if (row.last_fill && (!lastFill || row.last_fill>lastFill)) lastFill=row.last_fill;
       if (row.events!=null) eventCount+=BigInt(row.events);
     }
@@ -129,7 +140,7 @@ export async function executeAskFillPlan(plan, scope, context, dependencies = {}
   }
   if (needsReview) overview.push({label:'Excluded fills',name:'Review needed'});
   return {
-    title: capability.label,
+    title: capability.label, recordLinks, ...(moreRecords ? {moreRecords} : {}),
     ...(needsReview ? {comparisonCoverage:'partial'} : {}),
     scope: { companyId: authorized.companyId, companyName: authorized.company.name, locations: authorized.locations, period: plan.period, timezone: plan.timezone, assetType:filters.assetType, family:familyMatch?.family.label },
     ...presentAskReport({ metric: plan.metric, label: capability.label, rows, groupBy: plan.groupBy, order: plan.order, period:plan.period }),

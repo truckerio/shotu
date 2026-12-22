@@ -24,7 +24,7 @@ from balances order by low desc nulls last, part, id limit 5001`;
 // Use the same current revision, void exclusions and document-level ledger as
 // the balance report. Bind the optional issue-date window as null for snapshots.
 const overdueQuery = `${INVOICES}
-  select i.id, d.document_number as invoice, i.customer, i.currency, i.total_amount::text,
+  select i.id, i.company_id, i.location_id, i.revision_id, d.document_number as invoice, i.customer, i.currency, i.total_amount::text,
          i.confirmed, i.received, to_char(i.issued_at at time zone $5,'YYYY-MM-DD') as issued,
          r.snapshot->>'terms' as terms
   from invoices i
@@ -39,7 +39,9 @@ const unavailable = text => ({type:'unavailable', text, sources:[]});
 
 function stock(plan, records) {
   const missing = records.filter(row => row.minimum == null).length;
-  const rows = records.filter(row => row.low);
+  const rows = records.filter(row => row.low).map(row=>({...row,
+    href:'/?'+new URLSearchParams({view:'inventory',adminView:'inventory',inventorySection:'stock',companyId:plan.companyId,taskLocation:plan.locationIds[0],partId:row.id}),
+  }));
   const basis = plan.threshold == null ? 'Enabled shop minimums' : 'At or below ' + plan.threshold + ' per part';
   const metrics = [
     metric('low_stock','Low stock',rows.length),
@@ -89,7 +91,8 @@ function overdue(plan, records, today) {
     if (!summary.historyConfirmed || !due || due >= today) continue;
     const value = summary.balanceDue;
     totals.set(currency, (totals.get(currency) || 0n) + decimalMinorUnits(value,currencyMinorDigits(currency)));
-    rows.push({id,invoice,customer,issued,due,basis,daysLate:String(dayNumber(today)-dayNumber(due)),value,currency});
+    const target=record.revision_id ? {kind:'invoice',id:record.revision_id,companyId:record.company_id,locationId:record.location_id,documentId:id} : undefined;
+    rows.push({id,invoice,customer,issued,due,basis,...(target ? {target} : {}),daysLate:String(dayNumber(today)-dayNumber(due)),value,currency});
   }
   rows.sort((a,b)=>a.due.localeCompare(b.due) || a.invoice.localeCompare(b.invoice));
   const metrics = [
@@ -121,10 +124,11 @@ export async function executeAttentionReport(plan,authorized,client,now=new Date
     ? await client.query(stockQuery,[...ids,plan.threshold ?? null])
     : await client.query(overdueQuery,[...ids,null,null,plan.timezone,null,null,null]);
   if (rows.length>5000) return unavailable('This shop exceeds the 5,000-record report limit. No partial totals were calculated.');
-  const result = inventory ? stock({...plan,locationIds:[ids[1]]},rows) : overdue(plan,rows,today);
+  const result = inventory ? stock({...plan,companyId:authorized.companyId,locationIds:[ids[1]]},rows) : overdue(plan,rows,today);
   if (result.type === 'unavailable') return result;
   return {
     title:result.title, scope:{companyId:authorized.companyId,companyName:authorized.company.name,locations:authorized.locations,timezone:plan.timezone},
+    ...(!inventory ? {recordLinks:result.rows.filter(row=>row.target).map(row=>({label:row.invoice,target:row.target}))} : {}),
     metrics:result.metrics, charts:[], notices:result.notices, sources:result.sources,
     tables:[{id:plan.metric,title:result.title,columns:result.columns,rows:result.rows}],
     definition:plan,asOf:now.toISOString(),

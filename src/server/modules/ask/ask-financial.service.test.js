@@ -39,12 +39,12 @@ test('SQL respects invoice revisions, document payments, currencies and unknown 
  const client=new pg.Client({connectionString:config.DATABASE_URL}); await client.connect();
  try {
   await client.query('begin');
-  await client.query(`create temporary table customer_documents(id uuid,company_id uuid,location_id uuid,document_type text);
+  await client.query(`create temporary table customer_documents(id uuid,company_id uuid,location_id uuid,document_type text,document_number text);
    create temporary table customer_document_revisions(id uuid,company_id uuid,document_id uuid,revision_number integer,issued_at timestamptz,currency text,total_amount numeric,recipient_snapshot jsonb,snapshot jsonb default '{}');
    create temporary table customer_document_events(company_id uuid,revision_id uuid,event_type text);
-   create temporary table customer_invoice_payment_events(company_id uuid,document_id uuid,kind text,amount numeric,occurred_on date);`);
+   create temporary table customer_invoice_payment_events(company_id uuid,document_id uuid,kind text,amount numeric,occurred_on date,id uuid default gen_random_uuid());`);
   const ids=['aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb','cccccccc-cccc-4ccc-8ccc-cccccccccccc','dddddddd-dddd-4ddd-8ddd-dddddddddddd','eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee','ffffffff-ffff-4fff-8fff-ffffffffffff'];
-  await client.query(`insert into customer_documents values ($1,$4,$5,'invoice'),($2,$4,$5,'invoice'),($3,$4,$5,'invoice')`,[ids[0],ids[1],ids[2],co,yard]);
+  await client.query(`insert into customer_documents values ($1,$4,$5,'invoice','INV-A'),($2,$4,$5,'invoice','INV-B'),($3,$4,$5,'invoice','INV-C')`,[ids[0],ids[1],ids[2],co,yard]);
   await client.query(`insert into customer_document_revisions(id,company_id,document_id,revision_number,issued_at,currency,total_amount,recipient_snapshot) values
     ($1,$7,$5,1,'2026-12-01Z','USD',100,'{"name":"QA A"}'),
     ($2,$7,$5,2,'2026-12-02Z','USD',120,'{"name":"QA A"}'),
@@ -54,8 +54,14 @@ test('SQL respects invoice revisions, document payments, currencies and unknown 
   await client.query(`insert into customer_invoice_payment_events values ($1,$2,'tracking_started',0,null),($1,$2,'receipt',30,'2026-12-05'),($1,$2,'refund',5,'2026-12-06')`,[co,ids[0]]);
   const deps={client,authorizeScope:async()=>authorized,authorizeModule:async()=>{}};
   const invoices=await executeAskFinancialPlan({...plan,metric:'invoice_charges'},scope,{},deps);assert.equal(invoices.tables[0].rows[0].value,'170.00');
+  assert.deepEqual(invoices.recordLinks.map(x=>[x.label,x.target.id]),[['INV-A',ids[4]],['INV-B',ids[5]]]);
   const balances=await executeAskFinancialPlan(plan,scope,{},deps);assert.equal(balances.tables[0].rows[0].value,null);assert.equal(balances.tables[0].rows[0].unknownCount,'1');
-  const payment=await executeAskFinancialPlan({...plan,metric:'payment_collected'},scope,{},deps);assert.equal(payment.comparisonCoverage,'partial');
+  const payment=await executeAskFinancialPlan({...plan,metric:'payment_collected'},scope,{},deps);assert.deepEqual(payment.recordLinks.filter(x=>x.target).map(x=>x.target.id),[ids[4]]);assert.equal(payment.comparisonCoverage,'partial');
+  const receipt=(await client.query("select id from customer_invoice_payment_events where kind='receipt'")).rows[0];
+  assert.deepEqual(payment.recordLinks.filter(x=>x.href).map(x=>x.href),[
+    '/api/customer-documents/revisions/'+ids[4]+'/payments/export?receiptId='+receipt.id,
+    '/api/customer-documents/revisions/'+ids[4]+'/payments/export',
+  ]);
   assert.equal(payment.metrics[0].value,'25.00');
   assert.equal(payment.metrics[0].valueStatus,'partial');
   assert.match(payment.notices[0],/1 invoice has unconfirmed/);

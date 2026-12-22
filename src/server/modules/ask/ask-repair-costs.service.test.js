@@ -304,6 +304,7 @@ test('repair evidence links point to exact workorders and disclose the bounded s
   },{companyId:'company',company:{name:'QA'},locations:[{id:'yard',name:'Yard'}]},null,{client:{query:async()=>({
     rows:ids.map((id,index)=>({id,serial:`WO-${index+1}`,labor_minutes:'1'})),
   })}});
+  assert.deepEqual(report.recordLinks.map(link=>link.href),ids.map(id=>`/?workorder=${id}&section=parts`));
   assert.deepEqual(report.sources.map(source=>source.href),ids.slice(0,12).map(id=>`/?workorder=${id}&section=parts`));
   assert.equal(report.tables[0].rows[0].href,undefined);
   assert.match(report.notices.join(' '),/12 of 14 contributing workorders/);

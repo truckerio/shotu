@@ -217,3 +217,18 @@ test('receipt answers link each contributing order once, including split deliver
  assert.equal(params.get('taskLocation'),yard);
  assert.equal(params.get('companyId'),companyId);
 });
+
+test('grouped vehicle opens its exact company unit even with a duplicate unit number',async()=>{
+ const vehicle='33333333-3333-4333-8333-333333333333';
+ const report=await executeAskPlan({...plan,metric:'inspection_due_count',groupBy:['vehicle']},scope,context,{client:client([{vehicle_id:vehicle,group_vehicle:'100',value:'1',unit:'inspections'}])});
+ const params=new URL(report.tables[0].rows[0].href,'https://local.test').searchParams;
+ assert.equal(params.get('unitId'),vehicle);
+ assert.equal(params.get('companyId'),companyId);
+});
+test('a large workorder total stays accurate and discloses its limited record list',async()=>{
+ const record_refs=Array.from({length:5001},(_,i)=>({id:String(i),label:'WO-'+i}));
+ const report=await executeAskPlan({...plan,metric:'workorder_count',groupBy:[]},scope,context,{client:client([{value:'5001',unit:'workorders',record_refs}])});
+ assert.equal(report.tables[0].rows[0].value,'5001');
+ assert.equal(report.recordLinks.length,5000);
+ assert.equal(report.moreRecords,true);
+});

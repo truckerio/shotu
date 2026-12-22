@@ -212,7 +212,18 @@ export async function readInbound(input) {
   const client = await getPool().connect();
   try {
     const result = await client.query(`select * from (${projection}) inbound where id=$3`, [input.companyIds, input.locationIds, input.id]);
-    if (result.rows[0]) return mapInboundRow(result.rows[0]);
+    const row = result.rows[0];
+    if (row?.kind === 'receipt') {
+      const receipt = await client.query(`select r.source_reference as reference,
+        (select jsonb_agg(jsonb_build_object('partNumber',line.part_number,'quantity',line.quantity::text,'unit',line.uom_code)
+                         order by line.line_index)
+           from local_inventory_receipt_lines line where line.company_id=r.company_id and line.receipt_id=r.id) as lines
+        from local_inventory_receipts r
+        where r.company_id=$1 and r.location_id=$2 and r.id=$3`, [row.company_id,row.location_id,row.id]);
+      return { ...mapInboundRow(row), status: row.status, reference: receipt.rows[0]?.reference || '',
+        receiptLines: receipt.rows[0]?.lines || [] };
+    }
+    if (row) return mapInboundRow(row);
     const deliveryResult = await client.query(`select delivery.id delivery_id,delivery.order_id,delivery.invoice_run_id,
         delivery.location_id,delivery.status delivery_status,delivery.reference delivery_reference,delivery.notes delivery_notes,
         delivery.received_at delivery_received_at,delivery.received_by,receiver.display_name received_by_name,

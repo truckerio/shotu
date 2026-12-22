@@ -87,3 +87,8 @@
 .vehicle-service-plan p {
   font-size: 0.875rem;
 }
+
+.vehicle-service-plan[aria-current="true"] {
+  border-inline-start: 3px solid var(--accent-color, #006adc);
+  padding-inline-start: 0.75rem;
+}

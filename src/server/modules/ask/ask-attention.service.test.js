@@ -77,6 +77,8 @@ test('Postgres uses current local inventory, enabled rules, latest valid invoice
     const override = await run({metric:'low_stock',threshold:1.5},client);
     assert.deepEqual(override.tables[0].rows.map(r=>r.part),['Belt','Oil']);
     const overdue = await run({metric:'overdue_invoices'},client);
+    assert.deepEqual(overdue.recordLinks.map(x=>x.label),['QA-1']);
+    assert.deepEqual(overdue.tables[0].rows[0].target,overdue.recordLinks[0].target);
     assert.deepEqual(overdue.tables[0].rows.map(r=>[r.invoice,r.customer,r.due,r.value]),[['QA-1','QA','2026-12-14','95.00']]);
     assert.equal(metric(overdue,'unconfirmed'),'1');
   } finally {

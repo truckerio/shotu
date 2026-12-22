@@ -129,6 +129,7 @@ function reusePath(path, values) {
 }
 
 export function PartSerializationPanel({
+  initialUnitId = "",
   item,
   location,
   companyId = "",
@@ -213,7 +214,7 @@ export function PartSerializationPanel({
     setConditionEvidence("");
     setIntakeBinLocation("");
     setCreateOpen(false);
-    setSelectedUnitId("");
+    setSelectedUnitId(initialUnitId);
     setSelectedUnit(null);
     setUnitError("");
     setCustodyCondition("");
@@ -224,7 +225,7 @@ export function PartSerializationPanel({
     setCorrectionEvidence("");
     setCorrectionError("");
     load();
-  }, [load]);
+  }, [load, initialUnitId]);
 
   const custodyEnabled = Boolean(data && !["quantity", "measured_bulk"].includes(data.part?.trackingMode) && companyId && location?.locationId && item?.catalogPartId);
   const custodyKey = `part-serialization-custody:${JSON.stringify([companyId, location?.locationId || "", item?.catalogPartId || "", custodyCondition, custodyUnitState])}`;
@@ -241,7 +242,13 @@ export function PartSerializationPanel({
     setUnitError("");
     api(`/api/office/inventory/units/${encodeURIComponent(selectedUnitId)}`)
       .then((result) => {
-        if (active) setSelectedUnit(result);
+        if (!active) return;
+        if (initialUnitId === selectedUnitId && (result.id !== selectedUnitId ||
+          result.catalogPartId !== item.catalogPartId || result.locationId !== location.locationId)) {
+          setUnitError("This serialized unit is unavailable for this part at this location.");
+          return;
+        }
+        setSelectedUnit(result);
       })
       .catch((nextError) => {
         if (active) setUnitError(nextError.message);
@@ -252,7 +259,7 @@ export function PartSerializationPanel({
     return () => {
       active = false;
     };
-  }, [selectedUnitId]);
+  }, [selectedUnitId, initialUnitId, item.catalogPartId, location.locationId]);
 
   useEffect(() => {
     if (!selectedUnitId || !companyId || !location?.locationId)

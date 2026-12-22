@@ -1,6 +1,6 @@
 import { memo, useState } from "react";
 import { inlineAnswer } from "../../../../src/server/modules/ask/ask-inline-answer.js";
-import { RecordDocuments, PurchaseLinks, RecordSource } from "./AskReportView.jsx";
+import { RelatedRecords, RecordDocuments, PurchaseLinks, RecordSource } from "./AskReportView.jsx";
 
 function Trend({ values }) {
   if (!values || values.length < 3 || !values.every(Number.isFinite)) return null;
@@ -17,7 +17,10 @@ export const AskInlineAnswer = memo(function AskInlineAnswer({ message, question
   const { result, runId } = message;
   const answer = inlineAnswer(result, question);
   const fallback = message.text || result?.text;
-  if (!answer) return <p>{fallback}</p>;
+  if (!answer) return <>
+    <p>{fallback}</p>
+    {result?.type === "answer" && <RelatedRecords items={result.sources?.filter(item=>item.href || item.target)} runId={runId} />}
+  </>;
   const { rows, columns, warnings, trend, targets, links } = answer;
   const link = (label, target) => target
     ? <RecordSource runId={runId} label={label} item={typeof target === "string" ? { href: target } : { target }} />
@@ -28,7 +31,7 @@ export const AskInlineAnswer = memo(function AskInlineAnswer({ message, question
   const summary = answer.text || fallback;
   const order = result.recordQuery?.kind === "purchase" && answer.fields?.includes("total");
   return <>
-    <p className="ask-inline-summary">{single && targets ? link(summary,targets[0]) : summary}</p>
+    <p className="ask-inline-summary">{single ? link(summary,targets?.[0] || links?.[0]) : summary}</p>
     {single && <RecordDocuments row={records?.[0]} />}
     {warnings.map((warning,i) => <p className="ask-inline-warning" key={i}>{warning}</p>)}
     <Trend values={trend} />
@@ -44,6 +47,7 @@ export const AskInlineAnswer = memo(function AskInlineAnswer({ message, question
       </button>}
       {limit > 5 && <button type="button" className="ask-inline-more" onClick={() => setLimit(5)}>Show less</button>}
     </>}
+    <RelatedRecords items={result.report.recordLinks} moreRecords={result.report.moreRecords} runId={runId} visible={(targets || links || []).slice(0,limit)} />
     <PurchaseLinks orders={result.report.purchaseOrders} />
   </>;
 });

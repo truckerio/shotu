@@ -194,7 +194,7 @@ export async function executeAskRepairCostPlan(plan, authorized, context, depend
   const rows = reportRows(records,plan,digits);
   const evidenceLimit = 12;
   const workorders = new Map(records.filter(record=>record.id).map(record=>[record.id,record.serial]));
-  const sources = [...workorders].slice(0,evidenceLimit).map(([id,serial])=>({
+  const recordLinks = [...workorders].map(([id,serial])=>({
     label:serial ? `Workorder ${serial}` : 'Workorder cost evidence',href:workorderEvidenceHref(id),
   }));
   const columns = [...plan.groupBy.map(id=>({id,label:id[0].toUpperCase()+id.slice(1)})),
@@ -226,7 +226,7 @@ export async function executeAskRepairCostPlan(plan, authorized, context, depend
       'A complete total requires a current review and evidence for parts, internal labor, and outside repairs. An explicitly verified absence contributes zero. Incomplete totals are blank.',
       'Outside repair amounts are verified net service lines, excluding tax, stock purchases, and reversed bills. Customer charges and payments are separate.',
     ])],
-    sources,
+    recordLinks, sources:recordLinks.slice(0,evidenceLimit),
     definition:plan,asOf:new Date().toISOString(),
   };
 }

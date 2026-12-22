@@ -3,7 +3,7 @@ const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 export function recordSourceNavigation(target) {
   if (!target || !uuid.test(target.id || '') || !uuid.test(target.companyId || '')) return null;
   if (target.kind === 'invoice') return { revisionId: target.id };
-  if (target.kind === 'odoo_service_order' && uuid.test(target.assetId || '')) {
+  if (target.kind === 'odoo_service_order' && (uuid.test(target.assetId || '') || (target.archive===true && target.assetId===null))) {
     return { serviceOrder: { kind: target.kind, id: target.id, companyId: target.companyId, assetId: target.assetId } };
   }
   const params = new URLSearchParams({ companyId: target.companyId });
@@ -22,6 +22,7 @@ export function findServiceOrderSource(result, identity) {
   const sources = [
     ...(result?.sources || []),
     ...(result?.report?.sources || []),
+    ...(result?.report?.recordLinks || []),
     ...(result?.report?.tables || []).flatMap(table => table.rows || []),
   ];
   return sources.map(source => source.target).find(target =>

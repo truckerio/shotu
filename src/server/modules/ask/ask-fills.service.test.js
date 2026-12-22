@@ -125,3 +125,11 @@ test('least-used vehicle fill ranking supports ascending values and stable ties'
  assert.deepEqual(result.tables?.[0].rows.map(row=>row.vehicle),['First tied','Second tied','High']);
  assert.deepEqual(result.charts[0].points.map(point=>point.label),['First tied','Second tied','High']);
 });
+
+test('aggregate fill answers carry scoped event links without grouping by yard',async()=>{
+ const result=await executeAskFillPlan({...plan,groupBy:['day']},{},{},deps([{day_id:'2026-11-01',group_day:'2026-11-01',unit:'gal',value:'2',record_refs:[{fillId:asset,source:'standalone',part:'DEF',quantity:'2',unit:'gal'}]}]));
+ const link=new URL(result.recordLinks[0].href,'https://test.invalid');
+ assert.equal(link.searchParams.get('fillLocation'),yard);
+ assert.equal(link.searchParams.get('fillEvent'),asset);
+ assert.equal(link.searchParams.get('fillSource'),'standalone');
+});

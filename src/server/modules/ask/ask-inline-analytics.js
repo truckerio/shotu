@@ -174,6 +174,14 @@ function tableCell(row, column) {
   return column.id === 'status' ? String(value).replaceAll('_', ' ') : String(value);
 }
 
+function rowLink(row) {
+  if (row.recordHref) return row.recordHref;
+  if (row.target?.kind) return row.target;
+  // A general queue cannot identify the record that contributed to a group.
+  if (['/?adminView=operations','/?adminView=operations&inspectionView=list'].includes(row.href)) return undefined;
+  return row.href;
+}
+
 function compactTable(tables) {
   const populated = tables.filter(table => table.rows?.length && table.columns?.length);
   if (!populated.length) return { columns: [], rows: [] };
@@ -210,7 +218,7 @@ function compactTable(tables) {
     const values = fieldsByTable[index].map(column => tableCell(row, column));
     return multiple ? [table.title || 'Report', ...values] : values;
   }));
-  return { columns, rows, links: populated.flatMap(table => table.rows.map(row => row.href)) };
+  return { columns, rows, links: populated.flatMap(table => table.rows.map(rowLink)) };
 }
 
 function rowName(row, axes) {
@@ -361,7 +369,7 @@ function incompleteRepairAnswer(report) {
     warnings,
     columns: [...fields.map(field => field.label), 'Complete'],
     rows: table.rows.map(row => [...fields.map(field => tableCell(row,field)), `${row.completeJobs} of ${row.jobs}`]),
-    links: table.rows.map(row => row.href),
+    links: table.rows.map(rowLink),
   };
 }
 

@@ -1,7 +1,7 @@
 import { purchaseDocuments } from './ask-purchase-links.js';
 import { readPurchaseReceiptRows } from '../reports/purchase-receipts.repo.js';
 import { currencyMinorDigits, formatMinorUnits, isSupportedFinancialCurrency, multiplyFraction, parseFinancialDecimal, roundHalfUp } from '../customer-documents/financial-money.js';
-import { aggregateAskRows, askSourceHref, orderAskRows, presentAskReport, useAskRowBudget } from './ask-presentation.service.js';
+import { aggregateAskRows, askPartRecordHref, askSourceHref, orderAskRows, presentAskReport, useAskRowBudget } from './ask-presentation.service.js';
 import { askCalendarBucket, askFamilyScopeNotice, calendarGrains, isAskPeriod } from './ask-report-operators.js';
 import { PRODUCT_FAMILIES } from '../../../../shared/product-families.js';
 import { resolveAskPartFamilyParts } from './ask-product-families.js';
@@ -71,12 +71,18 @@ export async function executeAskPurchasePricingPlan(plan,authorized,context,depe
  const locations=new Map(authorized.locations.map(location=>[location.id,location.name]));
  const familyParts=familyMatch && new Set(familyMatch.partIds);
  let rows=[];
+ const receipts=new Map();
  for(const record of records) {
   if(familyParts && !familyParts.has(record.catalog_part_id)) continue;
   if(selectedCurrency && record.currency && record.currency!==selectedCurrency) continue;
   const quantity=String(direct?record.quantity:record.usable_quantity), uom=record.uom_code;
   const parts=Object.fromEntries(formatter.formatToParts(new Date(record.received_at)).map(part=>[part.type,part.value]));
   const day=`${parts.year}-${parts.month}-${parts.day}`;
+  if(direct && record.receipt_id) {
+   const params=new URLSearchParams({view:'inventory',adminView:'inventory',inventorySection:'inbound',companyId:authorized.companyId,
+     taskLocation:record.location_id,receiptId:record.receipt_id});
+   receipts.set(record.receipt_id,{label:'Receipt · '+day+' · '+record.receipt_id.slice(0,8),href:'/?'+params});
+  }
   const family=familyMatch?.family || familyByPart.get(record.catalog_part_id);
   const dimensions={part:record.part_number,partId:record.catalog_part_id,supplier:record.supplier_name,supplierId:record.supplier_id,
    ...(family?{partFamily:family.label,partFamilyId:family.id}:{})};
@@ -93,11 +99,12 @@ export async function executeAskPurchasePricingPlan(plan,authorized,context,depe
  const overview=[{label:'Receipt lines',name:String(rows.length)}];
  rows=aggregateAskRows(rows,plan.groupBy,plan.metric);
  for(const row of rows) {
+  row.recordHref=askPartRecordHref(row,authorized,plan);
   const partId=row.partId || filters.partId;
   if(row.yardId) row.href=direct ? partId?`/?${new URLSearchParams({view:'inventory',adminView:'inventory',inventorySection:'stock',companyId:authorized.companyId,partId,taskLocation:row.yardId})}`:undefined : askSourceHref(plan.metric,plan,row);
  }
  const money=plan.metric==='direct_received_value';
- const documents=direct ? {} : await purchaseDocuments(records,authorized,context,dependencies);
+ const documents=direct ? {recordLinks:[...receipts.values()]} : await purchaseDocuments(records,authorized,context,dependencies);
  return {...documents,title:capability.label,scope:{companyId:authorized.companyId,companyName:authorized.company.name,locations:authorized.locations,period:plan.period,timezone:plan.timezone,currency:selectedCurrency || undefined},
   ...presentAskReport({metric:plan.metric,label:capability.label,rows,groupBy:plan.groupBy,money,order:plan.order,period:plan.period}),
   tables:[{id:plan.metric,title:capability.label,overview,columns:[{id:'yard',label:'Yard'},...plan.groupBy.filter(key=>key!=='yard').map(id=>({id,label:id==='partFamily'?'Part family':id[0].toUpperCase()+id.slice(1)})),{id:'value',label:capability.label,format:money?'money':'quantity'},{id:'unit',label:money?'Currency':'Unit'},{id:'unknownCount',label:'Rows missing comparable cost'}],rows:orderAskRows(rows,plan.order)}],

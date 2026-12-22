@@ -9,47 +9,11 @@ Fixed history retains the original ID and evidence. Reopen an ID if it returns.
 OPEN FINDINGS
 =============
 
-F-20261221-ASKMONTH01 — Currency before named month
-Dec 22. Staging source 7c14994 already handled the original month-first
-wording. The provider regression reproduced Dec 1–21 for "at Chino shop
-in USD for December 2026" when the model proposed a partial month.
-Currency extraction only recognized trailing codes. Accept a supported
-code immediately before the calendar month too. Preserve full planning
-for partial ranges, conflicting currencies and additional filters.
-node --test src/server/modules/ask/ask-provider.test.js failed before
-and passed 45/45 after. Live staging verification pending.
-
-F-20261222-ASKLINKS01 — Purchase replies do not surface supporting documents
-Dec 22 junior staging 96d8cbb. Signed-in demo purchase number links opened
-the three exact orders at both sizes. Receipt totals lacked direct order
-links and the saved list had no linked-document field. The three demo orders
-had no attached supplier invoice, so additional local fixtures reproduce
-the missing link for attached, allocated and multiple documents. Users
-should reach the correct record or original from chat and details without
-matching a supplier manually. Local verification in /tmp/asklinks22.
-No invoice inferred from a supplier name. Staging 0193475 linked receipt
-orders but split PO-45F84D45 over three lines in the 390px workspace
-because the reference and order shared one flex row. See /tmp/asklinks22/
-final/shots/receipt-reports-390-answer.png. Both variants failed the
-separate-line test before switching to a separate grid row. Awaiting retest.
-
-F-20261222-ASKGUIDE01 — Invoice help stops early and forecasts get workflow guidance
-Open. Dec 22 junior staging 96d8cbb. All four layouts responded to How do I
-make an invoice from a workorder with only open and review instructions.
-Next-year sales got three workflow fallbacks and one general capability
-answer. A phone Reports retry also got workflow guidance. No sales figure
-was invented. The answers leave the user without the invoicing action or
-a clear explanation of the forecast limit. Verify permitted invoice steps
-by role and test direct historical alternatives for unsupported forecasts.
-Evidence /tmp/asklive.dWkobS/{final,retry}/runs, help and unsupported cases.
-
-F-20261222-ASKPROVIDER01 — One failed Odoo count in floating desktop
-Investigating. Dec 22 junior staging 96d8cbb, eight concurrent test contexts.
-The accepted request returned ASK_PROVIDER_UNAVAILABLE. A fresh submission
-returned two archived orders matching the source. Expected a usable reply
-without a second submission. Cause unconfirmed. Inspect provider timing
-before changing retry behavior. Evidence /tmp/asklive.dWkobS/{final,retry}/runs/
-odoo_service_order_count-floating-1440.json. Distinct from missing POSTs.
+F-20261222-ASKLINKS01 — Long invoice label wraps on desktop
+Dec 22 staging 0be030c. Reports Ask 1440×900, List stock receipts.
+Invoice QA-INV-261222-1352 is visible over two lines. Purchase order IDs
+remain on one line. No clipping. Review the Reference column allocation
+for readability. Evidence /tmp/unit22/final/shots/receipt-reports-1440-answer.png.
 
 F-20261222-ASKSUBMIT01 — Two desktop sends had no observed message POST
 Dec 22 staging ae8d6bc in four concurrent browser contexts. Reports List
@@ -418,6 +382,86 @@ and wider offline workflow guidance. Unknown workflows still clarify safely.
 
 FIXED HISTORY
 =============
+
+F-20261221-ASKMONTH01 — Currency before named month
+Dec 22. Staging source 7c14994 already handled the original month-first
+wording. The provider regression reproduced Dec 1–21 for "at Chino shop
+in USD for December 2026" when the model proposed a partial month.
+Currency extraction only recognized trailing codes. Accept a supported
+code immediately before the calendar month too. Preserve full planning
+for partial ranges, conflicting currencies and additional filters.
+node --test src/server/modules/ask/ask-provider.test.js failed before
+and passed 45/45 after. Live staging verification pending.
+
+
+F-20261221-ASKMONTH01 — Both currency positions verified on 0be030c
+Dec 22. Before the change a provider response with Dec 1–21 was accepted
+for "in USD for December 2026". Currency extraction expected a trailing
+code. Recognizing a code before a named month fixed this case. The exact
+month-first prompt already passed at baseline. node --test
+src/server/modules/ask/ask-provider.test.js failed before, 45 passed after.
+Staging all eight cases used Dec 1–31 with seven correct USD prices.
+Evidence /tmp/unit22/{red-final,green,final,variant}.
+
+F-20261222-ASKSCOPETEST01 — Fixed stale report picker expectation
+Confirmed timeout on ordinary purchase question waiting for report focus.
+Added direct and explicit report paths asserting exact question, shop,
+filters, period and currency. Three focused browser checks passed and
+combined suite passed 442 with 19 skipped. See /tmp/unit22/{isolated,focused,full3}.
+
+F-20261222-ASKRECORDLINKS01 — Ask answers omitted supporting records or opened a queue
+Dec 22 local checkout 2694feee plus working changes. The first six focused
+tests failed on missing contributor controls, document actions and exact links.
+A signed-in destination check also found an inbound 404 for PO-backed stock
+receipts and hidden completed service plans. Vehicle groups opened search.
+Fixed locally with scoped contributor links, invoice and payment documents,
+exact unit and service-plan IDs, delivery IDs for PO receipts and standalone
+stock receipt detail. Aggregate links and archived lines disclose limits.
+The 228-case replay covered Reports and floating Ask at 390 and 1440 px.
+All 216 data answers exposed actions. Targeted destination retests passed,
+including both receipt paths and service history. The broader suite passed
+439 with 19 skipped. Disposable PostgreSQL passed 69/69. See the Dec 22
+workflow journal for verification limits. No deployment or fresh AI run.
+
+F-20261222-ASKLINKS01 — Purchase replies do not surface supporting documents
+Dec 22 junior staging 96d8cbb. Signed-in demo purchase number links opened
+the three exact orders at both sizes. Receipt totals lacked direct order
+links and the saved list had no linked-document field. The three demo orders
+had no attached supplier invoice, so additional local fixtures reproduce
+the missing link for attached, allocated and multiple documents. Users
+should reach the correct record or original from chat and details without
+matching a supplier manually. Local verification in /tmp/asklinks22.
+No invoice inferred from a supplier name. Staging 0193475 linked receipt
+orders but split PO-45F84D45 over three lines in the 390px workspace
+because the reference and order shared one flex row. See /tmp/asklinks22/
+final/shots/receipt-reports-390-answer.png. Both variants failed the
+separate-line test before switching to a separate grid row. Awaiting retest.
+Verified on junior staging 7c14994. 12 receipt PO links each fit one line. Opened 12/12 correct PO destinations. Staging POs had no invoice. Isolated fixtures covered linked documents.
+Dec 22 follow-up, junior staging 7c14994. Verified a real uploaded test
+invoice on PO-5F991E52 from Reports Ask and floating Ask in Chrome at both
+1440 and touch-emulated 390. All four PDF downloads also matched the
+original SHA-256 in Chromium. This closes the earlier attachment test gap.
+Evidence /tmp/askdocs22, see workflow journal.
+
+F-20261222-ASKGUIDE01 — Invoice help stops early and forecasts get workflow guidance
+Open. Dec 22 junior staging 96d8cbb. All four layouts responded to How do I
+make an invoice from a workorder with only open and review instructions.
+Next-year sales got three workflow fallbacks and one general capability
+answer. A phone Reports retry also got workflow guidance. No sales figure
+was invented. The answers leave the user without the invoicing action or
+a clear explanation of the forecast limit. Verify permitted invoice steps
+by role and test direct historical alternatives for unsupported forecasts.
+Evidence /tmp/asklive.dWkobS/{final,retry}/runs, help and unsupported cases.
+Verified on junior staging 7c14994. All four variants showed invoice actions and a historical alternative to forecasting. Four additional prompts selected November.
+
+F-20261222-ASKPROVIDER01 — One failed Odoo count in floating desktop
+Investigating. Dec 22 junior staging 96d8cbb, eight concurrent test contexts.
+The accepted request returned ASK_PROVIDER_UNAVAILABLE. A fresh submission
+returned two archived orders matching the source. Expected a usable reply
+without a second submission. Cause unconfirmed. Inspect provider timing
+before changing retry behavior. Evidence /tmp/asklive.dWkobS/{final,retry}/runs/
+odoo_service_order_count-floating-1440.json. Distinct from missing POSTs.
+Verified on junior staging 7c14994. One bounded retry of transient planning failures. Local tests reproduced transient errors. All four live Odoo counts and all 228 first submissions returned replies. No deliberate staging outage.
 
 F-20261222-ASKVALUE01 — Record previews omit amounts and useful details
 Dec 22, staging 96162d5 and local baseline. The signed-in demo purchase

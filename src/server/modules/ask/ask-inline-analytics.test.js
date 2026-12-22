@@ -259,3 +259,9 @@ test('a ranking by unit does not let hidden sort order overshadow an ordinary re
   assert.equal(analyticsAnswer(result,'Show quantity used by part').text,'You used 4 ea and 2 gal.');
   assert.match(analyticsAnswer(result,'Which part did we use most?').text,/4 ea for A.*2 gal for Oil/);
 });
+
+test('part and invoice rows retain their exact record destinations',()=>{
+ const target={kind:'invoice',id:'rev',companyId:'co'};
+ assert.deepEqual(analyticsAnswer(fixture('overdue_invoices',{rows:[{invoice:'INV-1',target}],columns:[{id:'invoice'}]})).links,[target]);
+ assert.deepEqual(analyticsAnswer(fixture('stock_available',{rows:[{part:'Oil',recordHref:'/part',href:'/report'}],columns})).links,['/part']);
+});

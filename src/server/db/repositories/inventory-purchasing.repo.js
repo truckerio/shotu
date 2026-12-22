@@ -215,6 +215,9 @@ export async function readPurchasing(input) {
   try {
     const shop = await location(client,input);
     const suppliers = await client.query("select id,name,contact from inventory_suppliers where company_id=$1 and active=true order by lower(name) limit 500", [shop.company_id]);
+    const filteredSupplier = input.supplierId && !suppliers.rows.some(row=>row.id===input.supplierId)
+      ? (await client.query("select id,name,contact,active from inventory_suppliers where company_id=$1 and id=$2",[shop.company_id,input.supplierId])).rows[0]
+      : null;
     const orderParams=[shop.company_id,shop.id,(input.page-1)*25,input.view==='receiving',input.status||'all',input.supplierId||'',input.query||'',input.orderId||''];
     const orders = await client.query(`with filtered as (
       select id,created_at from inventory_purchase_orders where company_id=$1 and location_id=$2 and (($8<>'' and id=nullif($8,'')::uuid) or ($8='' and ($4::boolean=false or status in ('ordered','partially_received')) and ($5='all' or status=$5) and ($6='' or supplier_id=nullif($6,'')::uuid) and ($7='' or number ilike '%'||$7||'%' or supplier_id in (select id from inventory_suppliers where company_id=$1 and name ilike '%'||$7||'%'))))
@@ -233,7 +236,7 @@ export async function readPurchasing(input) {
     const demand=await purchasingDemand(client,shop.company_id,shop.id);
     const receipts=await client.query(`select r.id,r.posted_at,r.source_type,r.source_reference,l.part_number,l.quantity,l.uom_code from local_inventory_receipts r join local_inventory_receipt_lines l on l.company_id=r.company_id and l.receipt_id=r.id where r.company_id=$1 and r.location_id=$2 order by r.posted_at desc,r.id desc,l.line_index limit 25`,[shop.company_id,shop.id]);
     const approvalPolicy=await readApprovalPolicy(client,shop.company_id);
-    return { suppliers:suppliers.rows,items,demand,receipts:receipts.rows,total,pageCount:Math.ceil(total/25),hasMore:input.page*25<total,page:input.page,
+    return { ...(filteredSupplier ? {filteredSupplier} : {}),suppliers:suppliers.rows,items,demand,receipts:receipts.rows,total,pageCount:Math.ceil(total/25),hasMore:input.page*25<total,page:input.page,
       purchaseDefaults:{currency:approvalPolicy?.currency||'USD',approvalConfigured:Boolean(approvalPolicy)},
       canApprove:await canApprovePurchase(client,shop.company_id,input.actorId,approvalPolicy) };
   } finally { client.release(); }
