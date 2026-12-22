@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { buildSync } from "esbuild";
 import { chromium } from "playwright";
 
-const { outputFiles } = buildSync({ stdin: { contents: `import React,{useState} from 'react'; import {createRoot} from 'react-dom/client'; import {AskWorkspace} from './AskWorkspace.jsx'; function App(){const [company,setCompany]=useState('co');return <><button onClick={()=>setCompany('other')}>Switch company</button><AskWorkspace locations={[{id:'yard',name:'Chino',companyId:company},{id:'yard2',name:'Pomona',companyId:company}]} companyId={company} locationIds={['yard']} period={{from:'2026-12-01',to:'2026-12-07'}} currency="USD" initialFilters={{partId:'part-1',supplierId:'supplier-1'}}/></>};createRoot(document.getElementById('root')).render(<App/>);`, resolveDir: fileURLToPath(new URL('.', import.meta.url)), loader: 'jsx' }, bundle:true, write:false, outfile:'/virtual/ask.js',platform:'browser',format:'esm',jsx:'automatic',logLevel:'silent' });
+const { outputFiles } = buildSync({ stdin: { contents: `import React,{useState} from 'react'; import {createRoot} from 'react-dom/client'; import {AskWorkspace} from './AskWorkspace.jsx'; function App(){const [company,setCompany]=useState('co');return <><button onClick={()=>setCompany('other')}>Switch company</button><AskWorkspace variant={location.search==="?panel"?"panel":"workspace"} locations={[{id:'yard',name:'Chino',companyId:company},{id:'yard2',name:'Pomona',companyId:company}]} companyId={company} locationIds={['yard']} period={{from:'2026-12-01',to:'2026-12-07'}} currency="USD" initialFilters={{partId:'part-1',supplierId:'supplier-1'}}/></>};createRoot(document.getElementById('root')).render(<App/>);`, resolveDir: fileURLToPath(new URL('.', import.meta.url)), loader: 'jsx' }, bundle:true, write:false, outfile:'/virtual/ask.js',platform:'browser',format:'esm',jsx:'automatic',logLevel:'silent' });
 let server, browser, base, messages = [], run = null, calls = [], conversationData = {id:'conv',title:'Usage',companyId:'co'};
 async function openHistory(page) { const button = page.getByRole('button', {name:'History', exact:true}); if (await button.count()) await button.click(); }
 const report = {title:'Recorded usage',scope:{companyName:'QA',locations:[{id:'yard',name:'Chino'}],period:{from:'2026-12-01',to:'2026-12-07'},timezone:'UTC'},metrics:[{id:'qty',label:'Quantity',value:'12.50',unit:'gal'}],charts:[{id:'daily',title:'Daily usage',kind:'bar',unit:'gal',points:[{key:'day',label:'December 6',value:'12.50',grain:'day',filter:{from:'2026-12-06',to:'2026-12-06'}}]}],tables:[{id:'rows',title:'Details',columns:[{id:'name',label:'Part'},{id:'quantity',label:'Quantity'}],rows:[{id:'one',name:'DEF',quantity:'12.50',href:'/records/one'}]}],notices:['Recorded data only'],sources:[{label:'Receipt',href:'/records/one'}],asOf:'2026-12-08T00:00:00Z'};
@@ -15,17 +15,17 @@ test('conversation persists, renders report and preserves follow-up context on p
 test('opening an older report shows the selected report rather than the newest one',async()=>{messages=[{id:'old',role:'assistant',text:'First report',runId:'old-run',result:{type:'report',report:{...report,title:'First report'}}},{id:'new',role:'assistant',text:'Second report',runId:'new-run',result:{type:'report',report:{...report,title:'Second report'}}}];run={id:'new-run',conversationId:'conv',status:'complete'};const page=await browser.newPage({viewport:{width:390,height:844}});try{await page.goto(base);await openHistory(page);await page.getByRole('button',{name:'Usage'}).click();await page.getByRole('button',{name:'View report'}).first().click();await page.getByRole('heading',{name:'First report',exact:true}).waitFor({timeout:2000});assert.match(await csvHref(page),/old-run/);}finally{await page.close();}});
 test('a late pause cannot overwrite a new conversation',async()=>{messages=[{id:'m',role:'user',text:'Earlier question'}];run={id:'run',conversationId:'conv',status:'working'};const page=await browser.newPage();try{await page.route('**/api/ask/runs/run/pause',async route=>{await new Promise(resolve=>setTimeout(resolve,500));await route.fulfill({json:{run:{id:'run',conversationId:'conv',status:'paused'}}});});await page.goto(base);await openHistory(page);await page.getByRole('button',{name:'Usage'}).click();await page.getByRole('button',{name:'Pause'}).click();await page.getByRole('button',{name:'New chat'}).click();await page.waitForTimeout(750);assert.equal(await page.getByText('Paused',{exact:false}).count(),0);assert.equal(await page.getByText('Earlier question').count(),0);}finally{await page.close();}});
 
-test('history scope and row currencies reflect the saved conversation and report',async()=>{conversationData={id:'conv',title:'Usage',companyId:'co',locationIds:['yard'],period:{from:'2025-01-01',to:'2025-01-31'}};messages=[{id:'m',role:'assistant',text:'Financial report',runId:'run',result:{type:'report',plan:{locationIds:['yard'],period:{from:'2025-01-01',to:'2025-01-31'},filters:{}},report:{...report,title:'Financial report',tables:[{id:'money',title:'Amounts',columns:[{id:'name',label:'Name'},{id:'value',label:'Amount',format:'money'}],rows:[{id:'u',name:'US',value:'1234.50',currency:'USD'},{id:'e',name:'Europe',value:'20.00',currency:'EUR'}]}]}}}];run={id:'run',conversationId:'conv',status:'complete'};const page=await browser.newPage();try{await page.goto(base);await openHistory(page);await page.getByRole('button',{name:'Usage'}).click();await page.getByText('2025-01-01 – 2025-01-31').waitFor();await page.getByText('USD 1,234.50',{exact:true}).waitFor();await page.getByText('EUR 20.00',{exact:true}).waitFor();}finally{conversationData={id:'conv',title:'Usage',companyId:'co'};await page.close();}});
+test('history scope and row currencies reflect the saved conversation and report',async()=>{conversationData={id:'conv',title:'Usage',companyId:'co',locationIds:['yard'],period:{from:'2025-01-01',to:'2025-01-31'}};messages=[{id:'m',role:'assistant',text:'Financial report',runId:'run',result:{type:'report',plan:{locationIds:['yard'],period:{from:'2025-01-01',to:'2025-01-31'},filters:{}},report:{...report,title:'Financial report',tables:[{id:'money',title:'Amounts',columns:[{id:'name',label:'Name'},{id:'value',label:'Amount',format:'money'}],rows:[{id:'u',name:'US',value:'1234.50',currency:'USD'},{id:'e',name:'Europe',value:'20.00',currency:'EUR'}]}]}}}];run={id:'run',conversationId:'conv',status:'complete'};const page=await browser.newPage();try{await page.goto(base);await openHistory(page);await page.getByRole('button',{name:'Usage'}).click();await page.getByRole('button',{name:'View report'}).click();await page.getByText('2025-01-01 – 2025-01-31').waitFor();await page.locator('.ask-report-pane').getByText('USD 1,234.50',{exact:true}).waitFor();await page.locator('.ask-report-pane').getByText('EUR 20.00',{exact:true}).waitFor();}finally{conversationData={id:'conv',title:'Usage',companyId:'co'};await page.close();}});
 test('a failed status poll can be retried without losing the conversation',async()=>{messages=[];run=null;let first=true;const page=await browser.newPage();try{await page.route('**/api/ask/runs/run',async route=>{if(first){first=false;await route.fulfill({status:503,json:{error:{message:'Status unavailable'}}});}else await route.continue();});await page.goto(base);await page.getByLabel('Your question').fill('Show usage');await page.getByRole('button',{name:'Ask',exact:true}).click();await page.getByRole('alert').getByText('Status unavailable').waitFor();await page.getByRole('button',{name:'Try again'}).click();await page.getByRole('button',{name:'View report'}).waitFor();assert.equal(await page.getByText('Show usage').count(),1);}finally{await page.close();}});
 
 test('company switch clears old history while new list is delayed',async()=>{messages=[{id:'m',role:'user',text:'Private question'}];run=null;const page=await browser.newPage();try{await page.route('**/api/ask/conversations?companyId=other',async route=>{await new Promise(resolve=>setTimeout(resolve,1200));await route.fulfill({json:{conversations:[]}})});await page.goto(base);await openHistory(page);await page.getByRole('button',{name:'Usage'}).waitFor();await page.getByLabel('Your question').fill('Private company A draft');await page.getByRole('button',{name:'Switch company'}).click();await page.waitForFunction(()=>!document.querySelector('.ask-history')?.textContent.includes('Usage'));assert.equal(await page.getByLabel('Your question').inputValue(),'');assert.equal(await page.getByRole('button',{name:'Ask',exact:true}).isDisabled(),true);await openHistory(page);assert.equal(await page.getByRole('button',{name:'Usage'}).count(),0);}finally{await page.close();}});
 
-test('report toolbar omits Refresh and exports the saved report',async()=>{messages=[{id:'m',role:'assistant',text:'Report',runId:'run',result:{type:'report',report}}];run={id:'run',conversationId:'conv',status:'complete'};calls=[];const page=await browser.newPage();try{await page.goto(base);await openHistory(page);await page.getByRole('button',{name:'Usage'}).click();assert.equal(await page.getByRole('button',{name:'Refresh',exact:true}).count(),0);assert.equal(await csvHref(page),'/api/ask/runs/run/export?format=csv');assert.equal(calls.filter(c=>c.path.endsWith('/messages')).length,0);}finally{await page.close();}});
+test('report toolbar omits Refresh and exports the saved report',async()=>{messages=[{id:'m',role:'assistant',text:'Report',runId:'run',result:{type:'report',report}}];run={id:'run',conversationId:'conv',status:'complete'};calls=[];const page=await browser.newPage();try{await page.goto(base);await openHistory(page);await page.getByRole('button',{name:'Usage'}).click();await page.getByRole('button',{name:'View report'}).click();assert.equal(await page.getByRole('button',{name:'Refresh',exact:true}).count(),0);assert.equal(await csvHref(page),'/api/ask/runs/run/export?format=csv');assert.equal(calls.filter(c=>c.path.endsWith('/messages')).length,0);}finally{await page.close();}});
 
 test('record results export the saved query and show company-wide scope without report date assumptions',async()=>{
  messages=[{id:'records',role:'assistant',text:'Matching customers',runId:'run',result:{type:'record_lookup',recordQuery:{kind:'customer',query:'QA',mode:'list',customer:null},report:{...report,title:'Matching customers',scope:{companyId:'co',companyName:'QA',locations:[]},metrics:[],charts:[]}}}];run={id:'run',conversationId:'conv',status:'complete'};calls=[];
  const page=await browser.newPage();try{
-  await page.goto(base);await openHistory(page);await page.getByRole('button',{name:'Usage'}).click();
+  await page.goto(base);await openHistory(page);await page.getByRole('button',{name:'Usage'}).click();await page.getByRole('button',{name:'View results'}).click();
   await page.getByRole('button',{name:'View results',exact:true}).waitFor();
   assert.match(await page.getByLabel('Conversation scope').innerText(),/Company-wide/);
   assert.doesNotMatch(await page.getByLabel('Conversation scope').innerText(),/2026-12|USD|Part selected/);
@@ -44,7 +44,7 @@ test('record sources open app identities and download protected invoice PDFs wit
    assert.equal(route.request().method(),'POST');assert.deepEqual(route.request().postDataJSON(),{revisionId:id});requests++;
    await route.fulfill(requests===1?{status:503,json:{error:{message:'PDF temporarily unavailable'}}}:{status:200,contentType:'application/pdf',headers:{'content-disposition':'attachment; filename="QA-invoice.pdf"'},body:'%PDF-1.7\nQA invoice\n'});
   });
-  await page.goto(base);await openHistory(page);await page.getByRole('button',{name:'Usage'}).click();
+  await page.goto(base);await openHistory(page);await page.getByRole('button',{name:'Usage'}).click();await page.getByRole('button',{name:'View results'}).click();
   const href=await page.getByRole('link',{name:'QA customer',exact:true}).getAttribute('href');assert.ok(href.includes(`customerId=${id}`));assert.ok(!href.includes('/api/'));
   await page.getByRole('button',{name:'INV-QA · PDF',exact:true}).click();await page.getByRole('alert').getByText('PDF temporarily unavailable',{exact:true}).waitFor();
   const downloaded=page.waitForEvent('download');await page.getByRole('button',{name:'INV-QA · PDF',exact:true}).click();assert.equal((await downloaded).suggestedFilename(),'QA-invoice.pdf');
@@ -52,7 +52,7 @@ test('record sources open app identities and download protected invoice PDFs wit
  }finally{await page.close();}
 });
 test('rejects a loaded conversation from another company',async()=>{conversationData={id:'conv',title:'Usage',companyId:'other'};messages=[{id:'private',role:'user',text:'Other company private data'}];run=null;const page=await browser.newPage();try{await page.goto(base);await openHistory(page);await page.getByRole('button',{name:'Usage'}).click();await page.getByRole('alert').getByText('This conversation is unavailable for the selected company.').waitFor();assert.equal(await page.getByText('Other company private data').count(),0);}finally{conversationData={id:'conv',title:'Usage',companyId:'co'};await page.close();}});
-test('charts without a complete point filter are not actionable',async()=>{const partial={...report,charts:[{...report.charts[0],points:[{key:'x',label:'Unscoped',value:'1'}]}]};messages=[{id:'m',role:'assistant',text:'Report',runId:'run',result:{type:'report',report:partial}}];run={id:'run',conversationId:'conv',status:'complete'};const page=await browser.newPage();try{await page.goto(base);await openHistory(page);await page.getByRole('button',{name:'Usage'}).click();await page.getByText('Unscoped').waitFor();assert.equal(await page.getByRole('button',{name:'Unscoped'}).count(),0);}finally{await page.close();}});
+test('charts without a complete point filter are not actionable',async()=>{const partial={...report,charts:[{...report.charts[0],points:[{key:'x',label:'Unscoped',value:'1'}]}]};messages=[{id:'m',role:'assistant',text:'Report',runId:'run',result:{type:'report',report:partial}}];run={id:'run',conversationId:'conv',status:'complete'};const page=await browser.newPage();try{await page.goto(base);await openHistory(page);await page.getByRole('button',{name:'Usage'}).click();await page.getByRole('button',{name:'View report'}).click();await page.getByText('Unscoped').waitFor();assert.equal(await page.getByRole('button',{name:'Unscoped'}).count(),0);}finally{await page.close();}});
 
 test('conversation scope chips follow the newest validated plan, not the original scope or viewed report',async()=>{conversationData={id:'conv',title:'Usage',companyId:'co',locationIds:['yard'],period:{from:'2026-12-01',to:'2026-12-09'},currency:'USD'};messages=[{id:'old',role:'assistant',text:'Old report',runId:'old-run',result:{type:'report',plan:{locationIds:['yard'],period:{from:'2026-12-01',to:'2026-12-09'},filters:{},currency:'USD'},report:{...report,title:'Old report'}}},{id:'new',role:'assistant',text:'New report',runId:'new-run',result:{type:'report',plan:{locationIds:['yard','yard2'],period:{from:'2026-11-01',to:'2026-11-01'},filters:{partId:'part-1'},currency:'EUR'},report:{...report,title:'New report'}}}];run={id:'new-run',conversationId:'conv',status:'complete'};const page=await browser.newPage();try{await page.goto(base);await openHistory(page);await page.getByRole('button',{name:'Usage'}).click();const scope=page.getByLabel('Conversation scope');await scope.getByText('2026-11-01 – 2026-11-01').waitFor({timeout:2000});assert.match(await scope.innerText(),/Chino, Pomona/);assert.match(await scope.innerText(),/EUR/);await page.getByRole('button',{name:'View report'}).first().click();assert.match(await scope.innerText(),/2026-11-01/);}finally{conversationData={id:'conv',title:'Usage',companyId:'co'};await page.close();}});
 
@@ -188,7 +188,7 @@ test('report scope shows the applied comparison dates, vehicle type and part fam
   try {
     await page.goto(base);
     await openHistory(page);
-    await page.getByRole('button', { name: 'Usage' }).click();
+    await page.getByRole('button', { name: 'Usage' }).click();await page.getByRole('button',{name:'View report'}).click();
     const reportScope = page.getByLabel('Report filters');
     await reportScope.getByText('Comparison 2026-11-01 – 2026-11-07').waitFor({ timeout: 2000 });
     assert.match(await reportScope.innerText(), /Vehicle type · Truck/);
@@ -204,7 +204,7 @@ test('record source links navigate from the results table on the first click',as
  const page=await browser.newPage({viewport:{width:390,height:844}});
  try{
   await page.goto(base);await openHistory(page);await page.getByRole('button',{name:'Usage'}).click();await page.getByRole('button',{name:'View results'}).click();
-  await page.getByRole('link',{name:'QA SOURCE PART',exact:true}).click();
+  await page.locator('.ask-report-pane').getByRole('link',{name:'QA SOURCE PART',exact:true}).click();
   await page.waitForURL(url=>url.searchParams.get('partId')===id,{timeout:2000});
   assert.equal(new URL(page.url()).searchParams.get('inventorySection'),'stock');
  }finally{await page.close();}
@@ -255,7 +255,7 @@ test('desktop report can close and reopen without losing its conversation', asyn
   messages=[{id:'m',role:'assistant',text:'Report',runId:'run',result:{type:'report',report}}];run={id:'run',conversationId:'conv',status:'complete'};
   const page=await browser.newPage({viewport:{width:1440,height:900}});
   try {
-    await page.goto(base); await page.getByRole('button',{name:'Usage'}).click();
+    await page.goto(base); await page.getByRole('button',{name:'Usage'}).click();await page.getByRole('button',{name:'View report'}).click();
     await page.getByRole('heading',{name:'Recorded usage'}).waitFor();
     await page.getByRole('button',{name:'Back to conversation'}).click();
     assert.equal(await page.getByRole('heading',{name:'Recorded usage'}).count(),0);
@@ -546,3 +546,85 @@ test('paused history can resume a held answer after a failed resume',async()=>{
     assert.equal(resumes,2);
   } finally { await page.close(); }
 });
+
+import { ASK_CAPABILITIES } from '../../../../src/server/modules/ask/ask-analytics.service.js';
+import { RECORD_KINDS } from '../../../../src/server/modules/ask/ask-record-query.js';
+
+for (const width of [1440,390,320]) for (const variant of ['workspace','panel']) {
+  test(`inline answers cover every measure and record in ${variant} at ${width}`, async () => {
+    const page = await browser.newPage({viewport:{width,height:844},hasTouch:width<500});
+    page.setDefaultTimeout(3500);
+    run = null;
+    const answers = [
+      ...Object.entries(ASK_CAPABILITIES).map(([id,definition]) => ({
+        type:'report', plan:{metrics:[id]}, report:{...report,title:definition.label,
+          metrics:[{id,label:definition.label,value:'42',unit:'ea'}],tables:[],charts:[]}
+      })),
+      ...RECORD_KINDS.map(kind => ({
+        type:'record_lookup',recordQuery:{kind,mode:'list'}, report:{...report,title:kind,metrics:[],charts:[],
+          tables:[{id:kind,title:kind,columns:[{id:kind==='vehicle_history'?'record':'name',label:'Name'},{id:'status',label:'Status'}],
+            rows:Array.from({length:7},(_,i)=>({id:String(i),[kind==='vehicle_history'?'record':'name']:kind+' QA '+i,status:'Open',href:'/records/'+i}))}]}
+      }))
+    ];
+    messages = answers.map((result,i)=>({id:'m'+i,runId:'run'+i,role:'assistant',text:result.report.title,result}));
+    try {
+      await page.goto(base+'?'+variant);
+      await openHistory(page);
+      await page.getByRole('button',{name:'Usage'}).click();
+      const chat = page.locator('.ask-message--assistant');
+      await chat.last().waitFor();
+      assert.equal(await page.locator('.ask-report-pane').count(),0);
+      const texts = await chat.allInnerTexts();
+      assert.equal(texts.length,answers.length);
+      for(const [i,result] of answers.entries()) {
+        assert.ok(texts[i].includes(result.recordQuery ? result.recordQuery.kind+' QA 0' : '42'),texts[i]);
+      }
+      assert.equal(await page.locator('.ask-messages').evaluate(el=>el.scrollWidth>el.clientWidth+1),false);
+      const last=chat.last();
+      assert.doesNotMatch(await last.innerText(),/QA 6/);
+      await last.getByRole('button',{name:/Show (all|more|next)/}).click();
+      assert.match(await last.innerText(),/QA 6/);
+      assert.equal(await last.getByRole('link',{name:/QA 6/}).getAttribute('href'),'/records/6');
+    } finally { await page.close(); messages=[]; }
+  });
+}
+test('ordinary purchases bypass report setup, explicit report opens only on new reply',async()=>{
+  const page=await browser.newPage();
+  page.setDefaultTimeout(4000);
+  messages=[];run=null;calls=[];
+  try {
+    await page.goto(base);
+    const input=page.getByLabel('Your question');
+    await input.fill('Show me purchases this month');
+    await input.press('Enter');
+    assert.equal(await page.locator('.ask-focus').count(),0);
+    await page.getByRole('button',{name:'View report'}).waitFor();
+    assert.equal(await page.locator('.ask-report-pane').count(),0);
+    await input.fill('Make a report');
+    await input.press('Enter');
+    await page.getByRole('heading',{name:'Recorded usage'}).waitFor();
+    await page.getByRole('button',{name:'Back to conversation'}).click();
+    assert.match(await page.locator('.ask-message--assistant').first().innerText(),/12\.5/);
+  } finally {await page.close();}
+});
+
+for (const width of [1440,390]) for (const variant of ['workspace','panel']) {
+  test(`explicit report opens on completion and ordinary answers stay in chat in ${variant} at ${width}`,async()=>{
+    const page=await browser.newPage({viewport:{width,height:844},hasTouch:width===390});
+    page.setDefaultTimeout(4500);
+    messages=[];run=null;
+    try {
+      await page.goto(base+'?'+variant);
+      const input=page.getByLabel('Your question');
+      await input.fill('Generate a full report of usage by day');
+      await input.press('Enter');
+      await page.getByRole('heading',{name:'Recorded usage'}).waitFor();
+      await page.getByRole('button',{name:'Back to conversation'}).click();
+      await input.fill('Show usage without a report');
+      await input.press('Enter');
+      await page.locator('.ask-message--assistant').nth(1).waitFor();
+      assert.equal(await page.locator('.ask-report-pane').count(),0);
+      assert.match(await page.locator('.ask-message--assistant').last().innerText(),/12\.5/);
+    }finally{await page.close();run=null;messages=[];}
+  });
+}

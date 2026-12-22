@@ -1,3 +1,4 @@
+import { inlineAnswer } from "./ask-inline-answer.js";
 // Lease ownership is checked by the repository on every terminal write.
 export async function processAskRun(run, dependencies) {
   try {
@@ -14,7 +15,8 @@ export async function processAskRun(run, dependencies) {
     const context = await check();
     const result = await dependencies.interpret(run, context);
     await check(result);
-    await dependencies.finish(run.id, run.leaseToken, result);
+    const answer = inlineAnswer(result, run.text);
+    await dependencies.finish(run.id, run.leaseToken, answer?.text ? { ...result, text: answer.text } : result);
   } catch (error) {
     const revoked = error?.code === 'ASK_ACCESS_REVOKED' || error?.statusCode === 403 || error?.statusCode === 404;
     await dependencies.fail(run.id, run.leaseToken, revoked

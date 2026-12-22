@@ -70,6 +70,10 @@ function periodFor(phrase,now,timezone) {
   if (!phrase) return null;
   const {localToday,shift,presetPeriod}=reportAskServiceInternals;
   const today=localToday(now,timezone);
+  if (phrase==='today' || phrase==='yesterday') {
+    const day=phrase==='today' ? today : shift(today,-1);
+    return {from:day,to:day};
+  }
   if (phrase==='last week' || phrase==='this week') {
     const dayOfWeek=new Date(today+'T00:00:00Z').getUTCDay();
     const monday=shift(today,-((dayOfWeek+6)%7));
@@ -102,6 +106,14 @@ function hasUnparsedIdentityModifiers(identity) {
 
 export function explicitRecordQuery(question,{now=new Date(),timezone='UTC'}={}) {
   const value=String(question || '').trim().replace(/[?.]$/u,'');
+  // A plain purchase list refers to purchase orders, with creation dates.
+  // Keep monetary and receipt-qualified requests on the analytical planner.
+  const purchases=value.match(/^(?:(?:show(?: me)?|list|find|pull up) (?:the |our |my |all )?purchases?(?: orders?)?|what (?:did (?:we|i) (?:buy|purchase)|have (?:we|i) (?:bought|purchased))) (?:in (?:the )?|during (?:the )?)?(today|yesterday|this month|thia month|last month|this week|last week|this year)$/i);
+  if (purchases) {
+    const phrase=purchases[1].toLowerCase().replace(/^thia /,'this ');
+    return parseRecordQuery({kind:'purchase',query:'',mode:'list',customer:null,
+      filters:{status:null,period:periodFor(phrase,now,timezone),unit:null}});
+  }
   if (hasReportQualifiers(value)) return null;
   const listOnly=value.match(/^(?:show(?: me)?|list) (?:all )?(.+?)(?: records)?$/i);
   const listNoun=listOnly?.[1].toLowerCase();

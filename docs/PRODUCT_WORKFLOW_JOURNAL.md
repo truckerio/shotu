@@ -2563,14 +2563,44 @@ F-20261220-REPORTTABS01. Requested more room for both views. Local
 Chromium fixtures verified a 132×32 desktop selector, keyboard switching,
 and 132×48 on emulated touch with 44px buttons. Reports toolbar ends 12px
 higher at both widths. Ask starts 50px higher on desktop and 22px higher
-on phones. No changes to saved conversations or report data. Hosted
-layout and physical devices remain untested.
+on phones. No changes to saved conversations or report data. Railway staging 03666f6, Dec 20. Signed-in Office and Admin passed
+Reports to Ask and back, report reload, visible composer and no horizontal
+overflow at 1440×900 keyboard and 390×844 emulated touch. Selector measured
+132×32 and 132×48 respectively. Evidence in /tmp/selector.yINTS8/live.
+Physical device untested.
 
 ## 2026-12-20 — Floating Ask and staging report audit
 
 - Verified staging 263f740 with signed-in office and admin accounts, 1440×900 and emulated 390×844 touch. All 104 report answers and 38 expected clarifications ran once. Checked 172 chart points per layout, nine report views, two pinned and three shared reports. Source extracts unchanged. History opened left on desktop and briefly showed a false empty state. Evidence in /tmp/livefloat20/outcome.
 - Updated request supersedes the centered sheet. Expand from the launcher, minimize while working, keep ordinary replies inline and link generated reports. A copied link requires the signed-in user's existing access.
-- Local Chromium verified corner placement, saved history, delayed responses, progress while minimized, navigation, one send and reopening a specific older report via link. Local build passed. Hosted retest pending.
+- Local Chromium verified corner placement, saved history, delayed responses, progress while minimized, navigation, one send and reopening a specific older report via link. Local build passed.
+- Staging 6f00a12, Dec 20. Railway success. The two layouts above passed 52 paired Ask scenarios with 38 follow-ups, two plain chat answers and 149 session checks. All 144 message runs had one worker attempt. Real configured service, no per-message provider trace. All six linked reports matched in another tab. Both clients displayed progress while minimized, restored a saved conversation and returned focus. Nine report views, five saved/shared reports, 172 chart points per layout and unchanged source extracts passed. Evidence in /tmp/livefloatfixed20/outcome. Phone is Chromium touch emulation. Forced failure and workorder navigation cases were local fixtures.
+
+## 2026-12-20 — Minimized Ask notification
+
+- Requested a small ready indicator that opens the completed conversation.
+- F-20261220-ASKREADY01. Local Chromium fixtures at 1440 and emulated 390 verified spinner to green check, reopening and clearing, direct report link, and no false ready state for unavailable results or failed reads. The badge belongs to the current mounted chat. No cross-tab or reload persistence. No hosted changes.
+
+### 2026-12-20 — Deployed Purchasing verification
+
+BILLPANE01, PDFRANGE01 and BILLPROVIDER01. Pushed 2694fee. On 03666f6
+the JPEG and PDF previews worked but a fresh PDF extraction still failed.
+Deployed 5b4ca36 on junior and invoice-ocr. Signed in at 2016×1139, checked
+30/50/70 splits, existing QA purchase order and unlinked invoices separately.
+Both originals opened inline and zoomed to 125%. After reload the new AZ yard
+QA-BILLPANE-1220 PDF draft matched QA TEST SUPPLIER, 12/20/2026, USD,
+QA-TEST-001, QA preview part, qty 1 at 12.50, subtotal/total 12.50, zero tax
+and shipping. No PO or unit supplied. Confirmed needs_review, local_generic,
+pdfium:4.30.0, native-table-v1, no error and no review timestamp. Remote
+provider unavailable. No order created, inventory received or bills approved.
+
+### 2026-12-20 — Remote invoice authentication check
+
+BILLPROVIDER01. Provider-only calls from the workspace using junior staging
+configuration failed HTTP 401 invalid_api_key on synthetic JPEG and PDF.
+No hosted uploads in this diagnostic step. The prior QA draft used local
+PDFium. Five provider policy tests passed. Replacement key and fresh
+signed-in staging proof remain pending.
 
 ## 2026-12-20 · Purchasing invoice review in place
 
@@ -2584,15 +2614,23 @@ through page navigation and a rejected review. The same retry key was reused
 until edits changed. Hosted save and reload remain unverified. BILLPROVIDER01
 remains separate. A repeat staging credential check returned invalid_api_key.
 
-## 2026-12-20 — Minimized Ask notification
-
-- Requested a small ready indicator that opens the completed conversation.
-- F-20261220-ASKREADY01. Local Chromium fixtures at 1440 and emulated 390 verified spinner to green check, reopening and clearing, direct report link, and no false ready state for unavailable results or failed reads. The badge belongs to the current mounted chat. No cross-tab or reload persistence. No hosted changes.
-
 ## 2026-12-20 — Ask launcher status colors
 
 - Updated design for F-20261220-ASKREADY01. The off-white launcher swaps its blue chat icon for a blue loading ring, then a blue check with a separate plain green dot. Opening the finished chat clears the dot.
 - Local Chromium at 1440 and emulated 390 verified all three states and reopening via the dot. The launcher browser suite passed 2/2 and npm run build passed. No hosted verification for this change.
+
+### Staging retest on e3d9b8d, Dec 20
+INLINEREVIEW01 verified in signed-in AZ yard Purchasing. Both QA bills stayed
+beside the unlinked PO pane through editing and original preview. Approved,
+reloaded and reopened QA-REV-PDF-1220 and QA-REV-JPG-1220 from the inbound list.
+Six PDF edits and nine JPEG edits matched the database at version 2, zero
+inventory receipts. The PDF used hosted PDFium. The initial JPEG failed
+(BILLPROVIDER01), so an isolated fixture used local Tesseract with the generic
+parser and the same JPEG bytes via the repository. Remote AI remains unverified.
+
+## 2026-12-20 — Ask notification staging check
+
+- F-20261220-ASKREADY01. Railway deployed 32f9b85. Real staging Ask configured for gpt-5.4-mini. Chromium desktop and touch emulation passed the minimized answer and inspection report paths. Desktop clicked the launcher and phone tapped the dot. Reopened messages and links matched the originating conversation and message IDs. All four cleared on read without resubmission. Both reports listed three overdue vehicles. Evidence in /tmp/asknotifyship20/verified. No physical device or individual provider trace verification.
 
 ## 2026-12-20 — Floating Ask panel
 
@@ -2655,15 +2693,23 @@ and touch-emulated 390×844 faded without a rebound. Focus restoration,
 reduced motion, draft retention and notifications passed in the Ask tests.
 Evidence in /tmp/askflicker21. No staging or physical device verification.
 
-### 2026-12-21 — Personal Reports Ask history
+## 2026-12-21 — Ask close animation on Railway staging 0a58256
 
-F-20261221-ASKSIDEBAR01. Signed-in localhost Office reopened a saved thread
-and started a blank conversation at 1440 and 390. User requested one-way
-hover motion and collapsible chat groups. Local browser fixtures verified
-the loop, reduced motion, leading pin actions without selecting a chat,
-draft preservation, failed pin recovery and per-user collapse on reload.
-Pinned chats survive the 100-recent window. Unpinning restores original
-activity order. Desktop rail stays independent of the chat scroll.
+F-20261221-ASKFLASH01 verified on signed-in desktop 1440×900 and mobile
+touch emulation 390×844. Chromium and WebKit minimize, Escape and outside
+dismissals plus Chromium live chat minimizes yielded 24 exits, 533 sampled
+frames and no opacity rebound. All 12 live AI requests returned the expected
+reports in one attempt. Quantities and units, workorder status counts,
+inspection yard switches, links, notifications and saved chats passed.
+Source records unchanged. Evidence in /tmp/flashship21 and Ask-yards-0a58256.html.
+No physical phone test.
+
+## 2026-12-21 — Ask input focus
+
+F-20261221-ASKRING01 verified locally in Chromium at 1440 and touch-emulated
+390 and 320 widths. The floating composer retains a blue rounded outer
+border with no inner shadow, border or outline. Empty and typed screenshots
+in /tmp/askring21. No deployment or physical phone test.
 
 ## 2026-12-21 · Ask pause and resume · local QA
 
@@ -2682,6 +2728,21 @@ See F-20261221-ASKPAUSE01 and F-20261221-ASKHISTORY01.
   local Chromium session at 1440×900 and touch-emulated 390×844 with a
   QA user, local API, real worker and simulated interpretation. No physical
   phone, production data, live model, staging deployment or business DB migration.
+
+## 2026-12-21 · Ask controls · Railway staging 37647d3
+
+F-20261221-ASKPAUSE01 and F-20261221-ASKHISTORY01. Railway deployment
+cfe753c3-6a96-459e-b920-aa452700be93 succeeded. Migration 237 matched the
+file SHA-256 and validated the status constraint. Pre/post status counts for
+1,582 existing runs matched before testing. The signed-in Office demo account
+used the staging AI provider and actual DEMO data. Five Chromium submissions
+across 1440×900 and 390×844 touch emulation each had one message, one Pause,
+one Resume, one worker attempt and one reply. Both widths covered an active
+resume and a minimized pause held past completion. Draft and report links
+survived. December Chino workorders matched SQL (11 closed, 1 accepted,
+1 in progress, 1 open). Pomona stock matched DEMO-FS19915, 2 ea.
+Evidence in /tmp/shippause21/{live,cross/live,quick/live,before,after}.
+No physical phone or production test.
 
 ## 2026-12-21 · Reports Ask composer · local Chromium
 
@@ -2702,6 +2763,146 @@ report. The 54px bars matched except for inherited font stacks and arrow
 sizes. New rendered icon and font checks failed then passed in both views.
 node --test --test-name-pattern='Reports Ask occupies|floating Ask keeps' frontend/src/app/ask-assistant.browser.test.js frontend/src/features/ask/ask-chat-layout.browser.test.js
 See /tmp/shipbar21/{live,red,green}. Follow-up style change verified locally.
+
+### Ask staging verification · 2026-12-21 · 66f9b83
+
+F-20261221-ASKPILL01 fixed on Railway staging deployment 08299b09-f22d-4936-8fe6-ac6d52c65ecb.
+Chromium 1440×900 and touch emulation 390×844, Office DEMO. Both views
+matched on measured empty and typed styles including 20px SVG, system font,
+44px button, 54px bar, single blue border. Width followed available space.
+All four fresh AI submissions had one worker attempt and one published
+reply after pause/resume. Reports opened and matched underlying SQL rows
+(Chino December workorders 14, Pomona stock DEMO-FS19915 2). Floating
+minimize/reopen preserved drafts and held results. No physical device.
+Evidence /tmp/shipbar21/final/{live,compare.py,deploy} and screenshots.
+
+## 2026-12-21 · Staging 66f9b83 · full Ask and Reports checks
+
+Signed-in staging Office and Admin DEMO, live provider, Chromium 1440×900
+and touch-emulated 390×844. 32 capabilities × 2 views × 2 widths. Each of
+128 fresh chats had a single submission, worker attempt and reply. 122 passed
+first time. Five clarifications and one shortened date range. Reports Ask
+31/32 on each width, floating Ask 29/32 desktop and 31/32 mobile.
+See F-20261215-ASKARCHIVE01, F-20261220-ASKJOBYARD01 and F-20261221-ASKMONTH01.
+Separate 14 additional requests included four company archive access errors,
+four successful floating archive queries, four matching combined repair
+breakdowns and two successful workorder rechecks. All nine standard views
+checked at both widths. Database checks used read-only staging snapshots.
+No wrong numerical result found among the 123 initial reports. Dec 1–21
+purchase tables, charts and metrics matched the full month in this data.
+No physical device, export or exhaustive permission and filter testing.
+Scripts and captures in /tmp/fullask21, including go.mjs, native.mjs,
+rich.mjs, attempt.mjs, check, native.py, partsNative.py, verified and shots.
+
+## 2026-12-21 — Staging Ask retest, c659dd6 then 5636c3d
+
+First run 126/128. Added regression cases for explicit inspection counts
+by yard and daily direct receipts. Both failed before the follow-up and
+passed after. Final Railway 214bd927, live GPT-5.4 mini, staging demo data,
+Chromium 1440×900 and touch 390×844. Reports Ask 64/64, floating mobile
+32/32, floating desktop 31/32. The first available stock request failed
+with ASK_PROVIDER_INVALID. Separate identical fresh prompt succeeded and
+is excluded. 14 supplemental cases passed and all nine standard views
+checked at each width. Compared source records, scopes, periods, rendered
+reports, links and attempt counts. No physical phone or exhaustive filters.
+Evidence /tmp/fixthree21 and /tmp/fixthree21b, including verified, attempt.log,
+native-verify, shots and probe. Local post-deployment record only.
+
+## 2026-12-21 — Staging 7536a6d available stock
+
+F-20261221-ASKAVAILPROVIDER01 passed all four fresh cases after 6a14eab
+and 7536a6d. Staging GPT-5.4 mini, 1440×900 and 390×844 touch Chromium.
+127/128 first attempts. F-20261221-ASKMONTH01 reopened for unit cost.
+Nine standard views at each width and 14 additional comparisons verified.
+Four combined reports had different row ordering from a standalone cost
+report. Full rows matched by ID. See /tmp/avail21b/verified, verified-id
+and native-verify. No physical devices tested. A local 1440px chart focus
+test timed out once, then passed alone and in the rerun (367 pass, 19 skip).
+
+## 2026-12-21 — Ask answer visibility, ASKANSWER01
+
+User screenshot and local Chromium desktop fixture show title-only chat
+when a report contains the amount. Opening saved QA history displayed
+the pane without a click on View report. Back left no amount in chat.
+Localhost:4173 required sign-in. No signed-in query or persistence check.
+Requested simpler answers. Inline presentation remains unimplemented.
+
+## 2026-12-22 — Ask cross-surface baseline, F-20261221-ASKANSWER01
+
+Current local source. Chromium saved-history replay using the first 13
+lines of ask-workspace.browser.test.js harness with variant switched
+between workspace and panel, mapping Dec 21 /tmp/avail21b/runs outputs
+to assistant messages. 128/128 title-only first paragraphs. No new
+staging calls. Localhost:4173 /api/ask/context returned 401, no signed-in
+live provider check. explicitRecordQuery resolved “list purchase orders
+this month” for Dec 1–22 but returned null for “show me purchases this
+month” (fallback still possible). Low stock and overdue clarification
+probes returned rule choices. No new design implemented.
+node --test --test-concurrency=3 frontend/src/features/ask/*browser.test.js frontend/src/app/ask-assistant.browser.test.js src/server/modules/ask/*.test.js
+285 pass, 19 skipped. node --env-file=.env scripts/qa/run-ask-integration.js
+66 pass, no skips, disposable PostgreSQL including saved results, permission
+checks and export. Logs /tmp/ask-plan22-19170.log and /tmp/ask-plan-db22-*.log.
+
+## 2026-12-22 — Answer-first Ask, F-20261221-ASKANSWER01 / F-20261221-ASKMONTH01
+
+Local branch codex/developer-integration, dirty checkout based on 2694feeed.
+Disposable loopback PostgreSQL and Chromium at 127.0.0.1:42837 with isolated
+cookie prefix and QA admin. Original localhost:4173 and inventory untouched.
+Initial UI smoke sent purchase typo and workorder-count questions through
+both surfaces at 1440 and 390. Separate 49-question authenticated API run
+used a seeded supplier and seven POs. All 32 analytics plans selected the
+expected metric. 15 record queries returned a result or an empty state.
+Parts and vehicle histories asked for the part or unit. The analytics
+dataset was sparse. The 49 requests ran once, not four separate times.
+Named December 2026 unit cost covered Dec 1–31. Staging retest outstanding.
+
+Final built client reopened all 49 saved chats via History on both surfaces
+at 1440 and 390 (196 checks), expanded the purchase list, and exercised
+Make a report and Back whenever a report or record result existed.
+Also replayed 128 populated Dec 21 saved analytics snapshots with intercepted
+history responses, 32 per surface/width. Checked visible answer, no automatic
+pane, no horizontal overflow. Browser fixtures additionally cover 320px.
+Actual hosted provider output can vary. No production, hosted deployment or
+physical phone tested. Evidence in /tmp/askinline.c5t1FL (matrix.log,
+follow2.log, replayed2.log, live*.json, saved*.json and screenshots).
+Snapshot projection adds no model or database round trip. Local timing over
+1280 formatter calls measured about 0.04 ms p95, not end-to-end latency.
+PO search uses order creation, supplier and number. Received amounts remain
+separate from order commitments, payments and supplier bills.
+
+RED and GREEN commands (local working directory at repository root)
+- node --test --test-name-pattern='inline answers|ordinary purchases|worker persists the answer' frontend/src/features/ask/ask-workspace.browser.test.js src/server/modules/ask/ask-worker.test.js
+  Eight original failures in /tmp/ask22red then eight passes /tmp/ask22green.
+- node --test src/server/modules/ask/ask-inline*.test.js
+  RED /tmp/ask22red2 and /tmp/ask22red3 for projection, ranking and history.
+  An additional archive-only fixture reproduced missing date evidence.
+- node --test src/server/modules/ask/ask-{provider,record-query}.test.js
+  Purchase typo, report followup and month regressions in /tmp/askintent-red.log,
+  /tmp/askintent-record-red.log. 60 list paraphrases cover six local periods.
+- node --test --test-name-pattern='explicit report opens on completion' frontend/src/features/ask/ask-workspace.browser.test.js
+  4 failures then 4 passes, including explicit refusal of a report.
+- node --test --test-name-pattern='usage dollars show cents' frontend/src/features/ask/ask-report-layout.browser.test.js
+  Adjacent tooltip intercepted hover in /tmp/askhoverred. Passed after fix.
+- npm run test:ask:db (67 passed, 0 skipped) includes access revocation, history,
+  report persistence, purchase date boundaries, sharing, pinning and export.
+- npm run build -- --outDir /tmp/askinline.c5t1FL/frontend/dist --emptyOutDir passed.
+- node --test --test-concurrency=3 frontend/src/app/ask-assistant.browser.test.js frontend/src/features/ask/*.test.js src/server/modules/ask/*.test.js frontend/src/features/reports/*browser.test.js
+  Initial hover failure and history fixture mismatches retained in
+  /tmp/ask22verified{,2}.log. Updated the mock history to supply record,
+  completion date, source and status as the historical query does.
+  Final independent rerun /tmp/ask22verified3.log 359 passed, 0 failed,
+  19 gated skips. DB suite above ran separately. No changes to the running
+  4173 app. Temporary test app stopped and disposable database dropped.
+
+### 2026-12-21 — Personal Reports Ask history
+
+F-20261221-ASKSIDEBAR01. Signed-in localhost Office reopened a saved thread
+and started a blank conversation at 1440 and 390. User requested one-way
+hover motion and collapsible chat groups. Local browser fixtures verified
+the loop, reduced motion, leading pin actions without selecting a chat,
+draft preservation, failed pin recovery and per-user collapse on reload.
+Pinned chats survive the 100-recent window. Unpinning restores original
+activity order. Desktop rail stays independent of the chat scroll.
 
 ## 2026-12-21 · Ask explicit scope and month regression
 

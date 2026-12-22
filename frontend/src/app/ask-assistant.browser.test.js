@@ -139,7 +139,7 @@ test('global Ask opens without navigating away, restores focus and fits desktop 
           ? {id:'u',runId:'unavailableJob',role:'assistant',text:'Unavailable',result:{type:'unavailable'}}
           : sends===1
           ? {id:'a',runId:'job',role:'assistant',text:'Three inspections due'}
-          : {id:'report',runId:'reportJob',role:'assistant',text:'Inspection summary',result:{type:'report',report:{title:'Due inspections',scope:{locations:[{name:'Chino shop'}],period:{from:'2026-12-01',to:'2026-12-31'}},metrics:[],tables:[],charts:[]}}}]:[]}}));
+          : {id:'report',runId:'reportJob',role:'assistant',text:'Inspection summary',result:{type:'report',report:{title:'Due inspections',scope:{locations:[{name:'Chino shop'}],period:{from:'2026-12-01',to:'2026-12-31'}},metrics:[{id:'inspection_due_count',label:'Due inspections',value:'7',unit:'inspections'}],tables:[],charts:[]}}}]:[]}}));
         await page.route('**/api/ask/runs/job', r=>r.fulfill({json:{run:run()}}));
         const actions=[];
         for(const action of ['pause','resume']) {
@@ -233,7 +233,8 @@ test('global Ask opens without navigating away, restores focus and fits desktop 
         assert.equal(await launcher.locator(':scope > svg').count(),1);
         assert.match(await launcher.getAttribute('title'),/Report ready/);
         if (width===390) await badge.tap(); else await badge.click();
-        await dialog.getByText('Inspection summary').waitFor();
+        await dialog.locator('.ask-inline-summary').filter({hasText:/7 inspections/}).waitFor();
+        assert.equal(await dialog.locator('.ask-report-pane').count(),0);
         await dialog.locator('.ask-messages').getByText('Chino shop · 2026-12-01 – 2026-12-31',{exact:true}).waitFor();
         await dialog.getByRole('link',{name:'Open report'}).click();
         await dialog.getByText('Due inspections',{exact:true}).first().waitFor();

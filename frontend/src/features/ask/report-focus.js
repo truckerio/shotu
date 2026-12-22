@@ -1,3 +1,10 @@
+// Keep setup and completion aligned, including explicit requests to skip a report.
+export function requestsReport(text) {
+  return /\breports?\b/i.test(text) &&
+    !/\b(?:without|no|avoid|skip|instead of|do not|don't|don’t|not)\b[^.!?]*\breports?\b/i.test(text) &&
+    !/^(?:which|why|how (?:do|to)|help)\b/i.test(text.trim());
+}
+
 // Only interrupt broad requests; explicit measures and record lookups proceed.
 export function reportFocus(text, { role, allShops } = {}) {
   if (role && !["admin", "office"].includes(role)) return null;
@@ -11,21 +18,10 @@ export function reportFocus(text, { role, allShops } = {}) {
     .replace(
       / (?:for |in |during )?(?:today|yesterday|(?:this|last|previous|past) (?:\d+ )?(?:weeks?|months?|quarters?|years?|days?)|(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)(?: \d{4})?|\d{4})$/i,
       "",
-    )
-    .replace(
-      /^what (?:did (?:we|i) (?:purchase|buy)|have (?:we|i) (?:purchased|bought))$/i,
-      "purchases",
-    )
-    .replace(/^what (?:are|were) (?:my|our) /i, "");
+    );
+  if (!requestsReport(input)) return null;
   if (
     /\b(how|help|why|find|which|who|what|list|by|top|most|highest|lowest|quantity|value|amount|count|price per|compare|trend|total|average|status|overdue|low[- ]stock|spend|spent|unpaid|due|(?:PO|WO|INV)[- ]?\d+|(?:for|from) (?:supplier|customer|vehicle|unit|part|invoice|workorder) [a-z0-9]+|on hand|available)\b/i.test(
-      input,
-    )
-  )
-    return null;
-  if (
-    !/\breports?\b/i.test(input) &&
-    !/^(?:(?:show|give)(?: me)? )?(?:my |our |all )?(?:purchases|purchasing|invoices|collections|payments|work ?orders|inspections|repairs|stock|inventory|service plans|fills|direct receipts|service history|labor|parts usage)$/i.test(
       input,
     )
   )

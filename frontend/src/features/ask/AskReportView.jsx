@@ -71,7 +71,7 @@ function ServiceOrderSource({ identity, label, runId }) {
   </>;
 }
 
-function RecordSource({ item, label, runId }) {
+export function RecordSource({ item, label, runId }) {
   const [pending, setPending] = useState(false), [error, setError] = useState("");
   const navigation = recordSourceNavigation(item.target);
   if (item.target?.kind === "odoo_service_order") {

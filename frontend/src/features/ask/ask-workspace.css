@@ -339,3 +339,23 @@
   .ask-conversation:has(.ask-focus) .ask-messages { padding-block:0; min-height:64px; }
   .ask-overview .reports-chart > ol { max-height: min(48dvh,380px); }
 }
+
+/* Keep answers readable at the actual chat width, including the floating panel. */
+.ask-message--assistant { min-width:0; overflow-wrap:anywhere; }
+.ask-message .ask-inline-summary { color:#20252a; font-weight:500; }
+.ask-message .ask-inline-warning { color:#745014; font-size:.875rem; line-height:1.4; }
+.ask-inline-trend { display:block; width:min(100%,240px); margin:12px 0; color:#0667c8; }
+.ask-inline-table { width:100%; table-layout:fixed; border-collapse:collapse; margin:8px 0; font-size:.875rem; line-height:1.4; font-variant-numeric:tabular-nums; }
+.ask-inline-table :is(th,td) { text-align:left; padding:8px 4px; border-bottom:1px solid #e5e7eb; vertical-align:top; white-space:normal; overflow-wrap:anywhere; }
+.ask-inline-table th { color:#515c66; font-weight:500; }
+.ask-inline-table :is(th,td):last-child { text-align:right; }
+.ask-message .ask-inline-more { color:#005ebd; min-height:44px; padding:0 6px; border:0; background:none; cursor:pointer; }
+.ask-message .ask-inline-more:hover { text-decoration:underline; }
+.ask-message--assistant { container-type:inline-size; }
+.ask-inline-summary a, .ask-inline-table a { color:#005ebd; text-decoration:underline; text-underline-offset:3px; }
+@container (max-width: 460px) {
+  .ask-inline-table[data-wide="true"] thead { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+  .ask-inline-table[data-wide="true"] tr { display:block; padding-block:8px; border-bottom:1px solid #e5e7eb; }
+  .ask-inline-table[data-wide="true"] td { display:flex; justify-content:space-between; gap:10px; text-align:right; padding:3px 0; border:0; }
+  .ask-inline-table[data-wide="true"] td::before { content:attr(data-label); color:#535961; text-align:left; }
+}

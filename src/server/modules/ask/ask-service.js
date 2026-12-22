@@ -196,6 +196,24 @@ export async function executeAskQuestion(run,context,dependencies={}) {
   const latest=run.input_context?.latest || null;
   const currencyPlan=latest?.type==='clarification' && latest.pending?.requiredField==='currency' ? latest.pending.accessPlan : null;
   const prior=currencyPlan || run.input_context?.priorPlan || null;
+  const reportFollowup=!run.choiceId && !dependencies.sharedReportLocations &&
+    /^(?:(?:make|create|generate|build|show)(?: me)? (?:a|the) report(?: (?:on|for|from|of|about) (?:it|this|that|these results|this data))?|turn (?:it|this|that) into a report)[.!?]?$/i.test(run.text.trim());
+  if (reportFollowup && latest?.type==='report' && latest.plan) {
+    // This request changes only presentation. Reauthorize the exact latest
+    // plan before refreshing, including all filters, locations and dates.
+    const plan=latest.plan;
+    await authorizeConversation(run,context,{...dependencies,financial:true,plans:[plan]});
+    const report=await readSavedAskReport(plan,run.companyId,context,dependencies);
+    return report.type==='unavailable' ? report : {type:'report',text:report.title || 'Report ready.',sources:report.sources || [],plan,report};
+  }
+  if (reportFollowup && latest?.type==='record_lookup') {
+    for (const access of recordAuthorization(latest)) await authorizeAskRecordResult(access,scope,context,dependencies);
+    const saved=latest.recordQuery;
+    const query=parseRecordQuery(saved) || (saved?.kind==='customer' && parseRecordQuery({...saved,mode:'list',customer:null}));
+    if (!query) return {type:'unavailable',text:'That record lookup is no longer available.',sources:[]};
+    const retainedScope={...scope,locationIds:latest.recordAccess?.locationIds || scope.locationIds};
+    return lookupRequestedRecords(query,{scope:retainedScope,requested:latest.recordAccess?.locationScope==='requested'},context,dependencies,latest.recordSelection);
+  }
   const currencyAnswer=currencyPlan && !run.choiceId && /^(?:(?:use|in)\s+)?([a-z]{3})(?:\s+please)?[.!]?$/i.exec(run.text.trim());
   if(currencyAnswer) {
     await authorizeConversation(run,context,{...dependencies,financial:true,plans:[currencyPlan]});

@@ -129,8 +129,12 @@ export function ChartPreview({ preview, chart, formatValue, onPointAction, compa
       if (!box.width || box.bottom < 0 || box.top > innerHeight) { preview.clear(); return; }
       const { offsetWidth: w, offsetHeight: h } = card;
       const x = box.left + state.x * box.width;
-      const above = box.top - h - 8;
-      const below = box.bottom + 8;
+      // A floating preview over the previous bar traps the pointer when
+      // moving between categories. Prefer space outside the whole list.
+      const list = state.target.matches('.chart-bar-row') ? state.target.closest('ol')?.getBoundingClientRect() : null;
+      const bounds = list && (list.top >= h + 16 || list.bottom + h + 16 <= innerHeight) ? list : box;
+      const above = bounds.top - h - 8;
+      const below = bounds.bottom + 8;
       const top = above >= 8 ? above : below + h < innerHeight ? below : Math.max(8, innerHeight - h - 8);
       card.style.left = Math.max(8, Math.min(innerWidth - w - 8, x - w / 2)) + "px";
       card.style.top = top + "px";

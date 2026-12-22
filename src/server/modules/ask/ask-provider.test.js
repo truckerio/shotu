@@ -445,3 +445,40 @@ test('extra filters, yard attribution and partial months remain on the general p
     assert.equal(result.intent,'help',question);
   }
 });
+
+test('named month unit cost uses full calendar month and explicit currency before any date clarification',async()=>{
+ const period={from:'2026-12-01',to:'2026-12-21'};
+ for(const [prefix,metric] of [['received','received_unit_cost'],['minimum received','received_min_unit_cost'],['maximum received','received_max_unit_cost']]) {
+  const question=`Show ${prefix} unit cost by part at Chino shop in December 2026 in USD`;
+  const result=await interpretAsk({question,period},{
+   env:{OPENAI_API_KEY:'test'},fetchImpl:async(_url,request)=>{
+    const scope={entitySearch:[],period,currency:null,clarification:'Which dates?',comparisonPeriod:null,order:null};
+    const schema=JSON.parse(request.body).text.format.schema;
+    const output=schema.properties.intent ? {intent:{type:'report',...scope,metrics:[metric],groupBy:['part'],assetType:null}} : scope;
+    return new Response(JSON.stringify({output_text:JSON.stringify(output)}));
+   },
+  });
+  assert.deepEqual(result.period,{from:'2026-12-01',to:'2026-12-31'});
+  assert.equal(result.clarification,null);
+  assert.equal(result.currency,'USD');
+  assert.deepEqual(result.metrics,[metric]);
+  assert.deepEqual(result.entitySearch,[{kind:'location',text:'Chino shop'}]);
+ }
+});
+
+test('unit cost with explicit partial dates and additional filters stays on the full planner',async()=>{
+ for(const question of [
+  'Show received unit cost by part at Chino shop in December 2026 through December 15 in USD',
+  'Show received unit cost by part at Chino shop in December 2026 for supplier ABC in USD',
+ ]) {
+  const period={from:'2026-12-01',to:'2026-12-15'};
+  const result=await interpretAsk({question,period},{
+   env:{OPENAI_API_KEY:'test'},fetchImpl:async(_url,request)=>{
+    assert.ok(JSON.parse(request.body).text.format.schema.properties.intent);
+    return new Response(JSON.stringify({output_text:JSON.stringify({intent:{type:'report',metrics:['received_unit_cost'],groupBy:['part'],period,currency:'USD',entitySearch:[{kind:'supplier',text:'ABC'}],comparisonPeriod:null,assetType:null,order:null,clarification:null}})}));
+   },
+  });
+  assert.deepEqual(result.period,period);
+  assert.deepEqual(result.entitySearch,[{kind:'supplier',text:'ABC'}]);
+ }
+});

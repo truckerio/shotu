@@ -42,3 +42,15 @@ test('provider setup failures give actionable safe guidance without exposing pro
   });
   assert.deepEqual(failure,{code:'ASK_PROVIDER_CONFIGURATION',message:'Ask needs an admin to check its setup.'});
 });
+
+test('worker persists the answer alongside the original authorized snapshot', async () => {
+  const report={title:'Recorded usage',metrics:[{id:'consumed_quantity',value:'12.50',label:'Usage',unit:'gal'}],tables:[],charts:[]};
+  let saved;
+  await processAskRun({ownerId:'owner',text:'How much did we use?'},{
+    currentContext:async()=>({actor:{id:'owner'}}),authorize:async()=>{},
+    interpret:async()=>({type:'report',text:report.title,report}),
+    finish:async(id,lease,result)=>{saved=result},fail:async()=>assert.fail('unexpected failure')
+  });
+  assert.match(saved.text,/12\.5.*gal/);
+  assert.deepEqual(saved.report,report);
+});

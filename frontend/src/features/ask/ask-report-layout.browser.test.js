@@ -231,7 +231,7 @@ test('grouped prices keep unit rankings and incomplete coverage above all detail
   await page.setViewportSize({width:390,height:844});
   await page.setViewportSize({width:1366,height:768});
   await page.locator('.ask-history-rail').waitFor({state:'attached'});
-  assert.ok(await page.getByRole('button',{name:'New chat',exact:true}).isVisible());
+  assert.ok(await page.getByRole('button',{name:'New conversation',exact:true}).isVisible());
   assert.ok(await page.getByRole('navigation',{name:'Conversation history'}).isVisible());
   const unavailable=page.locator('.chart-bar-row').filter({hasText:'Filter 100'});
   await unavailable.press('Enter');
@@ -428,7 +428,12 @@ test('usage dollars show cents on the summary, chart, tooltip, highlight and tab
         assert.match(await region.locator('.report-highlights').innerText(), /USD 353\.50\b/);
         assert.match(await region.locator('.ask-table').innerText(), /USD 224\.00\b/);
         assert.doesNotMatch(await region.innerText(), /USD \d+\.\d{3}/);
-        if (width===390) await bar.tap(); else await bar.hover();
+        if (width===390) await bar.tap();
+        else {
+          await region.locator('.chart-bar-row').last().hover({timeout:2500});
+          assert.equal(await page.getByRole('tooltip').locator('strong').first().innerText(),'USD 353.50');
+          await bar.hover({timeout:2500});
+        }
         assert.equal(await page.getByRole('tooltip').locator('strong').first().innerText({timeout:3000}),'USD 224.00');
       } finally { await page.close(); }
     }

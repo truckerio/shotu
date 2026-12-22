@@ -88,7 +88,7 @@ test("Ask guides natural questions and limits archive choices to company admins 
         id,
       );
     }
-    await ask("What did we purchase last month?");
+    await ask("Purchase report last month");
     const waitForMessage = () =>
       page.waitForResponse((response) => response.url().endsWith("/messages"));
     await Promise.all([
@@ -99,7 +99,7 @@ test("Ask guides natural questions and limits archive choices to company admins 
     await show("c", ["1"]);
     await Promise.all([waitForMessage(), ask("Purchase report")]);
     assert.deepEqual(sent, [
-      "What did we purchase last month? — show received purchase quantity by part",
+      "Purchase report last month — show received purchase quantity by part",
       "Purchase report",
     ]);
   } finally {

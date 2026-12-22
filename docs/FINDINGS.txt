@@ -1,5 +1,5 @@
 WORKORDER GENERATOR — FINDINGS AND FIXED HISTORY
-Updated: 2026-12-21 America/Los_Angeles
+Updated: 2026-12-22 America/Los_Angeles
 
 Purpose: one durable record of what is wrong, why it matters, the evidence,
 what changed, and what is actually verified. Read rules.md before updating.
@@ -9,115 +9,18 @@ Fixed history retains the original ID and evidence. Reopen an ID if it returns.
 OPEN FINDINGS
 =============
 
-F-20261221-ASKAVAILPROVIDER01 — Available stock provider failure
-Open Dec 21 staging 5636c3d. Desktop floating Ask, Office, 1440×900.
-"show current available stock by part at Chino shop" returned
-ASK_PROVIDER_INVALID, one worker attempt and zero replies. Distinct from
-ASKAVAIL01's echoed question. An independent fresh chat with identical
-wording returned 17 ea and 18.5 gal as did all three other first cases.
-Investigate provider validation for explicit location wording. Cause unknown.
-Evidence /tmp/fixthree21b/{runs,probe/runs}/stock_available-floating-1440.json
-and attempt.log. Original failure counted.
-
-Update on 6a14eab. Desktop floating Ask named-shop probe returned 17 ea
-and 18.5 gal in one submission. In Reports Ask with Chino selected, 390px,
-"show current available stock by part" asked whether to group by yard.
-Evidence /tmp/avail21/runs/stock_available-reports-390.json. Preserve the
-selected scope without inventing a location. Both no-suffix regressions
-failed before this extension. Deployment and live verification pending.
-
-Awaiting verification. Named-shop available stock lacked the explicit
-current snapshot route used by on-hand stock. Preserve metric, part grouping,
-shop and shop date on conflicting scope and token cutoff. Exact historic
-provider payload unavailable. No fallback on refusals or HTTP errors.
-node --test src/server/modules/ask/ask-provider.test.js failed two new
-cases before the change and passed 39/39 afterward. See /tmp/avail21.
-
-F-20261221-ASKINSPECTCOUNT01 — Explicit inspection count sometimes asks for the report
-Open Dec 21 on staging c659dd6. Office, 390×844 touch Chromium, floating
-Ask. "show inspection count by yard at Chino shop in December 2026"
-returned "Which records or report should I use to answer that data question?"
-A separate fresh chat with identical wording returned the expected six.
-Count the first as failed. The prompt already specifies metric, grouping,
-shop and period. Cause unconfirmed. Distinct from overdue inspections.
-Evidence /tmp/fixthree21/{runs,probe/runs}/inspection_count-floating-390.json.
-
-F-20261221-ASKMONTH01 — Direct receipt variant
-Dec 21 staging c659dd6. The original purchase prompt passed at both sizes
-in both chats, but desktop floating "show direct received value by day
-at Chino shop in December 2026" used Dec 1–21 instead of Dec 1–31.
-USD 65 still agreed. Preserve both metric and calendar period.
-Evidence /tmp/fixthree21/runs/direct_received_value-floating-1440.json.
-
-F-20261215-ASKARCHIVE01 — Reopened Dec 21 on staging 66f9b83
-Admin, December 2026, company archive. Four of eight first requests
-specifying "across all yards" prompted for clarification. The archive lacks
-yard attribution. For "the whole company" both Odoo reports worked in
-floating Ask on both widths but Reports Ask failed all four with
-ASK_ACCESS_REVOKED. Reports started with one shop selected. Investigate
-scope selection and authorization messaging without weakening access checks.
-Evidence /tmp/fullask21/{runs,extra/runs}/odoo*. Prior history retained.
-
-F-20261220-ASKJOBYARD01 — Reopened Dec 21 on staging 66f9b83
-Desktop floating Ask asked which report for "show workorder count by status
-at Chino shop in December 2026". Same wording in a new conversation and
-the original explicit creation question both returned the correct 14.
-Investigate the alternate wording and intermittent interpretation.
-Evidence /tmp/fullask21/{runs,recheck/runs}/workorder_count-floating-1440.json.
-
-F-20261221-ASKMONTH01 — Inconsistent December purchase period
-Open Dec 21 staging 66f9b83. "show received purchase value by day at Chino
-shop in December 2026" used Dec 1–21 on mobile floating Ask, Dec 1–31 on
-desktop. Both returned USD 2,174 from identical Dec 6 rows. The period
-difference could affect comparisons. Check named month handling separately
-from month-to-date. Evidence /tmp/fullask21/runs/received_value-floating-*.json.
-
-Dec 21 follow-up for ASKARCHIVE01, ASKJOBYARD01 and ASKMONTH01.
-Fixed locally, awaiting staging verification. Explicit archive reports use
-the authorized set of active yards with existing role and scope checks.
-Ask preserves the selected report, grouping and calendar month for explicit
-workorder counts and daily received purchase values. See journal for tests.
-
-F-20261220-INLINEREVIEW01 — Review invoice lost the purchase order comparison
-Awaiting verification on staging. Dec 20, 2026. Staging QA-BILLPANE-1220.pdf
-opened a separate review workspace with no purchasing panes. The draft button
-routed through onOpenInvoice. Expected a stable invoice sheet and left pane.
-Local change keeps that article mounted and uses the same paper editor for
-embedded draft links. Approval still goes through the existing review service.
-From frontend/src/features/inventory run
-node --test --test-name-pattern='Review invoice edits' inventory-viewport.browser.test.js
-RED opened a separate workspace. GREEN preserved the sheet, corrections during
-preview, discard and the reviewed response with one review POST. The direct
-PDF fixture also exercised paging and rejection/retry. Local mocked HTTP only.
-node --test frontend/src/features/{inventory,office}/*.test.js passed 418/418.
-npm run build passed. Both tests are discovered by npm run test:unit.
-Next verify on deployed staging with a disposable draft and reload after save.
-
-F-20261220-BILLPANE01 — Purchasing bill blends into pane and original leaves context
-Open for PDF after staging retest. Dec 20 user screenshot and local Chromium QA.
-Unbounded grid sheet measured 963px with 14px margins at 2016px. The original
-link targeted _blank. Centered white paper now caps at 720px on shaded pane.
-View original toggles shared viewer in place so operators can return to totals.
-RED 2/2 before and GREEN 2/2 after with
-node --test --test-name-pattern='supplier bill|View original' frontend/src/features/inventory/inventory-viewport.browser.test.js
-Local QA image decoded in one tab. Widths 2016/1366/390/320 fit. Dec 20 staging f48e981 deployed,
-retested signed in on descendant 263f740. Image (4).jpeg decoded 900x1200,
-zoom 125%, same tab, Back restored 3,717.24. Equal 17.38px margins.
-QA-BILLPANE-1220.pdf showed only Open the uploaded PDF in the viewer.
-Downloaded original matched fixture byte for byte. InvoiceDocumentViewer
-uses object, blocked by deployed CSP object-src 'none'. Need inline renderer
-compatible with current policy and PDF regression before closing.
-Dec 20 local follow-up, awaiting staging verification. User reported the 720px
-sheet still too wide at 2016×1139 and the left order or unlinked card stretched.
-Both sides now cap at 540px with matching surrounds and minimum portrait height
-for documents. Confirmed RED at 720px invoice and 564.59px PO. Updated
-node --test frontend/src/features/inventory/inventory-viewport.browser.test.js
-passed divider extremes and mobile checks. Unlinked RED not isolated.
-node --test frontend/src/features/office/invoice-pdf.browser.test.js failed
-before the change and passed after replacing the object with lazy PDF.js.
-Verified two page colors, paging, bad PDF error and return with production CSP.
-Local minified Chromium fixture rendered the exact downloaded QA PDF at
-1855×2400 pixels, including its 12.50 total. No deployed retest yet.
+F-20261221-ASKMONTH01 — Reopened for unit cost by part
+Dec 22 local fix awaiting hosted retest. Exact named-month unit-price
+prompts now preserve calendar boundaries and explicit currency. Regression
+failed before fix and passed after, including explicit partial-date negatives.
+Local authenticated plan for received_unit_cost had Dec 1–31. No staging
+retest or deployment. See Dec 22 workflow journal for commands.
+Dec 21 staging 7536a6d. Desktop floating Ask asked for the date range on
+"show received unit cost by part at Chino shop in December 2026 in USD".
+Repeating December 2026 returned Dec 1–21, not Dec 1–31. All six prices
+matched the full month. One extra submission and inconsistent period.
+Investigate named month handling for unit costs without overriding explicit
+partial dates. /tmp/avail21b/runs/received_unit_cost-floating-1440.json.
 
 F-20261220-BILLPROVIDER01 — Staging invoice extraction unavailable for QA PDF
 Open Dec 20 on 263f740. AZ yard QA-BILLPANE-1220.pdf retained as failed.
@@ -131,6 +34,23 @@ node --test --test-name-pattern='native PDF retries' src/server/modules/invoice-
 failed before and passed after. Provider error simulated. Staging key variable
 present, validity and actual fast-path selection unconfirmed. No credentials
 changed. Retest with new QA extraction after delivery.
+Dec 20 follow-up. Fresh submission failed on 03666f6. After 5b4ca36
+PDF text recovery passed (PDFRANGE01). Remote provider still unavailable,
+as confirmed by extraction warning. Check provider credentials/config
+separately. No key changes or remote success claim. Two failed attempts
+remain in AZ yard history alongside the successful unapproved QA draft.
+Dec 20 2026 dedicated authentication diagnosis, staging junior 5b4ca36.
+Remote policy enabled and invoice key present. A minimal Responses request
+and isolated app provider calls with synthetic JPEG and PDF, using trimmed
+staging settings against the approved OpenAI endpoint, all returned HTTP 401
+invalid_api_key. Both calls mapped to provider_not_configured. No fallback
+used for these probes. No secret, review or receipt changes. Replace the
+dedicated staging invoice key securely, deploy and retest signed in. Require
+provider response ID, positive token usage and source-matched fields on both.
+
+Dec 20 staging e3d9b8d QA-AI-IMAGE-1220.jpg failed provider_not_configured.
+The original failed run was preserved. Separate local OCR QA review evidence
+under INLINEREVIEW01 does not verify hosted JPEG extraction.
 
 F-20261215-PINUUIDTEST01 — Pinned-report test looks for digits in the entire response
 Status: Open test reliability concern. Staging Excel candidate verification,
@@ -461,42 +381,6 @@ and wider offline workflow guidance. Unknown workflows still clarify safely.
 FIXED HISTORY
 =============
 
-F-20261221-ASKPILL01 — Reports Ask composer diverged from floating Ask
-Fixed locally Dec 21. The panel-only arrow and CSS left Reports with text,
-an 18px radius and competing textarea focus styles (2px outline plus 3px
-shadow). Shared the arrow, 44px circular control, pill and outer focus
-border across both surfaces. Related floating fix F-20261221-ASKRING01.
-Regression failed before at all four widths and passed after. See
-/tmp/askpill21/{red,all,stagetest2} and workflow journal. Not deployed.
-Reopened Dec 21 on staging f0405d7. Arrow SVG was 24px in Reports and
-20px in floating Ask, with different inherited font stacks. Both 44px
-controls worked. Fixed locally by sharing a 20px SVG rule and system font.
-Five rendered regressions failed before and passed after. See journal.
-
-F-20261221-ASKPAUSE01 — Ask had no reversible pause or scoped report link
-Fixed locally Dec 21. The inline Cancel discarded work. The composer now swaps
-Send, Pause and Resume. Paused jobs wait or hold in-flight output until authorized
-resume. Report links identify yard and period when available. Browser regressions
-failed on missing Pause and scope, then passed. Database regressions failed on
-missing pause behavior, then passed. See /tmp/askpause21/{red,resultred,dbred,all2,racegreen}.
-Requires migration 237. No staging or live AI verification.
-
-F-20261221-ASKHISTORY01 — A reply could be missed during history refresh
-Fixed locally Dec 21. Reading messages before runs could leave a terminal run
-without a visible reply and stop polling. Read runs first and reconcile replies
-published between reads. The interleaved database regression failed before
-and passed after with one reply from two simultaneous resume attempts.
-See /tmp/askpause21/{racered,racegreen} and the journal for commands.
-
-F-20261221-ASKRING01 — Double focus ring on floating Ask
-Fixed locally Dec 21. Browser regression in /tmp/askring21/red reproduced the
-shared 3px textarea shadow overlapping the rounded bar. Scoped box-shadow: none to
-the floating Ask textarea. Outer focus border retained. Running
-node --test --test-name-pattern='floating Ask keeps' frontend/src/app/ask-assistant.browser.test.js
-failed on the 3px shadow before and passed afterward at 1440, 390 and 320.
-All 96 passed with node --test frontend/src/app/ask-assistant.browser.test.js frontend/src/features/ask/*.test.js.
-Local Chromium only. See /tmp/askring21/{red,green,all}.
-
 F-20261221-ASKSIDEBAR01 — Chat history reversed and lacked personal pins
 Fixed locally Dec 21. Signed-in localhost Office before change measured
 216px rail, 167px title, 0 → −146px → 0. Prior ASKHISTORYHOVER01 and
@@ -514,8 +398,166 @@ failed with zero rows then passed with one. Full local Reports browser
 workflow passed including pin and unpin from separate pages.
 Hosted and physical device verification pending at commit.
 
+F-20261221-ASKMONTH01 — Direct receipt variant
+Dec 21 staging c659dd6. The original purchase prompt passed at both sizes
+in both chats, but desktop floating "show direct received value by day
+at Chino shop in December 2026" used Dec 1–21 instead of Dec 1–31.
+USD 65 still agreed. Preserve both metric and calendar period.
+Evidence /tmp/fixthree21/runs/direct_received_value-floating-1440.json.
+
+F-20261221-ASKANSWER01 — Ask hides the answer behind a report title
+Open Dec 21. User screenshot shows USD 20 for Nov 29 repeated across
+a daily report while chat shows only the metric name. Local Chromium
+1440×900 saved-chat fixture using ask-workspace.browser.test.js harness
+confirmed automatic pane and no amount after Back. ask-service.js returns
+report.title as text, AskWorkspace.jsx renders latest report by default.
+Simple lookups require reading a report. Expected direct answer in chat
+with optional detail. Verify totals versus lists and grouped questions,
+including missing costs and multiple currencies, before closing.
+Localhost:4173 signed out. No live data verification.
+Dec 22 scope check. Replayed 128 Dec 21 /tmp/avail21b/runs result
+objects in current AskWorkspace via localhost Chromium saved-history
+fixture. All 32 ASK_CAPABILITIES × workspace/panel × 1440/390 had
+report.title as first reply paragraph. Report pane visible by default
+only on wide workspace (32/32). ask.repo.js saves result.text.
+Record lists also need review because ask-record-lookup.js uses title
+for nonempty lists. No fresh provider classification proven. See journal.
+Fixed locally Dec 22. Ask worker now persists answer text and shared
+snapshot formatters render older authorized results inline. Explicit report
+requests, report links and View results retain full detail. Filtered purchase
+lists use creation dates. No inference of amounts paid from orders. Covered
+grouped and mixed-unit answers, missing data, purchase dates, archive date
+evidence, SKU-specific rankings, workorder notes and usage. Initial RED
+8/8 then GREEN 8/8, 49 saved conversations x four surfaces/widths, 128
+populated replays. No unsolicited pane. See Dec 22 journal and
+/tmp/askinline.c5t1FL. Local only, no hosted claim.
+
+F-20261222-ASKHOVER01 — Chart preview intercepted adjacent bar hover
+Fixed locally Dec 22. Explicit report hover at 1440 failed in independent
+verification. The preview over the first row blocked USD 224.00 after
+hovering USD 353.50. Reproduced deliberately moving last to first
+(/tmp/askhoverred). ChartPreview prefers space above/below the complete
+bar list when available. Focused usage dollars test passed desktop hover
+and mobile tap. Command and coverage in Dec 22 journal.
+
+
+F-20261221-ASKAVAILPROVIDER01 — Verified Dec 21 on staging 7536a6d
+6a14eab scoped named-shop available stock. An intermediate mobile Reports
+check still asked for grouping with a preselected shop. 7536a6d keeps
+that scope too. Both regression pairs failed before and passed after
+(node --test src/server/modules/ask/ask-provider.test.js, 41 passed).
+Live Office sessions, Reports Ask and floating, desktop and touch Chromium
+returned 17 ea and 18.5 gal with one submission each. Exact past provider
+payload unknown. Evidence /tmp/avail21b/{verified-id,parts.log,attempt.log}.
+Original observation follows.
+
+F-20261221-ASKAVAILPROVIDER01 — Available stock provider failure
+Open Dec 21 staging 5636c3d. Desktop floating Ask, Office, 1440×900.
+"show current available stock by part at Chino shop" returned
+ASK_PROVIDER_INVALID, one worker attempt and zero replies. Distinct from
+ASKAVAIL01's echoed question. An independent fresh chat with identical
+wording returned 17 ea and 18.5 gal as did all three other first cases.
+Investigate provider validation for explicit location wording. Cause unknown.
+Evidence /tmp/fixthree21b/{runs,probe/runs}/stock_available-floating-1440.json
+and attempt.log. Original failure counted.
+
+Ask reports — c659dd6 and 5636c3d on staging Dec 21
+Fixed Dec 21 on staging c659dd6. Explicit company archive wording uses
+authorized company scope for admins. Explicit workorder status and daily
+purchase wording preserve the requested metric and calendar period.
+Fresh staging data and live AI in Reports Ask and floating Ask at 1440×900
+and 390×844 touch emulation. Both Odoo metrics across all yards and whole
+company returned 2 orders and 9 units. Workorders returned 14 and daily
+purchases USD 2,174 for Dec 1–31. Original failures retained below.
+Local provider tests failed six cases before and passed 34/34 after.
+npm run test:ask:db reproduced the access error then passed 67/67 with
+single-yard and revocation checks. See /tmp/fixthree21/{verified,runs,extra,recheck}.
+
+Follow-up on 5636c3d. The first rollout exposed partial-month handling
+on direct receipts and a separate inspection count clarification. Both
+regressions failed then passed, 36/36 provider tests. All four variants
+per report returned six inspections and USD 65 direct receipts for the
+full month. Original three scenarios passed again. See /tmp/fixthree21b/verified.
+
+Original observations before the fixes
+F-20261215-ASKARCHIVE01 — Reopened Dec 21 on staging 66f9b83
+Admin, December 2026, company archive. Four of eight first requests
+specifying "across all yards" prompted for clarification. The archive lacks
+yard attribution. For "the whole company" both Odoo reports worked in
+floating Ask on both widths but Reports Ask failed all four with
+ASK_ACCESS_REVOKED. Reports started with one shop selected. Investigate
+scope selection and authorization messaging without weakening access checks.
+Evidence /tmp/fullask21/{runs,extra/runs}/odoo*. Prior history retained.
+
+F-20261220-ASKJOBYARD01 — Reopened Dec 21 on staging 66f9b83
+Desktop floating Ask asked which report for "show workorder count by status
+at Chino shop in December 2026". Same wording in a new conversation and
+the original explicit creation question both returned the correct 14.
+Investigate the alternate wording and intermittent interpretation.
+Evidence /tmp/fullask21/{runs,recheck/runs}/workorder_count-floating-1440.json.
+
+F-20261221-ASKMONTH01 — Inconsistent December purchase period
+Open Dec 21 staging 66f9b83. "show received purchase value by day at Chino
+shop in December 2026" used Dec 1–21 on mobile floating Ask, Dec 1–31 on
+desktop. Both returned USD 2,174 from identical Dec 6 rows. The period
+difference could affect comparisons. Check named month handling separately
+from month-to-date. Evidence /tmp/fullask21/runs/received_value-floating-*.json.
+
+F-20261221-ASKINSPECTCOUNT01 — Explicit inspection count sometimes asks for the report
+Open Dec 21 on staging c659dd6. Office, 390×844 touch Chromium, floating
+Ask. "show inspection count by yard at Chino shop in December 2026"
+returned "Which records or report should I use to answer that data question?"
+A separate fresh chat with identical wording returned the expected six.
+Count the first as failed. The prompt already specifies metric, grouping,
+shop and period. Cause unconfirmed. Distinct from overdue inspections.
+Evidence /tmp/fixthree21/{runs,probe/runs}/inspection_count-floating-390.json.
+
+F-20261221-ASKPILL01 — Reports Ask composer diverged from floating Ask
+Fixed locally Dec 21. The panel-only arrow and CSS left Reports with text,
+an 18px radius and competing textarea focus styles (2px outline plus 3px
+shadow). Shared the arrow, 44px circular control, pill and outer focus
+border across both surfaces. Related floating fix F-20261221-ASKRING01.
+Regression failed before at all four widths and passed after. See
+/tmp/askpill21/{red,all,stagetest2} and workflow journal. Not deployed.
+Reopened Dec 21 on staging f0405d7. Arrow SVG was 24px in Reports and
+20px in floating Ask, with different inherited font stacks. Both 44px
+controls worked. Fixed locally by sharing a 20px SVG rule and system font.
+Five rendered regressions failed before and passed after. See journal.
+Fixed and verified Dec 21 on staging 66f9b83. Reports and floating Ask
+matched measured styling at 1440 and 390 in both states. All four live AI
+checks passed on first send. Evidence in /tmp/shipbar21/final and journal.
+
+F-20261221-ASKPAUSE01 — Ask had no reversible pause or scoped report link
+Fixed locally Dec 21. The inline Cancel discarded work. The composer now swaps
+Send, Pause and Resume. Paused jobs wait or hold in-flight output until authorized
+resume. Report links identify yard and period when available. Browser regressions
+failed on missing Pause and scope, then passed. Database regressions failed on
+missing pause behavior, then passed. See /tmp/askpause21/{red,resultred,dbred,all2,racegreen}.
+Requires migration 237. No staging or live AI verification.
+Dec 21 staging follow-up for ASKPAUSE01 and ASKHISTORY01 at 37647d3.
+Migration 237 verified. Five live AI exercises at 1440 and touch-emulated
+390 each produced one matching report with no duplicate attempts or missing
+replies. See journal and /tmp/shippause21/{live,cross/live,quick/live}.
+Interleaved concurrent resume race tested separately on disposable PostgreSQL.
+
+F-20261221-ASKHISTORY01 — A reply could be missed during history refresh
+Fixed locally Dec 21. Reading messages before runs could leave a terminal run
+without a visible reply and stop polling. Read runs first and reconcile replies
+published between reads. The interleaved database regression failed before
+and passed after with one reply from two simultaneous resume attempts.
+See /tmp/askpause21/{racered,racegreen} and the journal for commands.
+
+F-20261221-ASKRING01 — Double focus ring on floating Ask
+Fixed locally Dec 21. Browser regression in /tmp/askring21/red reproduced the
+shared 3px textarea shadow overlapping the rounded bar. Scoped box-shadow: none to
+the floating Ask textarea. Outer focus border retained. Running
+node --test --test-name-pattern='floating Ask keeps' frontend/src/app/ask-assistant.browser.test.js
+failed on the 3px shadow before and passed afterward at 1440, 390 and 320.
+All 96 passed with node --test frontend/src/app/ask-assistant.browser.test.js frontend/src/features/ask/*.test.js.
+Local Chromium only. See /tmp/askring21/{red,green,all}.
+
 F-20261221-ASKFLASH01 — Ask backdrop flashes after closing
-Fixed locally Dec 21. Local Chromium 1440×844 and touch-emulated 390×844.
+Fixed on staging 0a58256 Dec 21. Local Chromium 1440×844 and touch-emulated 390×844.
 Minimize, Escape and outside dismissal all returned to opacity 1 for
 4–5 frames after reaching 0. The 160ms fade reverted to base opacity while
 the 200ms panel exit was running. See /tmp/askflicker21/before and red.
@@ -524,7 +566,10 @@ regression measured opacity 1 before and 0 after Escape and Minimize using
 node --test --test-name-pattern='global Ask' frontend/src/app/ask-assistant.browser.test.js.
 All 96 passed with node --test frontend/src/app/ask-assistant.browser.test.js frontend/src/features/ask/*.test.js.
 Local Chromium and WebKit traces for all three gestures stayed at zero after
-the fade on both widths. See /tmp/askflicker21/{after,safari,full}. No deployment.
+the fade on both widths. See /tmp/askflicker21/{after,safari,full}. Railway staging
+0a58256 verified in 24 exits over 533 sampled frames including 10 while
+working. No opacity rebound on desktop or emulated mobile. See
+/tmp/flashship21/fades and /tmp/flashship21/verified.
 
 F-20261221-ASKBROWSERTIME01 — Local browser timing instability
 Fixed Dec 21 in bfcc00d. Local Chromium /tmp/stockyard20/local and local3 timed out
@@ -604,6 +649,73 @@ to restricting short names to location phrases. No backend access changes.
 node --test --test-name-pattern='floating Ask keeps' frontend/src/app/ask-assistant.browser.test.js
 passed at 1440, 390 and 320 after the changes. Red and green artifacts in
 /tmp/askpanel20/{red,aliasred,aliasgreen}. Browser fixtures only.
+Staging 2044c5b Dec 20. Header, editable suggestion, notification, links,
+history and Pomona-to-Chino stock switch passed at 1440 and emulated 390.
+Nine of ten first requests produced matching reports. See ASKDUEYARD01.
+
+F-20261220-INLINEREVIEW01 — Review invoice lost the purchase order comparison
+Fixed on staging e3d9b8d. Dec 20, 2026. Staging QA-BILLPANE-1220.pdf
+opened a separate review workspace with no purchasing panes. The draft button
+routed through onOpenInvoice. Expected a stable invoice sheet and left pane.
+Local change keeps that article mounted and uses the same paper editor for
+embedded draft links. Approval still goes through the existing review service.
+From frontend/src/features/inventory run
+node --test --test-name-pattern='Review invoice edits' inventory-viewport.browser.test.js
+RED opened a separate workspace. GREEN preserved the sheet, corrections during
+preview, discard and the reviewed response with one review POST. The direct
+PDF fixture also exercised paging and rejection/retry. Local mocked HTTP only.
+node --test frontend/src/features/{inventory,office}/*.test.js passed 418/418.
+npm run build passed. Both tests are discovered by npm run test:unit.
+Dec 20 Railway junior staging e3d9b8d, signed-in AZ yard. Inline review kept
+the purchasing split and URL. Original previews preserved edits. After approval,
+reload and reopen, all six PDF and nine JPEG edits persisted. PostgreSQL verified
+both reviewed drafts at version 2 with zero receipts. QA-REV-PDF-1220 USD 45.00
+used PDFium. QA-REV-JPG-1220 USD 53.55 used a separate Tesseract QA draft from
+the identical JPEG after the hosted upload failed. See BILLPROVIDER01.
+
+F-20261220-BILLPANE01 — Purchasing bill blends into pane and original leaves context
+Open for PDF after staging retest. Dec 20 user screenshot and local Chromium QA.
+Unbounded grid sheet measured 963px with 14px margins at 2016px. The original
+link targeted _blank. Centered white paper now caps at 720px on shaded pane.
+View original toggles shared viewer in place so operators can return to totals.
+RED 2/2 before and GREEN 2/2 after with
+node --test --test-name-pattern='supplier bill|View original' frontend/src/features/inventory/inventory-viewport.browser.test.js
+Local QA image decoded in one tab. Widths 2016/1366/390/320 fit. Dec 20 staging f48e981 deployed,
+retested signed in on descendant 263f740. Image (4).jpeg decoded 900x1200,
+zoom 125%, same tab, Back restored 3,717.24. Equal 17.38px margins.
+QA-BILLPANE-1220.pdf showed only Open the uploaded PDF in the viewer.
+Downloaded original matched fixture byte for byte. InvoiceDocumentViewer
+uses object, blocked by deployed CSP object-src 'none'. Need inline renderer
+compatible with current policy and PDF regression before closing.
+Dec 20 local follow-up, awaiting staging verification. User reported the 720px
+sheet still too wide at 2016×1139 and the left order or unlinked card stretched.
+Both sides now cap at 540px with matching surrounds and minimum portrait height
+for documents. Confirmed RED at 720px invoice and 564.59px PO. Updated
+node --test frontend/src/features/inventory/inventory-viewport.browser.test.js
+passed divider extremes and mobile checks. Unlinked RED not isolated.
+node --test frontend/src/features/office/invoice-pdf.browser.test.js failed
+before the change and passed after replacing the object with lazy PDF.js.
+Verified two page colors, paging, bad PDF error and return with production CSP.
+Local minified Chromium fixture rendered the exact downloaded QA PDF at
+1855×2400 pixels, including its 12.50 total. No deployed retest yet.
+Dec 20 verified fixed on staging 5b4ca36 after 2694fee. Signed-in browser
+2016×1139 at 30/50/70 split. PO-51794274 left 492–540px, centered with no
+horizontal overflow. PO-BA3222EC also checked on 03666f6. Neither had an
+attached bill. Unlinked left card and right Image (4).jpeg and QA-BILLPANE-1220.pdf
+centered with equal margins and 540px maximum. Both originals rendered,
+zoomed 125% in one tab and returned to totals 3,717.24 and 12.50.
+
+F-20261220-PDFRANGE01 — Short PDFs rejected as malformed
+Fixed on staging 5b4ca36 Dec 20. Retried QA PDF failed on 03666f6.
+Local PDFium 4.30.0 reproduced recursion reading 100000 characters from
+a 336-character page. Bound reads to page count and remaining budget,
+skip blank pages. Complete single-page tables with reconciling values can
+now produce a review draft from native text if the remote provider fails.
+RED then GREEN for short/empty page, native table and missing charges.
+python3 -m unittest discover -s services/invoice-ocr -p test_parser_worker.py
+8 passed locally and CI job passed. node --test src/server/modules/invoice-extraction/*.test.js src/server/modules/invoice-extraction/providers/*.test.js
+128 passed, PostgreSQL integration skipped. Deployed QA extraction persisted
+needs_review via pdfium:4.30.0, native-table-v1. Details in workflow journal.
 
 F-20261220-ASKREADY01 — Minimized Ask lacked a completion notice
 Fixed locally Dec 20. The launcher only tracked work in progress and
@@ -615,9 +727,14 @@ chat ready. Clicking the badge reopens the conversation and clears it.
 node --test --test-name-pattern='global Ask' frontend/src/app/ask-assistant.browser.test.js
 failed before each fix. Full launcher and Ask workspace browser files
 passed 29/29 at desktop and phone sizes. No staging or device retest.
+Dec 20 staging 32f9b85 verified. Office on desktop 1440×900 and emulated
+390×844 showed the ring then blue check with plain green dot. Four distinct
+chats reopened with matching prompt, response and saved message. Both links
+matched the report message. All four notifications cleared. One worker
+attempt each. See /tmp/asknotifyship20/verified. No physical device run.
 
 F-20261220-ASKHISTORY01 — Floating Ask history alignment and pending data
-Status: Fixed locally. Original staging 263f740. At 1440×900 the chat was centered, but
+Status: Fixed on staging 6f00a12. Original staging 263f740. At 1440×900 the chat was centered, but
 History opened at x=0 with a 959px dialog. Opening while the history
 request was pending briefly showed “No conversations yet” despite 100
 saved conversations. The older left drawer rule overrides the bottom
@@ -636,16 +753,24 @@ The global Ask test now delays that read, checks error recovery and changes
 workorder during and after processing. Both phone and desktop passed.
 Evidence for both entries in /tmp/livefloat20/{red,failred,retryred,redpoll,navred,navgreen}.
 Run node --test frontend/src/app/ask-assistant.browser.test.js.
+Staging 6f00a12 verified both layouts on Dec 20. History centered and
+reopened the saved question. Both rings cleared and the reports opened.
+See /tmp/livefloatfixed20/outcome. Forced delays, workorder switches
+and failure recovery were verified with local browser fixtures.
 
 F-20261220-REPORTTABS01 — Reports and Ask selector displaced main content
-Status: Fixed locally, December 20. Screenshot and local Chromium fixtures
+Status: Fixed on staging 03666f6, December 20. Screenshot and local Chromium fixtures
 showed a 50px selector plus excessive workspace padding and gap. Reduced
 segment sizing and vertical spacing in reports-workspace.css. Retained
 44px touch buttons. Ask starts at 48px instead of 98px at 1440 and 64px
 instead of 86px at 390 touch. Reports toolbar ends at 52/108 vs 64/120.
 node --test --test-name-pattern='Compact Reports' frontend/src/features/ask/ask-chat-layout.browser.test.js
 failed both widths before and passed both after, including tab switching.
-No hosted or physical device verification.
+Railway staging 03666f6, Dec 20. Signed-in Office and Admin passed
+Reports to Ask and back, report reload, visible composer and no horizontal
+overflow at 1440×900 keyboard and 390×844 emulated touch. Selector measured
+132×32 and 132×48 respectively. Evidence in /tmp/selector.yINTS8/live.
+Physical device untested.
 
 F-20261220-ASKUNITS01 — Report highlights use plural nouns for one
 Status: Fixed on staging e315696. Original evidence from December 20 staging 3e5b49f, desktop and emulated touch.

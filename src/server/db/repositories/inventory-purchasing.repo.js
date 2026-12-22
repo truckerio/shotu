@@ -370,7 +370,7 @@ export async function searchPurchaseOrderIdentities(input, dependencies = {}) {
   const run = dependencies.query || getPool().query.bind(getPool());
   const result = await run(
     `select purchase.id,purchase.company_id as "companyId",purchase.location_id as "locationId",
-            purchase.number,purchase.status,supplier.name as supplier
+            purchase.number,purchase.status,purchase.created_at as "createdAt",supplier.name as supplier
        from inventory_purchase_orders purchase
        left join inventory_suppliers supplier on supplier.id=purchase.supplier_id and supplier.company_id=purchase.company_id
       where purchase.company_id=$1 and purchase.location_id=any($2::uuid[])

@@ -327,3 +327,51 @@ test('all supported record nouns have deterministic empty-identity list routes',
   assert.equal(query.query,'',text);assert.equal(query.mode,'list',text);
  }
 });
+
+test('plain purchase requests and the reported typo mean purchase orders created in the local month',()=>{
+ const time={now:new Date('2026-12-22T06:00:00Z'),timezone:'America/Los_Angeles'};
+ for(const prompt of ['show me the purchase in the thia month','Show me purchases this month','List the purchases in this month','Show me the purchase orders this month']) {
+  const result=explicitRecordQuery(prompt,time);
+  assert.equal(result?.kind,'purchase',prompt);
+  assert.equal(result.mode,'list');
+  assert.equal(result.query,'');
+  assert.deepEqual(result.filters,{status:null,period:{from:'2026-12-01',to:'2026-12-21'},unit:null});
+ }
+ for(const prompt of ['Show purchase value this month','Show received purchases this month','Show purchases by supplier this month','Show purchases worth more than $500 this month']) {
+  assert.equal(explicitRecordQuery(prompt,time),null,prompt);
+ }
+});
+
+test('make a report on a record answer retains the authorized lookup instead of classifying a new topic',async()=>{
+ const query={kind:'customer',query:'Redwood',mode:'single',customer:null,unitType:null,filters:null};
+ const latest={type:'record_lookup',recordQuery:query,recordAccess:{kind:'customer',companyId,locationIds:[locationId],ids:[customerId]},
+  recordSelection:{stage:'record',id:customerId}};
+ const result=await executeAskQuestion({...run,text:'Make a report on it',input_context:{latest}},context,{
+  recordContext:async()=>({companies:[{id:companyId,name:'QA company'}],locations:[]}),
+  customerDirectory:{search:async input=>{
+   assert.deepEqual(input.ids,[customerId]);
+   return [{id:customerId,companyId,name:'Redwood',address:'100 Main Street'}];
+  }},
+  interpret:()=>assert.fail('an existing record result does not need another interpretation'),
+ });
+ assert.equal(result.type,'record_lookup');
+ assert.deepEqual(result.recordQuery,query);
+ assert.equal(result.report.tables[0].rows[0].address,'100 Main Street');
+ await assert.rejects(executeAskQuestion({...run,text:'Make a report on it',input_context:{latest}},context,{
+  customerDirectory:{search:async()=>[]},
+  interpret:()=>assert.fail('revoked record access must not be sent to the provider'),
+ }),{statusCode:404});
+});
+
+test('purchase list paraphrases keep exact local periods, leaving totals and qualified requests to the planner',()=>{
+ const time={now:new Date('2026-12-22T06:00:00Z'),timezone:'America/Los_Angeles'};
+ const actions=['Show me our purchases','List all purchases','What did we buy','What did I purchase','What have we purchased','What have I bought','Pull up purchases','Find the purchases','Show purchase orders','Show me purchases'];
+ const periods={'today':['2026-12-21','2026-12-21'],'yesterday':['2026-12-20','2026-12-20'],'this month':['2026-12-01','2026-12-21'],'last month':['2026-11-01','2026-11-30'],'this week':['2026-12-21','2026-12-21'],'this year':['2026-01-01','2026-12-21']};
+ for(const prefix of actions) for(const [range,[from,to]] of Object.entries(periods)){
+   const text=prefix+' '+range+'?';
+   const query=explicitRecordQuery(text,time);
+   assert.equal(query?.kind,'purchase',text);
+   assert.deepEqual(query.filters.period,{from,to},text);
+ }
+ for(const text of ['show purchases from Smith this month','what did we spend this month','list receipts by day','show purchases this month by supplier'])assert.equal(explicitRecordQuery(text,time),null,text);
+});

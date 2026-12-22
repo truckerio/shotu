@@ -92,9 +92,9 @@ export const recordSources = Object.freeze({
     identities:row=>[row.inspectionNumber],
   },
   purchase:{
-    label:'purchase order',plural:'Purchase orders',columns:[field('number','Purchase order'),field('supplier','Supplier'),field('status','Status')],
+    label:'purchase order',plural:'Purchase orders',columns:[field('number','Purchase order'),field('supplier','Supplier'),field('status','Status'),field('created','Created (UTC)')],
     search:(input,context,dependencies)=>searchScopedPurchaseOrderIdentities(context,input,dependencies.purchases),
-    project:row=>({id:row.id,number:row.number,supplier:row.supplier,status:recordStatusLabel(row.status),
+    project:row=>({id:row.id,number:row.number,supplier:row.supplier,status:recordStatusLabel(row.status),created:date(row.createdAt),
       href:inventory('purchases',{purchaseOrderId:row.id,purchaseOrderNumber:row.number,taskLocation:row.locationId})}),
     identities:row=>[row.number],
   },

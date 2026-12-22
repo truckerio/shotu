@@ -3,13 +3,14 @@ import { ArrowLeft, ArrowUp, ArrowUpRight, ClockRewind, Edit05 } from "@untitled
 import { IconButton } from "../../components/ui/IconButton.jsx";
 import { useAskCompanyRole } from "../../app/AskAssistant.jsx";
 import { AskPanelIntro, panelDestination } from "./AskPanel.jsx";
-import { reportFocus } from "./report-focus.js";
+import { reportFocus, requestsReport } from "./report-focus.js";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "../../components/ui/Button.jsx";
 import { SecondaryDetailPanel } from "../../components/ui/SecondaryDetailPanel.jsx";
 import "../reports/reports-workspace.css";
 import { useMediaQuery } from "../../hooks/useMediaQuery.js";
 import "./ask-workspace.css";
+import { AskInlineAnswer } from "./AskInlineAnswer.jsx";
 import { Manifest, Sources } from "./AskReportView.jsx";
 import { askRequest as request, usePinnedReports } from "./pinned-reports.js";
 import { PinReportSheet } from "./PinReportSheet.jsx";
@@ -29,9 +30,6 @@ export function AskWorkspace({ locations = [], companyId: suppliedCompanyId, loc
   const locationIds = suppliedLocationIds || locations.filter((location) => (location.companyId || location.company_id) === companyId).map((location) => location.id);
   const role = useAskCompanyRole(companyId);
   const scopeKey = JSON.stringify([role, companyId, locationIds, period, context, currency, initialFilters]);
-  const [historyOwner, setHistoryOwner] = useState(null);
-  const [pinRevision, setPinRevision] = useState(0);
-  const historyVersion = useRef(0);
   const [historyAttempt, setHistoryAttempt] = useState(0);
   const [history, setHistory] = useState(null), [conversation, setConversation] = useState(null), [messages, setMessages] = useState([]), [run, setRun] = useState(null), [draft, setDraft] = useState(""), [error, setError] = useState(""), [busy, setBusy] = useState(false), [reportOpen, setReportOpen] = useState(false), [historyOpen, setHistoryOpen] = useState(false);
   const panel = variant === "panel";
@@ -43,15 +41,21 @@ export function AskWorkspace({ locations = [], companyId: suppliedCompanyId, loc
   const [pinOpen, setPinOpen] = useState(false);
   const { pins, loading: pinsLoading, error: pinsError, refresh: refreshPins } = usePinnedReports(companyId);
   const [pinBusy, setPinBusy] = useState(false), [pinError, setPinError] = useState(null);
+  const [historyOwner, setHistoryOwner] = useState(null);
+  const [pinRevision, setPinRevision] = useState(0);
+  const historyVersion = useRef(0);
   const [selectedReportId, setSelectedReportId] = useState(null);
-  const [reportClosed, setReportClosed] = useState(false);
   const [focusOptions, setFocusOptions] = useState(null);
   const compact = useMediaQuery("(max-width: 1100px)") || variant === "panel";
   const composerRef = useRef(null), messagesRef = useRef(null), nearBottom = useRef(true);
   useLayoutEffect(() => { if (!draft && composerRef.current) composerRef.current.style.height = "auto"; }, [draft]);
   useLayoutEffect(() => {
     const node = messagesRef.current;
-    if (node && nearBottom.current) node.scrollTop = node.scrollHeight;
+    if (node && nearBottom.current) {
+      const reply = node.lastElementChild;
+      const tall = reply?.classList.contains("ask-message--assistant") && reply.offsetHeight > node.clientHeight;
+      node.scrollTop = tall ? node.scrollTop + reply.getBoundingClientRect().top - node.getBoundingClientRect().top : node.scrollHeight;
+    }
   }, [messages, run, error]);
   const loadHistory = useCallback(async () => {
     if (!companyId) return;
@@ -173,15 +177,21 @@ export function AskWorkspace({ locations = [], companyId: suppliedCompanyId, loc
     setYardError("");
     setFocusOptions(null);
     nearBottom.current = true;
-    setReportClosed(false);
+
     if (compact) setTimeout(() => composerRef.current?.focus(), 0);
     generation.current += 1; current.current = id; setError(""); setMessages([]); setRun(null); setBusy(false); setReportOpen(false); setSelectedReportId(null); setHistoryOpen(false);
     const sequence = generation.current;
     try { await loadConversation(id); } catch (err) { if (sequence === generation.current) setError(err.message); }
   };
-  const newConversation = () => { setYardError(""); setFocusOptions(null); nearBottom.current = true; setReportClosed(false); if (compact) setTimeout(() => composerRef.current?.focus(), 0); generation.current += 1; current.current = null; setConversation(null); setMessages([]); setRun(null); setError(""); setBusy(false); setReportOpen(false); setSelectedReportId(null); setHistoryOpen(false); setDraft(""); };
+  const newConversation = () => { setYardError(""); setFocusOptions(null); nearBottom.current = true;  if (compact) setTimeout(() => composerRef.current?.focus(), 0); generation.current += 1; current.current = null; setConversation(null); setMessages([]); setRun(null); setError(""); setBusy(false); setReportOpen(false); setSelectedReportId(null); setHistoryOpen(false); setDraft(""); };
   const submitDraft = () => {
     if (locked || !companyId) return;
+    const last = messages.at(-1);
+    if (last?.result?.report && /^(?:please )?(?:(?:make|create|generate|open|show)(?: me)? )?(?:a |the |this )?(?:full )?report[.!?]?$/i.test(draft.trim())) {
+      setDraft("");
+      showReport({currentTarget:composerRef.current}, last);
+      return;
+    }
     const options = reportFocus(draft, guidance);
     if (options) setFocusOptions(options);
     else void send(draft);
@@ -301,24 +311,30 @@ export function AskWorkspace({ locations = [], companyId: suppliedCompanyId, loc
   // Only a new reply for the active conversation can be unread. Loading
   // a completed thread from History or a report link must stay silent.
   useLayoutEffect(() => {
-    if (variant !== "panel") return;
     if (!run || !terminal(run.status)) {
       pendingReply.current = run?.id ?? null;
       return;
     }
     if (pendingReply.current !== run.id || run.conversationId !== conversation?.id) return;
-    const reply = messages.find(item => item.runId === run.id && item.role === "assistant");
+    const reply = messages.findLast(item => item.runId === run.id && item.role === "assistant");
     if (!reply || run.status !== "complete") return;
     pendingReply.current = null;
+    const question = messages[messages.indexOf(reply)-1]?.text || "";
+    const explicit = requestsReport(question);
+    if (reply.result?.report && explicit) {
+      setSelectedReportId(reply.id);
+      setReportOpen(true);
+      reportTrigger.current = composerRef.current;
+      requestAnimationFrame(() => reportHeading.current?.focus({preventScroll:true}));
+    }
     if (onReplyReady) {
-      setReportOpen(false);
       onReplyReady(reply.result?.type === "report" && reply.result.report ? "Report ready" : "Answer ready");
     }
   }, [variant, run, messages, conversation, onReplyReady]);
   const showReport = (event, message) => {
     reportTrigger.current = event.currentTarget;
     setSelectedReportId(message.id);
-    setReportClosed(false);
+
     setReportOpen(true);
     requestAnimationFrame(() => reportHeading.current?.focus({ preventScroll: true }));
   };
@@ -375,7 +391,7 @@ export function AskWorkspace({ locations = [], companyId: suppliedCompanyId, loc
           setYardError("");
           composerRef.current?.focus();
         }} /> : <h3 className="ask-intro">What would you like to know?</h3>
-      ) : null}{messages.map((message) => <article className={`ask-message ask-message--${message.role}`} key={message.id}><span>{message.role === "user" ? "You" : "Ask"}</span><p>{message.text || message.result?.text}</p>{message.result?.notices?.map((notice, i) => <p className="ask-notice" key={i}>{notice}</p>)}<Sources sources={message.result?.sources} runId={message.runId} />{message.result?.choices?.map((choice) => <Button key={choice.id} disabled={locked} onClick={() => send(choice.label, choice.id)}>{choice.label}</Button>)}{reportAction(message)}</article>)}
+      ) : null}{messages.map((message,index) => <article className={`ask-message ask-message--${message.role}`} key={message.id}><span>{message.role === "user" ? "You" : "Ask"}</span><AskInlineAnswer message={message} question={messages[index-1]?.text} />{message.result?.notices?.map((notice, i) => <p className="ask-notice" key={i}>{notice}</p>)}<Sources sources={message.result?.sources} runId={message.runId} />{message.result?.choices?.map((choice) => <Button key={choice.id} disabled={locked} onClick={() => send(choice.label, choice.id)}>{choice.label}</Button>)}{reportAction(message)}</article>)}
       {control && !error && <p className="ask-run-status" role="status">
         {running && <span className="ask-activity" aria-hidden="true" />}
         {paused ? "Paused" : run.status === "queued" ? "Queued…" : "Working…"}
@@ -401,6 +417,6 @@ export function AskWorkspace({ locations = [], companyId: suppliedCompanyId, loc
         </Button>
       </div>{!companyId ? <p>Select a company to use Ask.</p> : null}</form>
     </section>
-    {report && !reportClosed ? <div className="ask-report-pane" key={`pane:${reportRunId}`}><IconButton icon={ArrowLeft} label="Back to conversation" onClick={() => { setReportOpen(false); setReportClosed(true); requestAnimationFrame(() => reportTrigger.current?.focus({ preventScroll: true })); }} className="ask-back" />{pinsError && !recordLookup && (reportMessage?.result || run?.result)?.plan ? <p className="ask-error" role="alert">Pinned reports unavailable: {pinsError} <Button onClick={refreshPins}>Retry pinned reports</Button></p> : null}{pinError?.runId === reportRunId ? <p className="ask-error" role="alert">{pinError.message}</p> : null}<Manifest key={reportMessage?.id || reportRunId} report={report} runId={reportRunId} onFollowup={(text, choiceId) => void send(text, choiceId)} busy={locked} historical={historical} headingRef={reportHeading} recordLookup={recordLookup} canShare={Boolean(!recordLookup && (reportMessage?.result || run?.result)?.plan)} pinned={Boolean(matchingPin)} pinBusy={pinBusy || pinsLoading || Boolean(pinsError)} onPin={!recordLookup && (reportMessage?.result || run?.result)?.plan ? togglePin : undefined} /></div> : null}
+    {report && reportOpen ? <div className="ask-report-pane" key={`pane:${reportRunId}`}><IconButton icon={ArrowLeft} label="Back to conversation" onClick={() => { setReportOpen(false);  requestAnimationFrame(() => reportTrigger.current?.focus({ preventScroll: true })); }} className="ask-back" />{pinsError && !recordLookup && (reportMessage?.result || run?.result)?.plan ? <p className="ask-error" role="alert">Pinned reports unavailable: {pinsError} <Button onClick={refreshPins}>Retry pinned reports</Button></p> : null}{pinError?.runId === reportRunId ? <p className="ask-error" role="alert">{pinError.message}</p> : null}<Manifest key={reportMessage?.id || reportRunId} report={report} runId={reportRunId} onFollowup={(text, choiceId) => void send(text, choiceId)} busy={locked} historical={historical} headingRef={reportHeading} recordLookup={recordLookup} canShare={Boolean(!recordLookup && (reportMessage?.result || run?.result)?.plan)} pinned={Boolean(matchingPin)} pinBusy={pinBusy || pinsLoading || Boolean(pinsError)} onPin={!recordLookup && (reportMessage?.result || run?.result)?.plan ? togglePin : undefined} /></div> : null}
   </div>;
 }

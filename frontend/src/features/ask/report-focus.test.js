@@ -59,25 +59,21 @@ test("the general picker routes each option to a specific answerable question", 
     "repair cost report",
     "labor report",
     "outstanding balance report",
-    "Show payments",
-    "Show me inspections",
     "part price report",
   ])
     assert.ok(reportFocus(text), text);
 });
 
-test("broad purchase questions get guidance without intercepting specific requests", () => {
+test("record questions bypass report guidance", () => {
   for (const text of [
+    "Show payments",
+    "Show me inspections",
     "What did we purchase last month?",
     "What have we bought this year?",
     "What did I buy yesterday?",
     "Show me our purchases last week",
   ]) {
-    assert.deepEqual(
-      reportFocus(text)?.options,
-      reportFocus("purchase report").options,
-      text,
-    );
+    assert.equal(reportFocus(text), null, text);
   }
   for (const text of [
     "What did we purchase from Acme last month?",

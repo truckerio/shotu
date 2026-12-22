@@ -228,6 +228,13 @@ test('routes persist help and reports, isolate owners, reauthorize and export sn
   const supplierPlan=(await request('GET',`/api/ask/runs/${supplierChoice.body.run.id}`,null,context)).body.run.result.plan;
   assert.deepEqual(new Set(supplierPlan.locationIds),new Set([shop,shop2]));
   assert.equal(supplierPlan.filters.supplierId,supplierSelect.id.split(':')[1]);
+  await t.test('making a report from the latest answer reuses the authorized plan exactly',async()=>{
+   const followup=await request('POST',`/api/ask/conversations/${conv}/messages`,{text:'Make a report on it',clientMessageId:randomUUID()},context);
+   await processAskRun(await claimAskRun(pool),askWorkerDependencies({pool,interpret:async()=>({clarification:'Which report should I make?'})}));
+   const result=(await request('GET',`/api/ask/runs/${followup.body.run.id}`,null,context)).body.run.result;
+   assert.equal(result.type,'report');
+   assert.deepEqual(result.plan,supplierPlan);
+  });
   await pool.query(`insert into ask_messages(conversation_id,role,body,created_at) select $1,'user','oldtest-'||n,now()+n*interval '1 second' from generate_series(1,505) n`,[conv]);
   await pool.query(`insert into ask_runs(conversation_id,message_id,status,created_at) select conversation_id,id,'complete',created_at from ask_messages where conversation_id=$1 and body like 'oldtest-%'`,[conv]);
   await pool.query(`insert into ask_messages(conversation_id,role,body,run_id,result,created_at) values($1,'assistant','older retry',$2,$3,now()+interval '1000 seconds')`,[conv,reportRequest.body.run.id,JSON.stringify(report.body.run.result)]);
@@ -490,6 +497,9 @@ test('record lookup uses canonical identities and reauthorizes saved sources, ch
   const purchase=await seed("insert into inventory_purchase_orders(company_id,location_id,supplier_id,created_by,number,currency) values($1,$2,$3,$4,$5,'USD') returning id",[company,shop,supplier,profile,'PO-'+suffix]);
   const pendingPurchase=await seed("insert into inventory_purchase_orders(company_id,location_id,supplier_id,created_by,number,currency,status) values($1,$2,$3,$4,$5,'USD','awaiting_approval') returning id",[company,shop,supplier,profile,'PO-WAITING-'+suffix]);
   const discrepantPurchase=await seed("insert into inventory_purchase_orders(company_id,location_id,supplier_id,created_by,number,currency,status) values($1,$2,$3,$4,$5,'USD','closed_with_discrepancy') returning id",[company,shop,supplier,profile,'PO-DISCREPANCY-'+suffix]);
+  await pool.query("update inventory_purchase_orders set created_at='2026-12-01T08:00:00Z' where id=$1",[purchase]);
+  await pool.query("update inventory_purchase_orders set created_at='2026-12-01T07:59:59Z' where id=$1",[pendingPurchase]);
+  await pool.query("update inventory_purchase_orders set created_at='2026-12-09T08:00:00Z' where id=$1",[discrepantPurchase]);
   const part=await seed("insert into parts_catalog(company_id,normalized_part_number,part_number,description,tracking_mode,uom_code) values($1,'lookupfilter','LOOKUP-FILTER','Lookup filter','quantity','ea') returning id",[company]);
   const supplierInvoice=await seed("insert into invoice_extraction_runs(company_id,location_id,created_by,document_hash,file_name,mime_type,byte_size,idempotency_key,status,provider,model,prompt_version,extracted_draft) values($1,$2,$3,repeat('a',64),'supplier.pdf','application/pdf',42,$4,'needs_review','qa','qa','qa',$5) returning id",[company,shop,profile,'supplier-'+suffix,JSON.stringify({invoiceNumber:{value:'BILL-'+suffix},vendorName:{value:'Record lookup supplier'}})]);
   const series=await seed("insert into customer_document_number_series(company_id,document_type,prefix) values($1,'invoice','INV-') returning id",[company]);
@@ -581,6 +591,14 @@ test('record lookup uses canonical identities and reauthorizes saved sources, ch
   const discrepantOrders=await ask('List purchase orders closed with discrepancy');
   assert.deepEqual(discrepantOrders.result.recordAccess.ids,[discrepantPurchase]);
   assert.equal(discrepantOrders.result.report.tables[0].rows[0].status,'Closed with discrepancy');
+  const monthOrders=await ask('show me the purchase in the thia month');
+  assert.equal(monthOrders.result?.type,'record_lookup',JSON.stringify(monthOrders.error));
+  assert.deepEqual(monthOrders.result.recordAccess.ids,[purchase]);
+  assert.deepEqual(monthOrders.result.report.scope.period,{from:'2026-12-01',to:'2026-12-08'});
+  assert.ok(monthOrders.result.report.notices.includes('Date filter uses order creation date.'));
+  const monthOrderReport=await ask('Make a report on it');
+  assert.deepEqual(monthOrderReport.result.recordQuery,monthOrders.result.recordQuery);
+  assert.deepEqual(monthOrderReport.result.recordAccess.ids,[purchase]);
   const costConversation=(await request('POST','/api/ask/conversations',{companyId:company,locationIds:[shop]})).body.conversation.id;
   let interpretedCosts=false;
   const costWorker=askWorkerDependencies({pool,interpret:async({question})=>{

@@ -1,0 +1,306 @@
+// Inline answers consume completed, authorized report facts. The report remains
+// the source of totals, costs, comparison periods and underlying detail.
+const dimensions = ['yard', 'day', 'week', 'month', 'customer', 'vehicle', 'status',
+  'supplier', 'part', 'partFamily', 'invoice', 'assetType'];
+const calendarDimensions = ['day', 'week', 'month'];
+const unknown = value => value == null || value === '';
+const decimal = value => /^(-?\d+)(?:\.(\d+))?$/.exec(String(value ?? ''));
+import { currencyMinorDigits, isSupportedFinancialCurrency } from '../customer-documents/financial-money.js';
+
+const naturalPhrases = {
+  received_value: 'Purchases received against orders totaled',
+  received_quantity: 'Posted purchase-order receipts included',
+  direct_received_value: 'Non-PO stock receipts had a recorded value of',
+  direct_received_quantity: 'Accepted non-PO stock receipts included',
+  consumed_quantity: 'You used',
+  consumed_known_cost: 'Recorded usage and standalone fills had a known cost of',
+  consumed_jobs: 'Workorders with recorded part usage numbered',
+  fill_events: 'Recorded',
+  fill_quantity: 'Recorded fills totaled',
+  actual_labor_minutes: 'Recorded labor time totaled',
+  invoice_charges: 'Issued invoice charges totaled',
+  payment_collected: 'Confirmed net payments totaled',
+  outstanding_balance: 'The current balance due is',
+  workorder_count: 'Created',
+  inspection_count: 'Requested',
+  inspection_due_count: 'Currently due',
+  service_plan_count: 'Created',
+  stock_on_hand: 'Current usable stock is',
+  stock_available: 'Current available stock is',
+  workorder_turnaround_hours: 'Average time from workorder creation to closure was',
+  odoo_service_order_count: 'The Odoo archive contains',
+  odoo_listed_part_quantity: 'Odoo service orders listed',
+  repair_known_parts_cost: 'Known actual repair parts cost was',
+  repair_known_labor_cost: 'Known internal labor cost was',
+  repair_known_vendor_cost: 'Known outside repair cost was',
+  repair_total_cost: 'The complete actual repair cost is',
+  repair_cost_coverage: 'The complete actual repair cost is',
+};
+
+function displayValue(value, { currency, unit, money = false } = {}) {
+  const match = decimal(value);
+  const monetary = money || Boolean(currency);
+  const denomination = currency || unit;
+  if (unknown(value)) return denomination ? `Unknown (${denomination})` : 'Unknown';
+  if (!match) return String(value);
+  const leading = match[1].replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  const rawFraction = (match[2] || '').replace(/0+$/, '');
+  const digits = monetary && isSupportedFinancialCurrency(denomination)
+    ? currencyMinorDigits(denomination) : 0;
+  const fraction = rawFraction.padEnd(digits, '0');
+  const amount = fraction ? `${leading}.${fraction}` : leading;
+  if (!denomination) return amount;
+  if (monetary) return `${denomination} ${amount}`;
+  if (denomination === '%') return `${amount}%`;
+  return `${amount} ${amount === '1' && ['workorders', 'jobs', 'inspections', 'plans', 'fills', 'orders', 'hours'].includes(denomination)
+    ? denomination.slice(0, -1) : denomination}`;
+}
+
+function metricFact(metric) {
+  return displayValue(metric.value, metric);
+}
+
+function metricStatements(metrics, definition, table) {
+  if (definition?.metric === 'low_stock') {
+    const value = id => metrics.find(metric => metric.id === id)?.value;
+    const missing = value('missingRules');
+    return [`Found ${value('low_stock')} low-stock parts among ${value('checked')} checked${value('rule') ? ` using ${String(value('rule')).toLowerCase()}` : ''}.${missing ? ` ${missing} parts have no enabled minimum.` : ''}`];
+  }
+  if (definition?.metric === 'overdue_invoices') {
+    const count = metrics.find(metric => metric.id === 'overdue_invoices');
+    const balances = metrics.filter(metric => metric.id?.startsWith('overdue_invoices:'));
+    const missing = metrics.filter(metric => ['missingTerms', 'unconfirmed'].includes(metric.id));
+    return [
+      `${count?.value ?? 'Unknown'} confirmed overdue invoices${balances.length ? ` totaling ${balances.map(metricFact).join(' and ')}` : ''}.`,
+      ...missing.map(metric => `${metric.value} with ${metric.label.toLowerCase()}.`),
+    ];
+  }
+  if (/^received_(?:(?:min|max)_)?unit_cost$/.test(definition?.metric) && metrics.length > 3 && table?.rows?.length) {
+    return [`${table.title} · ${table.rows.length} results`];
+  }
+  const grouped = new Map();
+  for (const metric of metrics) {
+    const label = metric.label || 'Recorded value';
+    const key = metric.id?.split(':')[0] || definition?.metric;
+    const phrase = naturalPhrases[key] || label;
+    const entry = grouped.get(label) || { phrase, values: [] };
+    entry.values.push(metricFact(metric));
+    grouped.set(label, entry);
+  }
+  return [...grouped].map(([label, { phrase, values }]) => {
+    const facts = values.join(' and ');
+    if (['Created','Recorded','Requested'].includes(phrase)) return `${facts} ${phrase.toLowerCase()}.`;
+    if (phrase === 'Currently due') return `${facts} currently due.`;
+    return `${phrase}${phrase === label ? ' is' : ''} ${facts}.`;
+  });
+}
+
+function tableFields(table) {
+  const { rows = [] } = table;
+  const metric = table.id?.replace(/^(current|baseline):/, '') || '';
+  const fields = (table.columns || []).filter(column => {
+    if (column.id === 'unit' || column.id === 'currency') return false;
+    if (column.id === 'yard' && rows.every(row => unknown(row.yard) || row.yard === 'All selected yards')) return false;
+    if (column.id === 'unknownCount' && rows.every(row => !Number(row.unknownCount))) return false;
+    if (metric === 'low_stock') return ['part', 'yard', 'value', 'minimum', 'gap'].includes(column.id);
+    if (metric === 'overdue_invoices') return ['invoice', 'customer', 'due', 'daysLate', 'value'].includes(column.id);
+    if (metric.startsWith('repair_')) {
+      const extras = metric === 'repair_cost_coverage'
+        ? ['knownSubtotal', 'jobs', 'completeJobs']
+        : [];
+      return ['value', ...dimensions, ...extras].includes(column.id);
+    }
+    return true;
+  });
+  return fields;
+}
+
+function tableCell(row, column) {
+  const value = row[column.id];
+  if (column.id === 'value' || column.format === 'money') {
+    return displayValue(value, { currency: row.currency, unit: row.unit, money: column.format === 'money' });
+  }
+  if (['minimum', 'gap'].includes(column.id)) return displayValue(value, { unit: row.unit });
+  if (unknown(value)) return 'Unknown';
+  return column.id === 'status' ? String(value).replaceAll('_', ' ') : String(value);
+}
+
+function compactTable(tables) {
+  const populated = tables.filter(table => table.rows?.length && table.columns?.length);
+  if (!populated.length) return { columns: [], rows: [] };
+  const multiple = populated.length > 1;
+  const fieldsByTable = populated.map(tableFields);
+  const first = fieldsByTable[0];
+  // A shared column key can represent a different measure. Label each row
+  // with its measure or comparison period before combining compatible tables.
+  const compatible = fieldsByTable.every(fields => fields.length === first.length &&
+    fields.every((field, index) => field.id === first[index].id));
+  if (!compatible) {
+    const parts = populated.map(table => compactTable([table]));
+    return {
+      columns: ['Measure', 'Details'],
+      rows: parts.flatMap((part,i) => part.rows.map(row =>
+        [populated[i].title, row.map((cell,j) => part.columns[j]+' '+cell).join(' · ')])),
+      links: parts.flatMap(part => part.links),
+    };
+  }
+  const headings = first.map(column => {
+    if (column.id === 'value' && !multiple && /unit_cost$/.test(populated[0].id)) return 'Unit price';
+    if (column.id === 'value' && (multiple || (column.label?.length || 0) > 24)) {
+      return column.format === 'money' ? 'Amount' : multiple ? 'Value' : 'Quantity';
+    }
+    return column.label || column.id;
+  });
+  const columns = multiple ? ['Report', ...headings] : headings;
+  const rows = populated.flatMap((table, index) => table.rows.map(row => {
+    const values = fieldsByTable[index].map(column => tableCell(row, column));
+    return multiple ? [table.title || 'Report', ...values] : values;
+  }));
+  return { columns, rows, links: populated.flatMap(table => table.rows.map(row => row.href)) };
+}
+
+function rowName(row, axes) {
+  return axes.map(axis => {
+    const label = row[axis];
+    if (axis === 'status' && label) return String(label).replaceAll('_', ' ');
+    return label || 'Unassigned';
+  }).join(' · ');
+}
+
+function rankRows(table, question, definition) {
+  const rows = table.rows || [];
+  const axes = dimensions.filter(axis => rows.some(row => !unknown(row[axis]) && row[axis] !== 'All selected yards'));
+  if (!axes.length || !rows.length) return [];
+  const priceByPart = /unit_cost$/.test(table.id || definition?.metric);
+  if (priceByPart && !axes.includes('part') && rows.some(row=>row.pricePart)) axes.unshift('pricePart');
+  const comparable = new Map();
+  for (const row of rows) {
+    const unit = row.currency || row.unit || '';
+    if (unit === 'Unknown') continue;
+    if (priceByPart && !row.pricePartId && !row.partId) continue;
+    const key = priceByPart ? JSON.stringify([unit,row.pricePartId || row.partId]) : unit;
+    const members = comparable.get(key) || [];
+    members.push(row);
+    comparable.set(key, members);
+  }
+  const asksForRank = /\b(which|rank|top|who|what (?:part|vehicle|customer|supplier|yard|day|week|month))\b/i.test(question);
+  const ascending = (!priceByPart && definition?.order === 'value_asc') ||
+    (asksForRank && /\b(lowest|least|smallest|minimum|cheapest|fewest|shortest)\b/i.test(question));
+  const descending = (!priceByPart && definition?.order === 'value_desc') ||
+    (asksForRank && /\b(highest|most|largest|maximum|biggest|top|longest|greatest)\b/i.test(question));
+  if (rows.length > 1 && !ascending && !descending) return [];
+  return [...comparable.values()].flatMap(group => {
+    if (!ascending && !descending && group.length > 1) return [];
+    const known = group.filter(row => decimal(row.value));
+    if (!known.length) return [];
+    // Compare arbitrary precision report decimals without losing ordering.
+    const scale = Math.max(...known.map(row => decimal(row.value)[2]?.length || 0));
+    const amount = row => {
+      const [, integer, fraction = ''] = decimal(row.value);
+      return BigInt(integer + fraction.padEnd(scale, '0'));
+    };
+    const ranked = [...known].sort((a, b) => {
+      const left = amount(a), right = amount(b);
+      return left === right ? 0 : (left < right ? -1 : 1) * (ascending ? 1 : -1);
+    });
+    const top = ranked[0];
+    const tied = ranked.filter(row => amount(row) === amount(top));
+    const names = tied.slice(0, 3).map(row => rowName(row, axes));
+    if (tied.length > 3) names.push(`${tied.length - 3} more tied groups`);
+    const value = tableCell(top, { id: 'value', format: table.columns?.find(c => c.id === 'value')?.format });
+    const incomplete = known.length < group.length || group.some(row => Number(row.unknownCount) > 0);
+    if (group.length === 1 && !ascending && !descending) return [`${names[0]} recorded ${value}.`];
+    const qualification = incomplete ? ' known' : '';
+    return [`${ascending ? 'Lowest' : 'Highest'}${qualification} recorded value was ${value} for ${names.join(' and ')}.`];
+  });
+}
+
+function timeline(report, question) {
+  const charts = (report.charts || []).filter(chart => chart.points?.length >= 3 &&
+    chart.unit !== 'Unknown' &&
+    chart.points.every(point => point.grain === chart.points[0].grain) &&
+    chart.points.every(point => calendarDimensions.includes(point.grain) && decimal(point.value) &&
+      !Number(point.unknownCount || 0) && point.valueStatus !== 'partial'));
+  if (charts.length !== 1 || report.scope?.comparisonPeriod) return {};
+  const chart = charts[0];
+  const points = [...chart.points].sort((a, b) => a.label.localeCompare(b.label));
+  if (new Set(points.map(point => point.label)).size !== points.length) return {};
+  const trend = points.map(point => Number(point.value));
+  if (!trend.every(Number.isFinite)) return {};
+  const requested = /\b(trend|over time|daily|weekly|monthly|by day|by week|by month)\b/i.test(question) ||
+    report.definition?.groupBy?.some(axis => calendarDimensions.includes(axis));
+  if (!requested) return {};
+  const first = points[0], last = points.at(-1);
+  const direction = trend.at(-1) > trend[0] ? 'increased' : trend.at(-1) < trend[0] ? 'decreased' : 'was unchanged';
+  return { trend, text: `The recorded value ${direction} from ${displayValue(first.value, chart)} on ${first.label} to ${displayValue(last.value, chart)} on ${last.label}.` };
+}
+
+function reportWarnings(report) {
+  const warnings = new Set();
+  for (const metric of report.metrics || []) {
+    const count = Number(metric.unknownCount || 0);
+    if (count > 0 && !['missingRules', 'missingTerms', 'unconfirmed'].includes(metric.id)) {
+      warnings.add(`${metric.unknownCount} incomplete records for ${metric.label?.toLowerCase() || 'this measure'}.`);
+    }
+  }
+  for (const text of report.notices || []) {
+    if (/^(?:Unknown costs remain|Known amounts exclude|Voided and superseded|Purchase values round)/i.test(text)) continue;
+    if (report.metrics?.some(metric => Number(metric.unknownCount) > 0) && /^\d+ rows have unknown/i.test(text)) continue;
+    if (/^Recorded PO receipt unit prices/i.test(text)) warnings.add('Receipt prices exclude delivery, tax and transfers. Landed cost is not included.');
+    if (/^Selected yards apply to native records/i.test(text)) warnings.add(text);
+    if (/stale|last sync failed|import is incomplete/i.test(text)) warnings.add(text);
+    if (/no recorded fills/i.test(text) && report.tables?.some(table => table.rows?.length)) continue;
+    if (/\b(?:unconfirmed payment histor|no successful|historical shop attribution is unavailable|need review|no recorded fills|no enabled minimum|missing an enabled|unknown due dates|percentage change is unavailable|full total is unknown)\b/i.test(text)
+      || /\d+ (?:rows|records|invoices) (?:have|are lacking)/i.test(text)
+      || /unconfirmed payment histor/i.test(text)) warnings.add(text);
+  }
+  return [...warnings];
+}
+
+export function analyticsAnswer(result, question = '') {
+  const report = result?.report;
+  if (result?.type !== 'report' || !report) return null;
+  const tables = report.tables || [];
+  const metrics = report.metrics || [];
+  const statements = metricStatements(metrics, report.definition, tables.length === 1 ? tables[0] : null);
+  const lowerQuestion = String(question || '');
+  if (tables.length === 1) {
+    const table = tables[0];
+    const ranked = rankRows(table, lowerQuestion, report.definition);
+    const hasMatchingRow = table.rows?.length === 1;
+    // A single group describes an otherwise context-free metric total. A
+    // ranking answer puts the requested group's value ahead of the total.
+    if (hasMatchingRow && ranked.length && metrics.length === 1) {
+      const axes = dimensions.filter(axis => table.rows[0][axis] && table.rows[0][axis] !== 'All selected yards');
+      const name = rowName(table.rows[0], axes);
+      const preposition = axes.length === 1 && axes[0] === 'day' ? 'on' : 'for';
+      statements[0] = statements[0].replace(/\.$/, ` ${preposition} ${name}.`);
+    } else if (ranked.length && report.definition?.metric !== 'low_stock') {
+      statements.unshift(...ranked);
+    }
+    if (!statements.length && table.rows?.length) {
+      const samples = table.rows.slice(0, 2).map(row => {
+        const axes = dimensions.filter(axis => row[axis] && row[axis] !== 'All selected yards');
+        return `${rowName(row, axes)} has ${tableCell(row, { id: 'value', format: table.columns?.find(c => c.id === 'value')?.format })}`;
+      });
+      statements.push(`${table.title || report.title} is available for ${table.rows.length} groups${samples.length ? `, including ${samples.join(' and ')}` : ''}.`);
+      if (report.definition?.metric === 'consumed_jobs') statements.push('Each group counts distinct workorders within that group.');
+    }
+  }
+  if (!statements.length && tables.some(table => table.rows?.length)) {
+    for (const table of tables.filter(table => table.rows?.length)) {
+      const row = table.rows[0];
+      const name = rowName(row, dimensions.filter(axis => row[axis] && row[axis] !== 'All selected yards'));
+      statements.push([table.title, name, row.value != null && tableCell(row,{id:'value'})].filter(Boolean).join(' · '));
+    }
+  }
+  if (!statements.length) statements.push(`No matching recorded results for ${(report.title || 'this report').toLowerCase()}.`);
+  const chart = timeline(report, lowerQuestion);
+  if (chart.text) statements.push(chart.text);
+  return {
+    text: statements.join(' '),
+    warnings: reportWarnings(report),
+    ...compactTable(tables),
+    ...(chart.trend ? { trend: chart.trend } : {}),
+  };
+}
