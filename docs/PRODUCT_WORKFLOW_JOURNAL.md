@@ -2714,3 +2714,13 @@ six incorrect interpretations and passed all 34 checks after the fix.
 npm run test:ask:db on disposable PostgreSQL reproduced the single-shop
 conversation failure and passed 67 checks after the fix, including role
 revocation. No schema or permission changes. Evidence in /tmp/fixthree21.
+
+## 2026-12-21 — Staging c659dd6, explicit scope verification
+
+The original archive, purchase and workorder prompts passed in both chats
+at 1440×900 and 390×844 touch Chromium. Live staging 126/128 first tries,
+14/14 supplemental and nine standard views at each width. Inspection count
+by yard needed clarification once and non-PO direct receipt value used a
+partial month once. Evidence /tmp/fixthree21/verified and native-verify.
+Both variants reproduced in provider regressions before extending explicit
+count and calendar handling. Separate deployment verification required.

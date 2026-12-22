@@ -9,6 +9,22 @@ Fixed history retains the original ID and evidence. Reopen an ID if it returns.
 OPEN FINDINGS
 =============
 
+F-20261221-ASKINSPECTCOUNT01 — Explicit inspection count sometimes asks for the report
+Open Dec 21 on staging c659dd6. Office, 390×844 touch Chromium, floating
+Ask. "show inspection count by yard at Chino shop in December 2026"
+returned "Which records or report should I use to answer that data question?"
+A separate fresh chat with identical wording returned the expected six.
+Count the first as failed. The prompt already specifies metric, grouping,
+shop and period. Cause unconfirmed. Distinct from overdue inspections.
+Evidence /tmp/fixthree21/{runs,probe/runs}/inspection_count-floating-390.json.
+
+F-20261221-ASKMONTH01 — Direct receipt variant
+Dec 21 staging c659dd6. The original purchase prompt passed at both sizes
+in both chats, but desktop floating "show direct received value by day
+at Chino shop in December 2026" used Dec 1–21 instead of Dec 1–31.
+USD 65 still agreed. Preserve both metric and calendar period.
+Evidence /tmp/fixthree21/runs/direct_received_value-floating-1440.json.
+
 F-20261215-ASKARCHIVE01 — Reopened Dec 21 on staging 66f9b83
 Admin, December 2026, company archive. Four of eight first requests
 specifying "across all yards" prompted for clarification. The archive lacks

@@ -120,14 +120,15 @@ function directReport(question, period, today, previousPlan, failedQuestion) {
   const text = question.trim();
   const archive = explicitArchiveScope(text);
   const jobs = /^(?:how many work ?orders were created|(?:(?:show|list)(?: me)? )?work ?order counts?) by status\b/i.exec(text);
-  const purchases = /^(?:(?:show|list)(?: me)? )?received purchase value by day\b/i.exec(text);
+  const inspections = /^(?:(?:show|list)(?: me)? )?inspection counts? by yard\b/i.exec(text);
+  const purchases = /^(?:(?:show|list)(?: me)? )?(received purchase|direct received) value by day\b/i.exec(text);
   const stock = stockByPart.exec(text);
   const priorStock = previousPlan?.metric==='stock_on_hand' && previousPlan.groupBy?.length===1 &&
     previousPlan.groupBy[0]==='part' && !previousPlan.comparisonPeriod && !previousPlan.order;
   // Recover only the topic of a failed request. Never reuse its yard.
   const followUp = (priorStock || (!previousPlan && failedStockByPart(failedQuestion))) &&
     /^what about(?= )/i.exec(text);
-  const prefix = stock || followUp || jobs || purchases || /^(?:which inspections are overdue|(?:(?:show|give|list)(?: me)? )?overdue inspections) by vehicle/i.exec(text);
+  const prefix = stock || followUp || jobs || inspections || purchases || /^(?:which inspections are overdue|(?:(?:show|give|list)(?: me)? )?overdue inspections) by vehicle/i.exec(text);
   if (!prefix && !archive) return null;
   const scope = archive || directScope((followUp ? ' at' : '') + text.slice(prefix[0].length));
   if (!scope) return null;
@@ -147,7 +148,11 @@ function directReport(question, period, today, previousPlan, failedQuestion) {
   }
   if (!reportPeriod.safeParse(period).success) return null;
   if (archive) return {draft:question,metric:archive.metric,groupBy:archive.groupBy,period};
-  if (purchases) return {draft:question,metric:'received_value',groupBy:['day'],period,location};
+  if (inspections) return {draft:question,metric:'inspection_count',groupBy:['yard'],period,location};
+  if (purchases) {
+    const metric = purchases[1].toLowerCase()==='direct received' ? 'direct_received_value' : 'received_value';
+    return {draft:question,metric,groupBy:['day'],period,location};
+  }
   if (jobs) return {draft:question,metric:'workorder_count',groupBy:['status'],period,location};
   return {draft:question,metric:'inspection_due_count',groupBy:['vehicle'],period,location};
 }

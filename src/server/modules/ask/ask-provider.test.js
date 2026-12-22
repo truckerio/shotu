@@ -368,6 +368,8 @@ test('explicit workorder status counts, calendar purchases and company archive u
   const month={from:'2026-12-01',to:'2026-12-31'};
   const truncated={...month,to:'2026-12-21'};
   for (const [question,metric,dimension,location,expected=month] of [
+    ['show inspection count by yard at Chino shop in December 2026','inspection_count','yard','Chino shop'],
+    ['show direct received value by day at Chino shop in December 2026','direct_received_value','day','Chino shop'],
     ['show workorder count by status at Chino shop in December 2026','workorder_count','status','Chino shop'],
     ['Show work order counts by status for December 2026','workorder_count','status'],
     ['show received purchase value by day at Chino shop in December 2026','received_value','day','Chino shop'],
@@ -382,7 +384,7 @@ test('explicit workorder status counts, calendar purchases and company archive u
         calls++;
         const schema=JSON.parse(request.body).text.format.schema;
         const scope={entitySearch:[],period:truncated,currency:null,order:null,comparisonPeriod:null,clarification:null};
-        const output=!schema.properties.intent ? scope : metric==='received_value'
+        const output=!schema.properties.intent ? scope : metric.endsWith('received_value')
           ? {intent:{...scope,type:'report',metrics:[metric],groupBy:[dimension],assetType:null}}
           : {intent:{type:'help',topic:null}};
         return new Response(JSON.stringify({output_text:JSON.stringify(output)}));
