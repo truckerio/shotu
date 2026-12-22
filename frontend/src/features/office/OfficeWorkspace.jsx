@@ -53,7 +53,9 @@ function uniqueRows(...groups) {
 }
 
 function requestedOfficeWorkspace(search = "") {
-  const requested = new URLSearchParams(search).get("view");
+  const params = new URLSearchParams(search);
+  const requested = params.get("view");
+  if (!requested && params.get("adminView") === "operations") return "needs";
   if (requested === "invoices") return "inventory";
   return ["customers", "drafts", "inventory", "units"].includes(requested) ? requested : "";
 }

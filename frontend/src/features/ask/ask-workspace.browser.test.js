@@ -807,3 +807,50 @@ test('invoice payment answers offer original receipt as well as invoice',async()
     assert.equal(await reply.getByRole('button',{name:/INV-1.*PDF/}).count(),1);
   } finally {await page.close();messages=[];}
 });
+
+for (const width of [390, 1440]) {
+  test(`report links identify the unit or date instead of repeating the yard at ${width}`, async () => {
+    const page = await browser.newPage({ viewport: { width, height: 844 } });
+    const group = (id, field, value, href) => ({
+      id, title: id, columns: [{ id: "yard", label: "Yard" }, { id: field, label: field }, { id: "value", label: "Count" }],
+      rows: [{ yard: "All selected yards", [field]: value, value: "2", href }],
+    });
+    const tables = [
+      group("inspection_due_count", "vehicle", "Truck 17", "/?view=units&unitId=17"),
+      group("received_value", "day", "2026-12-09", "/?reportView=purchases&reportFrom=2026-12-09"),
+      group("workorder_count", "status", "Closed", "/?adminView=operations"),
+    ];
+    messages = [{ id: "answer", role: "assistant", text: "Summary", runId: "report", result: { type: "report", report: { ...report, tables } } }];
+    run = null;
+    try {
+      await page.goto(base);
+      await openHistory(page);
+      await page.getByRole("button", { name: "Usage" }).click();
+      await page.getByRole("button", { name: "View report" }).click();
+      const links = page.locator(".ask-report .ask-table a");
+      assert.deepEqual(await links.evaluateAll(nodes => nodes.map(node => [node.textContent, node.getAttribute("href")])), [
+        ["Truck 17", tables[0].rows[0].href], ["2026-12-09", tables[1].rows[0].href],
+      ]);
+    } finally { await page.close(); messages = []; }
+  });
+}
+
+test('related records distinguish extra links from the number contributing to the total', async () => {
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  const recordLinks = [{label:'WO-1',href:'/?workorder=one'}, {label:'WO-2',href:'/?workorder=two'}];
+  const tables = [{ id: 'repair_total_cost', title:'Repairs',
+    columns:[{id:'vehicle',label:'Vehicle'},{id:'value',label:'Cost',format:'money'}],
+    rows:[{vehicle:'Truck 1',value:'25',currency:'USD',href:recordLinks[0].href}] }];
+  messages = [{id:'a',role:'assistant',text:'Repairs',runId:'repairs',result:{type:'report',report:{...report,recordLinks,tables}}}];
+  run = null;
+  try {
+    await page.goto(base);
+    await openHistory(page);
+    await page.getByRole('button',{name:'Usage'}).click();
+    const answer=page.locator('.ask-message--assistant');
+    await answer.waitFor();
+    assert.equal(await answer.locator('a[href="/?workorder=one"]').count(),1);
+    assert.equal(await answer.locator('a[href="/?workorder=two"]').count(),1);
+    assert.equal(await answer.locator('.ask-related-records strong').innerText(),'Other records (1)');
+  } finally { await page.close(); messages=[]; }
+});

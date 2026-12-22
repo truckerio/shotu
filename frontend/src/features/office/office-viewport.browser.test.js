@@ -118,3 +118,25 @@ for (const width of [320, 390]) test('Floating Ask clears Office mobile navigati
  assert.ok(icon.y+icon.height < (await nav.boundingBox()).y);
  const boxes=await nav.locator('button:visible').evaluateAll(buttons=>buttons.map(button=>button.getBoundingClientRect().toJSON()));assert.ok(boxes.every(box=>box.width>=44&&box.height>=44));await ask.click();await page.getByRole('dialog',{name:'Ask assistant'}).waitFor();} finally {await page.close();}
 });
+
+for (const width of [390, 1440]) {
+  test(`Ask operations links override saved Units only on explicit routes at ${width}px`, async () => {
+    const page = await browser.newPage({ viewport: { width, height: 844 } });
+    page.setDefaultTimeout(5000);
+    try {
+      await page.route('**/api/workorder-preferences', route => route.fulfill({
+        json: { preferences: { savedFilters: { office: { activeTab: 'units' } } } },
+      }));
+      for (const [path, expected] of [
+        ['/', 'units'],
+        ['/?adminView=operations', 'workorders'],
+        ['/?adminView=operations&inspectionView=list', 'inspections'],
+      ]) {
+        await page.goto(base + path, { waitUntil: 'networkidle' });
+        assert.ok(await page.locator(selectors[expected]).first().isVisible(), path + ' should show ' + expected);
+      }
+    } finally {
+      await page.close();
+    }
+  });
+}

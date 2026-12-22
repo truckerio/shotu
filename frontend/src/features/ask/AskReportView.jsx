@@ -94,11 +94,12 @@ export function RecordSource({ item, label, runId }) {
 export function RelatedRecords({ items, runId, visible = [], moreRecords }) {
   const [limit, setLimit] = useState(3);
   if (!items?.length) return null;
+  const total = items.length;
   const linked = new Set(visible.map(link => typeof link === 'string' ? link : link?.kind && link.kind+':'+link.id));
   items = items.filter(item => !linked.has(item.href || item.target?.kind+':'+item.target?.id));
   if (!items.length) return null;
   return <section className="ask-related-records" aria-label="Related records">
-    <strong>Records ({items.length})</strong>
+    <strong>{items.length < total ? "Other records" : "Records"} ({items.length})</strong>
     {moreRecords && <p>Only the first 5,000 links are shown. Narrow the dates or filters to see others.</p>}
     <div>{items.slice(0,limit).map((item,index) =>
       <RecordSource item={item} label={item.label} runId={runId} key={index} />
@@ -171,19 +172,33 @@ function hasPointFilter(point) {
 }
 
 function ManifestTable({ table, currency, runId, heading }) {
-  const partColumn = table.columns.findIndex(column => column.id === "part");
+  function linkColumn(row) {
+    if (row.recordHref) return table.columns.find(column => column.id === "part") || table.columns[0];
+    if (row.target?.kind) return table.columns[0];
+    if (!row.href || ["/?adminView=operations", "/?adminView=operations&inspectionView=list"].includes(row.href)) return null;
+    if (table.columns[0]?.id !== "yard") return table.columns[0];
+    const params = new URLSearchParams(row.href.split("?")[1]);
+    if (params.has("unitId")) return table.columns.find(column => column.id === "vehicle");
+    if (params.has("reportFrom")) {
+      return table.columns.find(column => ["day", "week", "month"].includes(column.id)) || table.columns[0];
+    }
+    return table.columns[0];
+  }
   return <section className="ask-table">
     <h3>{heading || table.title}</h3>
     <OperationalDataTable ariaLabel={table.title} columns={table.columns.map((column, index) => ({ ...column, isRowHeader: index === 0 }))}>
-      {table.rows.map((row, index) => <OperationalDataRow id={row.id || `row-${index}`} key={row.id || index}>
+      {table.rows.map((row, index) => {
+        const linkedColumn = linkColumn(row);
+        return <OperationalDataRow id={row.id || `row-${index}`} key={row.id || index}>
         {table.columns.map((column, columnIndex) => <OperationalDataCell key={column.id} label={column.label}>
-          {columnIndex === (row.recordHref && partColumn >= 0 ? partColumn : 0) && (row.target?.kind || row.recordHref || row.href)
+          {column === linkedColumn
             ? <RecordSource item={row} label={String(row[column.id] ?? "Unknown")} runId={runId} />
             : table.id==="purchase" && column.id==="total" ? pricedAmount(row.total,row.currency)
             : display(row[column.id], column.format === "money" ? row.currency || currency : undefined)}
         {columnIndex === 0 && <RecordDocuments row={row} />}
         </OperationalDataCell>)}
-      </OperationalDataRow>)}
+        </OperationalDataRow>;
+      })}
     </OperationalDataTable>
     {!table.rows.length ? <p>No matching records.</p> : null}
   </section>;

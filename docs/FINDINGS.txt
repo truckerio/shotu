@@ -9,6 +9,17 @@ Fixed history retains the original ID and evidence. Reopen an ID if it returns.
 OPEN FINDINGS
 =============
 
+F-20261222-ASKRECORDLINKS01 — Reopened for general sources and link labels
+Dec 22 staging 9fccb23. Office's saved Units tab took precedence over
+the Workorders shortcut on four surfaces. Vehicle and day reports put
+different links on repeated "All selected yards" labels, and a count of
+remaining links could look like the total. Preserve root preferences,
+respect explicit operations routes, attach the action to the named unit
+or date, and label remaining links separately. New Office routing and
+report-label tests failed at 390 and 1440 before the fixes. The count
+case failed on mobile. Combined Ask and Office browser/unit suite passed
+188/188 locally. Awaiting deployed verification. See /tmp/asklive22.
+
 F-20261222-ASKLINKS01 — Long invoice label wraps on desktop
 Dec 22 staging 0be030c. Reports Ask 1440×900, List stock receipts.
 Invoice QA-INV-261222-1352 is visible over two lines. Purchase order IDs
