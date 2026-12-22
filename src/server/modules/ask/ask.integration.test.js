@@ -9,6 +9,7 @@ import { handleVehiclesApi } from '../../routes/vehicles.routes.js';
 import { currentAskContext } from './ask-access.js';
 import { askWorkerDependencies } from './ask-service.js';
 import { processAskRun } from './ask-worker.js';
+import { searchPurchaseOrderIdentities } from '../../db/repositories/inventory-purchasing.repo.js';
 import { claimAskRun } from '../../db/repositories/ask.repo.js';
 import { closePool } from '../../db/pool.js';
 import { saveNormalizedModulePolicy } from '../../db/repositories/module-access-rules.repo.js';
@@ -501,7 +502,7 @@ test('record lookup uses canonical identities and reauthorizes saved sources, ch
   await pool.query("update inventory_purchase_orders set created_at='2026-12-01T07:59:59Z' where id=$1",[pendingPurchase]);
   await pool.query("update inventory_purchase_orders set created_at='2026-12-09T08:00:00Z' where id=$1",[discrepantPurchase]);
   const part=await seed("insert into parts_catalog(company_id,normalized_part_number,part_number,description,tracking_mode,uom_code) values($1,'lookupfilter','LOOKUP-FILTER','Lookup filter','quantity','ea') returning id",[company]);
-  const supplierInvoice=await seed("insert into invoice_extraction_runs(company_id,location_id,created_by,document_hash,file_name,mime_type,byte_size,idempotency_key,status,provider,model,prompt_version,extracted_draft) values($1,$2,$3,repeat('a',64),'supplier.pdf','application/pdf',42,$4,'needs_review','qa','qa','qa',$5) returning id",[company,shop,profile,'supplier-'+suffix,JSON.stringify({invoiceNumber:{value:'BILL-'+suffix},vendorName:{value:'Record lookup supplier'}})]);
+  const supplierInvoice=await seed("insert into invoice_extraction_runs(company_id,location_id,created_by,document_hash,file_name,mime_type,byte_size,idempotency_key,status,provider,model,prompt_version,extracted_draft) values($1,$2,$3,repeat('a',64),'supplier.pdf','application/pdf',42,$4,'needs_review','qa','qa','qa',$5) returning id",[company,shop,profile,'supplier-'+suffix,JSON.stringify({invoiceNumber:{value:'BILL-'+suffix},vendorName:{value:'Record lookup supplier'},total:{value:999},currency:{value:'USD'}})]);
   const series=await seed("insert into customer_document_number_series(company_id,document_type,prefix) values($1,'invoice','INV-') returning id",[company]);
   const tax=await seed("insert into inventory_tax_profiles(company_id) values($1) returning id",[company]);
   const taxVersion=await seed("insert into inventory_tax_profile_versions(company_id,profile_id,version,name,currency,jurisdiction,components,state,reason,created_by,idempotency_key,request_hash) values($1,$2,1,'QA tax','USD','QA','[{\"name\":\"QA tax\",\"rate\":\"0\",\"compound\":false}]','active','QA fixture',$3,'tax-record',repeat('a',64)) returning id",[company,tax,profile]);
@@ -563,6 +564,16 @@ test('record lookup uses canonical identities and reauthorizes saved sources, ch
    else assert.match(found.result.sources[0].href,new RegExp(id));
    runs.set(id,found.id);
   }
+  const pendingBill=(await get(runs.get(supplierInvoice))).body.run.result.report.tables[0].rows[0];
+  assert.equal(pendingBill.total,null,'unverified extraction is not a bill amount');
+  await pool.query(`update invoice_extraction_runs set status='reviewed',reviewed_at=now(),reviewed_by=$2,
+    reviewed_draft=extracted_draft || '{"total":{"value":45.5}}'::jsonb where id=$1`,[supplierInvoice,profile]);
+  const reviewedBill=(await ask('Find supplier invoice BILL-'+suffix)).result;
+  assert.match(reviewedBill.text,/45.5.*USD/);
+  assert.doesNotMatch(reviewedBill.text,/999/);
+  assert.equal((await get(runs.get(invoice))).body.run.result.report.tables[0].rows[0].status,'Unverified');
+  await pool.query("insert into customer_document_events(company_id,location_id,document_id,revision_id,revision_hash,event_type,actor_type,actor_user_id,idempotency_key,request_hash) values($1,$2,$3,$4,repeat('a',64),'issued','staff',$5,$6,repeat('a',64))",[company,shop,document,invoice,profile,'issue-'+suffix]);
+  assert.equal((await ask('Find invoice INV-'+suffix)).result.report.tables[0].rows[0].status,'Issued');
   const statusLookup=await ask('What is the status of inspection INS-'+suffix+'?');
   assert.equal(statusLookup.result?.type,'record_lookup');
   assert.deepEqual(statusLookup.result.recordAccess.ids,[inspection]);
@@ -599,6 +610,46 @@ test('record lookup uses canonical identities and reauthorizes saved sources, ch
   const monthOrderReport=await ask('Make a report on it');
   assert.deepEqual(monthOrderReport.result.recordQuery,monthOrders.result.recordQuery);
   assert.deepEqual(monthOrderReport.result.recordAccess.ids,[purchase]);
+  // The ten-row preview cannot define this month's total. An excluded
+  // shop, pre-month and post-month orders must never affect it.
+  await pool.query(`with added as (
+    insert into inventory_purchase_orders(company_id,location_id,supplier_id,created_by,number,currency,status,created_at)
+    select $1,case when i=14 then $3::uuid else $2::uuid end,$4,$5,'M-'||i,
+      case when i=11 then 'CAD' else 'USD' end,case when i=12 then 'cancelled' else 'ordered' end,
+      '2026-12-02T08:00:00Z'::timestamptz + i * interval '1 hour'
+    from generate_series(1,14) i returning company_id,id,number
+  ) insert into inventory_purchase_lines(company_id,order_id,catalog_part_id,part_number,description,uom_code,quantity,unit_price)
+    select company_id,id,$6::uuid,'LOOKUP-FILTER','QA filter','ea',2,case when number='M-13' then null else 1.2345 end from added
+    union all select company_id,id,$6::uuid,'LOOKUP-FILTER','QA filter','ea',1,5 from added where number in ('M-1','M-13')`,
+    [company,shop,excludedShop,supplier,profile,part]);
+  const purchases=await ask('Show me purchases this month');
+  const purchaseRows=purchases.result.report.tables[0].rows;
+  assert.equal(purchaseRows.length,10);
+  assert.match(purchases.result.text,/2\.469 CAD.*29\.69 USD/);
+  assert.match(purchases.result.text,/14/);
+  assert.equal(purchaseRows[0].total,null);
+  assert.equal(purchaseRows[1].status,'Cancelled');
+  assert.equal(purchaseRows[2].currency,'CAD');
+  assert.equal(purchaseRows[2].total,'2.469');
+  assert.deepEqual(purchases.result.report.purchaseSummary,{count:14,byCurrency:[
+    {currency:'CAD',total:'2.469',count:1,excludedCount:0,unknownCount:0},
+    {currency:'USD',total:'29.69',count:13,excludedCount:2,unknownCount:1},
+  ]});
+  assert.deepEqual((await get(purchases.id)).body.run.result.report.purchaseSummary,purchases.result.report.purchaseSummary);
+  const byId=await searchPurchaseOrderIdentities({companyId:company,locationIds:[shop],ids:[purchaseRows[2].id],limit:11},{query:pool.query.bind(pool)});
+  assert.equal(byId[0].purchaseSummary,null);
+  const probe=await pool.connect();
+  try {
+    await probe.query('begin');
+    await probe.query(`insert into inventory_purchase_orders(company_id,location_id,supplier_id,created_by,number,currency,status)
+      select $1,$2,$3,$4,'QA-budget-'||i,'USD','ordered' from generate_series(1,5001) i`,[company,shop,supplier,profile]);
+    const overBudget=await searchPurchaseOrderIdentities({companyId:company,locationIds:[shop],text:'QA-budget-',limit:11},{query:probe.query.bind(probe)});
+    assert.equal(overBudget.length,11);
+    assert.equal(overBudget[0].purchaseSummary,null);
+  } finally {
+    await probe.query('rollback');
+    probe.release();
+  }
   const costConversation=(await request('POST','/api/ask/conversations',{companyId:company,locationIds:[shop]})).body.conversation.id;
   let interpretedCosts=false;
   const costWorker=askWorkerDependencies({pool,interpret:async({question})=>{

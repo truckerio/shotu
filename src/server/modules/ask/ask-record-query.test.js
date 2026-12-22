@@ -375,3 +375,22 @@ test('purchase list paraphrases keep exact local periods, leaving totals and qua
  }
  for(const text of ['show purchases from Smith this month','what did we spend this month','list receipts by day','show purchases this month by supplier'])assert.equal(explicitRecordQuery(text,time),null,text);
 });
+
+test('purchase lists keep amount requests on the order path and retain scoped totals',async()=>{
+ const text='Show me purchases this month with amounts and the total';
+ const time={now:new Date('2026-12-22T06:00:00Z'),timezone:'America/Los_Angeles'};
+ const query=explicitRecordQuery(text,time);
+ assert.deepEqual(query,explicitRecordQuery('Show me purchases this month',time));
+ const purchaseSummary={count:11,byCurrency:[{currency:'USD',total:'55',count:11,unknownCount:0,excludedCount:0}]};
+ const answer=await executeAskQuestion({...run,text,timezone:time.timezone},context,{
+  now:()=>time.now,recordContext:async()=>({companies:[],locations:[]}),
+  purchases:{loadLocation:async()=>({id:locationId,companyId}),search:async input=>{
+    assert.deepEqual(input.locationIds,[locationId]);
+    return Array.from({length:11},(_,i)=>({id:'po'+i,number:'P'+i,status:'ordered',currency:'USD',total:'5',purchaseSummary}));
+  }},
+  interpret:()=>assert.fail('plain order list must not turn into a receipt report')
+ });
+ assert.equal(answer.report.tables[0].rows.length,10);
+ assert.deepEqual(answer.report.purchaseSummary,purchaseSummary);
+ assert.ok(!answer.report.tables[0].rows[0].purchaseSummary);
+});

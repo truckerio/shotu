@@ -1520,7 +1520,11 @@ export async function searchStaffInvoiceIdentities(input, dependencies = {}) {
     `select revision.id,revision.company_id as "companyId",revision.location_id as "locationId",
             document.id as "documentId",document.workorder_id as "workorderId",document.document_number as number,
             revision.issued_at as "issuedAt",coalesce(nullif(revision.recipient_snapshot->>'company',''),revision.recipient_snapshot->>'name') as customer,
-            revision.total_amount as total,revision.currency
+            revision.total_amount as total,revision.currency,
+            (select case when bool_or(e.event_type='voided') then 'voided'
+                         when bool_or(e.event_type='superseded') then 'superseded'
+                         when bool_or(e.event_type='issued') then 'issued' else 'unverified' end
+               from customer_document_events e where e.company_id=revision.company_id and e.revision_id=revision.id) as status
        from customer_documents document
        join lateral (
          select candidate.* from customer_document_revisions candidate

@@ -189,3 +189,73 @@ test('comparison without an additive total still describes the populated side', 
   });
   assert.match(analyticsAnswer(result).text,/December.*Filter.*3 jobs.*2026-11-01.*No matching records/);
 });
+
+test('incomplete balances distinguish the known groups from the missing total by currency', () => {
+  const answer = analyticsAnswer(fixture('outstanding_balance', {
+    metrics: ['USD','CAD'].map(currency=>({id:'outstanding_balance:'+currency, currency, value:null,unknownCount:'1'})),
+    rows: [{currency:'USD',value:null,unknownCount:'1'},{currency:'USD',value:'19.95'},
+      {currency:'USD',value:'0.05'},{currency:'CAD',value:null,unknownCount:'1'},{currency:'CAD',value:'0.00'}],
+  }));
+  assert.match(answer.text,/USD 20\.00/);
+  assert.match(answer.text,/CAD 0\.00/);
+  assert.match(answer.text,/unknown/i);
+  assert.match(answer.warnings.join(' '),/unconfirmed payment history/i);
+  assert.doesNotMatch(answer.text,/CAD 20/);
+});
+
+test('repair subtotal adds only evidenced amounts and never presents it as a complete total', () => {
+  const result=fixture('repair_total_cost', {
+    metrics:[{value:null,currency:'USD',unknownCount:'2'}],
+    rows:['100.25',null].map(knownSubtotal=>({value:null,knownSubtotal,currency:'USD',jobs:'1',completeJobs:'0'})),
+  });
+  assert.match(analyticsAnswer(result).text,/unknown.*known subtotal.*USD 100\.25/i);
+  result.report.tables[0].rows[0].knownSubtotal=null;
+  assert.doesNotMatch(analyticsAnswer(result).text,/USD 0/);
+});
+
+test('weighted prices identify the comparable quantity, leaving unknown price quantities unknown', () => {
+  const result=fixture('received_unit_cost', {
+    rows:[{part:'Oil',value:'12',unit:'USD / gal',uom:'gal',priceQuantity:'4.250'},
+      {part:'Tire',value:null,unit:'USD / ea',uom:'ea',priceQuantity:'0'}],
+    columns:[{id:'part',label:'Part'},{id:'value',label:'Weighted price'}],
+  });
+  const answer=analyticsAnswer(result);
+  assert.deepEqual(answer.columns,['Part','Unit price','Priced quantity']);
+  assert.deepEqual(answer.rows,[['Oil','12 USD / gal','4.25 gal'],['Tire','Unknown (USD / ea)','Unknown']]);
+});
+
+test('low stock distinguishes being at minimum from being short and preserves custom thresholds', () => {
+  const result=fixture('low_stock', {
+    metrics:[{id:'low_stock',value:'2'},{id:'checked',value:'3'},{id:'rule',value:'Enabled shop minimums'}],
+    rows:[{gap:'0.00'},{gap:'2'}],
+  });
+  assert.match(analyticsAnswer(result).text,/1 below.*1 at.*minimum/i);
+  result.report.metrics[2].value='At or below 5 per part';
+  assert.match(analyticsAnswer(result).text,/at or below 5/i);
+});
+
+test('operational summaries include scoped status context even when zero', () => {
+  const result=fixture('inspection_count',{metrics:[{unit:'inspections',value:'6'}]});
+  result.report.tables[0].overview=[{label:'Currently due',name:'0'}];
+  assert.match(analyticsAnswer(result).text,/6 inspections requested.*0 currently due/i);
+  const duration=fixture('workorder_turnaround_hours',{metrics:[{unit:'hours',value:'0.5464'}]});
+  assert.match(analyticsAnswer(duration).text,/0.5464 hours.*about 33 min/i);
+});
+
+test('receipt value with missing costs identifies the displayed amount as a subtotal', () => {
+  const answer=analyticsAnswer(fixture('received_value',{
+    metrics:[{id:'received_value:USD',currency:'USD',value:'10',unknownCount:'1'}],
+  }));
+  assert.match(answer.text,/known subtotal.*USD 10\.00/i);
+  assert.match(answer.warnings.join(' '),/1 incomplete/);
+});
+
+test('a ranking by unit does not let hidden sort order overshadow an ordinary request', () => {
+  const result=fixture('consumed_quantity',{
+    definition:{metric:'consumed_quantity',order:'value_desc'},
+    metrics:[{unit:'ea',value:'4'},{unit:'gal',value:'2'}],
+    rows:[{part:'A',unit:'ea',value:'4'}, {part:'Oil',unit:'gal',value:'2'}],
+  });
+  assert.equal(analyticsAnswer(result,'Show quantity used by part').text,'You used 4 ea and 2 gal.');
+  assert.match(analyticsAnswer(result,'Which part did we use most?').text,/4 ea for A.*2 gal for Oil/);
+});

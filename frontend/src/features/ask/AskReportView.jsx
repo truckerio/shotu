@@ -1,3 +1,4 @@
+import { pricedAmount, recordNotices, recordTotals } from "../../../../src/server/modules/ask/ask-record-totals.js";
 import { formatReportQuantity } from "../reports/chart-values.js";
 import { priceOverview } from "./price-overview.js";
 import { reportMeasures } from "../reports/report-insights.js";
@@ -119,6 +120,7 @@ function ManifestTable({ table, currency, runId, heading }) {
         {table.columns.map((column, columnIndex) => <OperationalDataCell key={column.id} label={column.label}>
           {columnIndex === 0 && (row.target || row.href)
             ? <RecordSource item={row} label={String(row[column.id] ?? "Unknown")} runId={runId} />
+            : table.id==="purchase" && column.id==="total" ? pricedAmount(row.total,row.currency)
             : display(row[column.id], column.format === "money" ? row.currency || currency : undefined)}
         </OperationalDataCell>)}
       </OperationalDataRow>)}
@@ -175,7 +177,8 @@ export function Manifest({ report, runId, onFollowup, busy, historical, headingR
   const metrics = prices?.metrics || report.metrics || [];
   const charts = prices?.charts || report.charts || [];
   const tables = report.tables || [];
-  const notices = report.notices || [];
+  const totals = recordLookup ? recordTotals(tables[0]?.id, report) : null;
+  const notices = recordLookup ? recordNotices(tables[0]?.id, report) : report.notices || [];
   // These saved report families carry essential coverage facts in their notes.
   const evidenceNotes = [report.definition?.metric, ...(report.definition?.metrics || []), ...metrics.map(metric => metric.id), ...tables.map(table => table.id)]
     .some(id => String(id || "").split(":").some(name => evidenceMetrics.has(name)));
@@ -252,6 +255,8 @@ export function Manifest({ report, runId, onFollowup, busy, historical, headingR
     </div> : null}
     {historical ? <p className="ask-notice">{recordLookup ? "These are earlier results." : "Open the latest report to ask a chart follow-up."}</p> : null}
     {partial ? <p className="ask-report-partial"><strong>Partial data</strong> · {coverageReason ? <span>{coverageReason}</span> : (report.comparisonCoverage === "partial" ? "Comparison data is incomplete." : "Some values are unknown or incomplete.")}</p> : null}
+    {totals?.text && <p className="ask-record-total">{totals.text}</p>}
+    {totals?.notes.map(note => <p key={note} className="ask-notice">{note}</p>)}
     {metrics.length ? <dl className="ask-metrics">{metrics.map(metric => {
       const { name, cohort } = splitCohort(metric.label, scope);
       return <div key={metric.id}>

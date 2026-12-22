@@ -11,3 +11,13 @@ test('scoped purchase identity projects creation date without implying receipt',
  assert.ok(source.columns.some(column=>column.id==='created' && /created/i.test(column.label)));
  assert.equal(projected.status,'Draft');
 });
+
+test('purchase identities expose merchandise amount, currency and unpriced orders separately',()=>{
+ const source=recordSources.purchase;
+ assert.equal(source.columns.find(c=>c.id==='total')?.format,'money');
+ for (const total of ['12.3456','0',null]) {
+   const row=source.project({id:'order',status:'ordered',currency:'USD',total});
+   assert.equal(row.total,total);
+   assert.equal(row.currency,'USD');
+ }
+});

@@ -570,6 +570,8 @@ export async function searchSupplierInvoiceIdentities(input, dependencies = {}) 
             draft.data #>> '{invoiceNumber,value}' as number,
             draft.data #>> '{vendorName,value}' as vendor,
             nullif(run.reviewed_draft #>> '{invoiceDate,value}','') as "invoiceDate",
+            case when run.status='reviewed' then run.reviewed_draft #>> '{total,value}' end as total,
+            case when run.status='reviewed' then run.reviewed_draft #>> '{currency,value}' end as currency,
             run.status,run.file_name as "fileName"
        from invoice_extraction_runs run
        cross join lateral (select coalesce(run.reviewed_draft,run.extracted_draft) as data) draft

@@ -664,3 +664,37 @@ for (const variant of ['workspace','panel']) test('phone keeps purchase IDs and 
     assert.ok(await page.locator('.ask-messages').evaluate(el=>el.scrollWidth <= el.clientWidth+1));
   } finally { await page.close(); messages=[]; }
 });
+
+for (const variant of ['workspace','panel']) for (const width of [390,1440]) {
+  test(`purchase list and details agree on amounts in ${variant} at ${width}`, async()=>{
+    const page=await browser.newPage({viewport:{width,height:844},hasTouch:width===390});
+    page.setDefaultTimeout(4000);
+    const result={type:'record_lookup',recordQuery:{kind:'purchase',mode:'list'},report:{
+      ...report,title:'Purchase orders',metrics:[],charts:[],tables:[{
+        id:'purchase',title:'Purchase orders',
+        columns:['number','supplier','status','created','total'].map(id=>({id,label:id,format:id==='total'?'money':undefined})),
+        rows:['494','176','1998'].map((total,i)=>({id:String(i),number:'PO-100'+i,supplier:'Regional Truck Supply',
+          status:i?'Received':'Ordered',created:'2026-12-06',total,currency:'USD',href:'/order/'+i}))
+      }]}};
+    messages=[{id:'q',role:'user',text:'Show me purchases this month'},{id:'a',runId:'po',role:'assistant',text:'Purchase orders',result}];
+    run=null;
+    try {
+      await page.goto(base+'?'+variant);
+      await openHistory(page);
+      await page.getByRole('button',{name:'Usage'}).click();
+      const reply=page.locator('.ask-message--assistant');
+      await reply.waitFor();
+      assert.match(await reply.innerText(),/2,668\.00 USD/);
+      for (const [i,amount] of ['494.00','176.00','1,998.00'].entries()) {
+        const row=reply.locator('tbody tr').nth(i);
+        assert.ok((await row.innerText()).includes(amount+' USD'));
+        assert.equal(await row.getByRole('link').getAttribute('href'),'/order/'+i);
+      }
+      assert.ok(await page.locator('.ask-messages').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+      await reply.getByRole('button',{name:'View results'}).click();
+      const details=page.locator('.ask-report');
+      await details.waitFor();
+      assert.match(await details.innerText(),/2,668\.00 USD/);
+    }finally{await page.close();messages=[];}
+  });
+}

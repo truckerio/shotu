@@ -25,15 +25,16 @@ export const AskInlineAnswer = memo(function AskInlineAnswer({ message, question
   const single = rows.length === 1 && (targets ? columns[0] !== "Source" :
     columns.length <= 2 && rows[0].every(value => value && answer.text?.includes(value)));
   const summary = answer.text || fallback;
+  const order = result.recordQuery?.kind === "purchase" && answer.fields?.includes("total");
   return <>
     <p className="ask-inline-summary">{single && targets ? link(summary,targets[0]) : summary}</p>
     {warnings.map((warning,i) => <p className="ask-inline-warning" key={i}>{warning}</p>)}
     <Trend values={trend} />
     {!single && rows.length > 0 && columns.length > 0 && <>
-      <table className="ask-inline-table" data-wide={columns.length >= 3} aria-label={result.report.title || "Results"}>
+      <table className="ask-inline-table" data-wide={columns.length >= 3} data-orders={order || undefined} aria-label={result.report.title || "Results"}>
         <thead><tr>{columns.map((name,i) => <th key={i} scope="col">{name}</th>)}</tr></thead>
         <tbody>{rows.slice(0,limit).map((row,i) => <tr key={i}>
-          {row.map((cell,j) => <td data-label={columns[j]} key={j}>{j === (columns[0] === "Source" ? 1 : 0) ? link(cell || "—",targets?.[i] || links?.[i]) : cell || "—"}</td>)}
+          {row.map((cell,j) => <td data-label={columns[j]} data-field={answer.fields?.[j]} key={j}>{j === (columns[0] === "Source" ? 1 : 0) ? link(cell || "—",targets?.[i] || links?.[i]) : cell || "—"}</td>)}
         </tr>)}</tbody>
       </table>
       {rows.length > limit && <button type="button" className="ask-inline-more" onClick={() => setLimit(limit+20)}>

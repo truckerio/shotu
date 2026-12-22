@@ -135,8 +135,12 @@ async function render(query,rows,scope,context,selection,related,overflow,depend
       : `No matching ${source.plural.toLowerCase()} in this scope.`,
     sources,recordQuery:query,recordAccess,
     ...(selection ? {recordSelection:selection} : {}),
-    report:manifest(title,await describeScope(query,scope,context,dependencies),
-      [{id:query.kind,title,columns:source.columns,rows:projected},...(detail?.tables || [])],notices,sources),
+    report:{
+      ...manifest(title,await describeScope(query,scope,context,dependencies),
+        [{id:query.kind,title,columns:source.columns,rows:projected},...(detail?.tables || [])],notices,sources),
+      ...(query.kind==='purchase' && query.mode==='list' && rows[0]?.purchaseSummary
+        ? {purchaseSummary:rows[0].purchaseSummary} : {}),
+    },
   };
 }
 

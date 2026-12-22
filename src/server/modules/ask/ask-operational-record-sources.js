@@ -1,3 +1,4 @@
+import { paymentNotice } from './ask-record-totals.js';
 import { AuthError } from '../../auth/errors.js';
 import { PERMISSION } from '../../auth/permissions.js';
 import { effectiveCompanyContext } from '../../auth/company-role.js';
@@ -108,7 +109,7 @@ const definitions = {
 const notices = {
   supplier: ['Suppliers are a company-wide directory, not a record of purchases at each selected shop.'],
   estimate: ['Only the current issued revision is shown for each estimate. Voided revisions are labeled; estimates are not invoice charges or payments.'],
-  payment: ['Receipt, refund and reversal entries are shown separately with positive recorded amounts. Refunds and reversals reduce collections; this list is not a sum of money received.'],
+  payment: [paymentNotice],
   service_plan: ['Plans use their originating shop, creation date and current state. This list does not infer due status from unverified mileage.'],
   stock_task: ['Blind destination transfers hide expected quantities and source details. Open the task to record the physical handoff.'],
   receipt: ['These are physical stock receipts, not a spending report. Reversed receipts remain labeled in history.'],

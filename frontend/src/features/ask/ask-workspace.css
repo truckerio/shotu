@@ -359,3 +359,21 @@
   .ask-inline-table[data-wide="true"] td { display:flex; justify-content:space-between; gap:10px; text-align:right; padding:3px 0; border:0; }
   .ask-inline-table[data-wide="true"] td::before { content:attr(data-label); flex-shrink:0; max-width:48%; color:#535961; text-align:left; }
 }
+
+.ask-record-total { font-weight:600; font-variant-numeric:tabular-nums; }
+.ask-inline-table td:is([data-field="total"],[data-field="amount"]) { font-weight:600; }
+.ask-inline-table td::before { font-weight:400; }
+@container (max-width: 560px) {
+  .ask-inline-table[data-orders] thead { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+  .ask-inline-table[data-orders] tbody { display:block; }
+  .ask-inline-table[data-orders] tr {
+    display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr);
+    border-bottom:1px solid #e5e7eb; padding-block:10px; gap:4px 8px;
+  }
+  .ask-inline-table[data-orders] td { display:block; padding:0; border:0; text-align:left; }
+  .ask-inline-table[data-orders] td::before { content:none; }
+  .ask-inline-table[data-orders] td[data-field="total"] { grid-area:1/2; text-align:right; }
+  .ask-inline-table[data-orders] td[data-field="supplier"] { grid-column:1/-1; }
+  .ask-inline-table[data-orders] td:is([data-field="status"],[data-field="created"]) { color:#535961; font-size:.8125rem; }
+  .ask-inline-table[data-orders] td[data-field="created"] { text-align:right; }
+}

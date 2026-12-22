@@ -108,7 +108,8 @@ export function explicitRecordQuery(question,{now=new Date(),timezone='UTC'}={})
   const value=String(question || '').trim().replace(/[?.]$/u,'');
   // A plain purchase list refers to purchase orders, with creation dates.
   // Keep monetary and receipt-qualified requests on the analytical planner.
-  const purchases=value.match(/^(?:(?:show(?: me)?|list|find|pull up) (?:the |our |my |all )?purchases?(?: orders?)?|what (?:did (?:we|i) (?:buy|purchase)|have (?:we|i) (?:bought|purchased))) (?:in (?:the )?|during (?:the )?)?(today|yesterday|this month|thia month|last month|this week|last week|this year)$/i);
+  const orderList=value.replace(/ (?:with|including) (?:the )?(?:amounts?|prices?|totals?)(?: for each(?: purchase| order)?)?(?: and (?:the |a |grand )?totals?)?$/i,'');
+  const purchases=orderList.match(/^(?:(?:show(?: me)?|list|find|pull up) (?:the |our |my |all )?purchases?(?: orders?)?|what (?:did (?:we|i) (?:buy|purchase)|have (?:we|i) (?:bought|purchased))) (?:in (?:the )?|during (?:the )?)?(today|yesterday|this month|thia month|last month|this week|last week|this year)$/i);
   if (purchases) {
     const phrase=purchases[1].toLowerCase().replace(/^thia /,'this ');
     return parseRecordQuery({kind:'purchase',query:'',mode:'list',customer:null,

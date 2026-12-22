@@ -10,8 +10,12 @@ async function location(client, input) {
   if (!result.rows[0]) throw inventoryNotFound();
   return result.rows[0];
 }
+// A PO records merchandise ordered. Missing prices make that order's
+// entire value unknown. Receipt and payment values have different owners.
+const merchandiseTotal = 'case when count(*)=count(l.unit_price) then sum(l.quantity*l.unit_price) end';
+
 async function orderDetail(client, companyId, orderId) {
-  const result = await client.query(`select o.*,(select sum(l.quantity*l.unit_price) from inventory_purchase_lines l where l.company_id=o.company_id and l.order_id=o.id having count(*)=count(l.unit_price)) as total,to_char(o.expected_delivery_date,'YYYY-MM-DD') as expected_delivery_date,s.name as supplier_name,
+  const result = await client.query(`select o.*,(select ${merchandiseTotal} from inventory_purchase_lines l where l.company_id=o.company_id and l.order_id=o.id) as total,to_char(o.expected_delivery_date,'YYYY-MM-DD') as expected_delivery_date,s.name as supplier_name,
     (o.status in ('draft','awaiting_approval','ordered') and not exists(
       select 1 from inventory_purchase_lines protected_line where protected_line.company_id=o.company_id and protected_line.order_id=o.id
         and (protected_line.received_quantity>0 or protected_line.cancelled_quantity>0)
@@ -368,9 +372,14 @@ async function placePurchase(client, companyId, orderId, actorId) {
 
 export async function searchPurchaseOrderIdentities(input, dependencies = {}) {
   const run = dependencies.query || getPool().query.bind(getPool());
+  // Reauthorization and single-record selections must never widen to a
+  // list. Cap list valuation at the Ask report budget plus an overflow sentinel.
+  const includeSummary = !input.ids;
   const result = await run(
-    `select purchase.id,purchase.company_id as "companyId",purchase.location_id as "locationId",
-            purchase.number,purchase.status,purchase.created_at as "createdAt",supplier.name as supplier
+    `with matches as (
+     select purchase.id,purchase.company_id as "companyId",purchase.location_id as "locationId",
+            purchase.number,purchase.status,purchase.currency,purchase.created_at as "createdAt",supplier.name as supplier,
+            lower(purchase.number)=lower($4) as exact
        from inventory_purchase_orders purchase
        left join inventory_suppliers supplier on supplier.id=purchase.supplier_id and supplier.company_id=purchase.company_id
       where purchase.company_id=$1 and purchase.location_id=any($2::uuid[])
@@ -381,9 +390,29 @@ export async function searchPurchaseOrderIdentities(input, dependencies = {}) {
         and ($4::text='' or purchase.id::text=$4 or strpos(lower(purchase.number),lower($4))>0
                         or strpos(lower(supplier.name),lower($4))>0)
       order by case when lower(purchase.number)=lower($4) then 0 else 1 end,
-               purchase.created_at desc,purchase.id desc limit $5`,
+               purchase.created_at desc,purchase.id desc limit $10
+    ), valued as (
+      select m.*,prices.total,
+             m.status in ('ordered','partially_received','received','closed_with_discrepancy') as placed
+        from matches m left join (
+          select l.order_id,${merchandiseTotal} as total
+            from inventory_purchase_lines l join matches ids on ids.id=l.order_id
+           where l.company_id=$1 group by l.order_id
+        ) prices on prices.order_id=m.id
+    ), amounts as (
+      select currency, count(*)::int as count,
+             trim_scale(sum(total) filter (where placed))::text as total,
+             count(*) filter (where placed and total is null)::int as "unknownCount",
+             count(*) filter (where not placed)::int as "excludedCount"
+        from valued where $3::uuid[] is null group by currency
+    )
+    select v.id,v."companyId",v."locationId",v.number,v.status,v."createdAt",v.supplier,
+           v.currency,trim_scale(v.total)::text as total,
+           (select jsonb_build_object('count',sum(count),'byCurrency',jsonb_agg(amounts order by currency))
+              from amounts having sum(count)<=5000) as "purchaseSummary"
+      from valued v order by v.exact desc,v."createdAt" desc,v.id desc limit $5`,
     [input.companyId,input.locationIds,input.ids || null,input.text || "",input.limit,
-      input.status || null,input.period?.from || null,input.period?.to || null,input.period?.timezone || 'UTC'],
+      input.status || null,input.period?.from || null,input.period?.to || null,input.period?.timezone || 'UTC',includeSummary ? 5001 : input.limit],
   );
   return result.rows;
 }

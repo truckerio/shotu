@@ -5,7 +5,7 @@ const dimensions = ['yard', 'day', 'week', 'month', 'customer', 'vehicle', 'stat
 const calendarDimensions = ['day', 'week', 'month'];
 const unknown = value => value == null || value === '';
 const decimal = value => /^(-?\d+)(?:\.(\d+))?$/.exec(String(value ?? ''));
-import { currencyMinorDigits, isSupportedFinancialCurrency } from '../customer-documents/financial-money.js';
+import { currencyMinorDigits, isSupportedFinancialCurrency, formatMinorUnits, parseFinancialDecimal, roundHalfUp } from '../customer-documents/financial-money.js';
 
 const naturalPhrases = {
   received_value: 'Purchases received against orders totaled',
@@ -60,10 +60,48 @@ function metricFact(metric) {
   return displayValue(metric.value, metric);
 }
 
+// Only add disjoint, already-priced financial groups. A missing amount
+// remains missing, even when other groups have a usable subtotal.
+function knownSubtotal(rows, field, currency) {
+  if (!isSupportedFinancialCurrency(currency)) return null;
+  const digits = currencyMinorDigits(currency);
+  let subtotal = null;
+  for (const row of rows) {
+    if (row.currency !== currency || unknown(row[field])) continue;
+    const match = decimal(row[field]);
+    if (!match || match[1].length > 30 || (match[2]?.length || 0) > digits) return null;
+    const amount = parseFinancialDecimal(row[field], {signed:true, maximumIntegerDigits:30});
+    subtotal = (subtotal ?? 0n) + roundHalfUp(amount, digits);
+  }
+  return subtotal === null ? null : displayValue(formatMinorUnits(subtotal, digits), {currency});
+}
+
+function operationalContext(key, table) {
+  const facts = {
+    inspection_count: 'Currently due', inspection_due_count: 'Oldest due date',
+    service_plan_count: 'Open plans', workorder_count: 'Currently closed',
+    invoice_charges: 'Invoices', payment_collected: 'Invoices', fill_quantity: 'Recorded fills',
+    actual_labor_minutes: 'Workorders with labor',
+  };
+  const label = facts[key];
+  if (!label || (key === 'workorder_count' && table.columns?.some(c => c.id === 'status'))) return '';
+  const value = table.overview?.find(item => item.label === label)?.name;
+  if (unknown(value)) return '';
+  if (key === 'inspection_due_count') return `Oldest due date · ${value}.`;
+  const description = String(value) === '1' ? label.replace(/s( |$)/, '$1') : label;
+  return `${value} ${description.toLowerCase()}.`;
+}
+
 function metricStatements(metrics, definition, table) {
   if (definition?.metric === 'low_stock') {
     const value = id => metrics.find(metric => metric.id === id)?.value;
     const missing = value('missingRules');
+    const rows = table?.rows || [];
+    if (value('rule') === 'Enabled shop minimums' && rows.length === Number(value('low_stock')) &&
+        rows.every(row => decimal(row.gap) && Number(row.gap) >= 0)) {
+      const short = rows.filter(row => Number(row.gap) > 0).length;
+      return [`${value('checked')} parts checked · ${short} below and ${rows.length-short} at their minimum.${Number(missing) ? ' '+missing+' excluded without a minimum.' : ''}`];
+    }
     return [`Found ${value('low_stock')} low-stock parts among ${value('checked')} checked${value('rule') ? ` using ${String(value('rule')).toLowerCase()}` : ''}.${missing ? ` ${missing} parts have no enabled minimum.` : ''}`];
   }
   if (definition?.metric === 'overdue_invoices') {
@@ -82,10 +120,15 @@ function metricStatements(metrics, definition, table) {
   for (const metric of metrics) {
     const label = metric.label || 'Recorded value';
     const key = metric.id?.split(':')[0] || definition?.metric;
-    const phrase = naturalPhrases[key] || label;
-    const entry = grouped.get(label) || { phrase, values: [] };
+    const partialReceipt = ['received_value','direct_received_value'].includes(key)
+      && (Number(metric.unknownCount) > 0 || metric.valueStatus === 'partial');
+    const phrase = partialReceipt
+      ? (key === 'received_value' ? 'Known subtotal for purchase-order receipts' : 'Known subtotal for non-PO receipts')
+      : naturalPhrases[key] || label;
+    const group = partialReceipt ? phrase : label;
+    const entry = grouped.get(group) || { phrase, values: [] };
     entry.values.push(metricFact(metric));
-    grouped.set(label, entry);
+    grouped.set(group, entry);
   }
   return [...grouped].map(([label, { phrase, values }]) => {
     const facts = values.join(' and ');
@@ -112,11 +155,17 @@ function tableFields(table) {
     }
     return true;
   });
+  if (metric === 'received_unit_cost' && rows.some(row => row.uom && !unknown(row.priceQuantity))
+      && !fields.some(field=>field.id === 'priceQuantity')) {
+    fields.push({id:'priceQuantity',label:'Priced quantity'});
+  }
   return fields;
 }
 
 function tableCell(row, column) {
   const value = row[column.id];
+  if (column.id === 'priceQuantity') return unknown(row.value) || !row.uom || unknown(value)
+    ? 'Unknown' : displayValue(value,{unit:row.uom});
   if (column.id === 'value' || column.format === 'money') {
     return displayValue(value, { currency: row.currency, unit: row.unit, money: column.format === 'money' });
   }
@@ -145,7 +194,12 @@ function compactTable(tables) {
     };
   }
   const headings = first.map(column => {
-    if (column.id === 'value' && !multiple && /unit_cost$/.test(populated[0].id)) return 'Unit price';
+    if (column.id === 'value' && !multiple) {
+      if (/unit_cost$/.test(populated[0].id)) return 'Unit price';
+      const heading = { workorder_turnaround_hours: 'Average turnaround', inspection_due_count: 'Due',
+        actual_labor_minutes: 'Labor time', consumed_jobs: 'Workorders' }[populated[0].id];
+      if (heading) return heading;
+    }
     if (column.id === 'value' && (multiple || (column.label?.length || 0) > 24)) {
       return column.format === 'money' ? 'Amount' : multiple ? 'Value' : 'Quantity';
     }
@@ -184,9 +238,10 @@ function rankRows(table, question, definition) {
     comparable.set(key, members);
   }
   const asksForRank = /\b(which|rank|top|who|what (?:part|vehicle|customer|supplier|yard|day|week|month))\b/i.test(question);
-  const ascending = (!priceByPart && definition?.order === 'value_asc') ||
+  const useSort = !priceByPart && (!question.trim() || /\b(rank|top|bottom|highest|lowest|most|least|largest|smallest|longest|shortest|fewest|cheapest|greatest)\b/i.test(question));
+  const ascending = (useSort && definition?.order === 'value_asc') ||
     (asksForRank && /\b(lowest|least|smallest|minimum|cheapest|fewest|shortest)\b/i.test(question));
-  const descending = (!priceByPart && definition?.order === 'value_desc') ||
+  const descending = (useSort && definition?.order === 'value_desc') ||
     (asksForRank && /\b(highest|most|largest|maximum|biggest|top|longest|greatest)\b/i.test(question));
   if (rows.length > 1 && !ascending && !descending) return [];
   return [...comparable.values()].flatMap(group => {
@@ -240,12 +295,21 @@ function reportWarnings(report, includeCounts = true) {
   for (const metric of report.metrics || []) {
     const count = Number(metric.unknownCount || 0);
     if (includeCounts && count > 0 && !['missingRules', 'missingTerms', 'unconfirmed'].includes(metric.id)) {
+      if (report.definition?.metric === 'outstanding_balance' && metric.currency && !report.scope?.comparisonPeriod) {
+        warnings.add(`${count} ${count === 1 ? 'invoice has' : 'invoices have'} unconfirmed payment history (${metric.currency}).`);
+        continue;
+      }
       warnings.add(`${metric.unknownCount} incomplete records for ${metric.label?.toLowerCase() || 'this measure'}.`);
     }
   }
   for (const text of report.notices || []) {
     if (/^(?:Unknown costs remain|Known amounts exclude|Voided and superseded|Purchase values round)/i.test(text)) continue;
     if (report.metrics?.some(metric => Number(metric.unknownCount) > 0) && /^\d+ rows have unknown/i.test(text)) continue;
+    if (/^Parts missing an enabled shop minimum are excluded/.test(text) && report.definition?.metric === 'low_stock' &&
+        report.metrics?.some(metric=>metric.id==='missingRules' && Number(metric.value)>0)) {
+      warnings.add('Choose a threshold to check all local stock.');
+      continue;
+    }
     if (/^Recorded PO receipt unit prices/i.test(text)) warnings.add('Receipt prices exclude delivery, tax and transfers. Landed cost is not included.');
     if (/^Selected yards apply to native records/i.test(text)) warnings.add(text);
     if (/stale|last sync failed|import is incomplete/i.test(text)) warnings.add(text);
@@ -287,7 +351,8 @@ function incompleteRepairAnswer(report) {
   }
   if (total - complete !== missing) return null;
   const coverage = `${complete} of ${total} closed ${total === 1 ? 'workorder has' : 'workorders have'} complete costs.`;
-  const reason = `The repair total is unknown (${metric.currency}).`;
+  const known = knownSubtotal(table.rows,'knownSubtotal',metric.currency);
+  const reason = `The repair total is unknown (${metric.currency}).${known ? ' Known subtotal · '+known+'.' : ''}`;
   const axes = tableFields(table).filter(field => dimensions.includes(field.id));
   const subtotal = table.columns.find(field => field.id === 'knownSubtotal');
   const fields = subtotal ? [...axes, subtotal] : axes;
@@ -348,6 +413,19 @@ export function analyticsAnswer(result, question = '') {
     } else if (ranked.length && report.definition?.metric !== 'low_stock') {
       statements.unshift(...ranked);
     }
+    const key = definition?.metric;
+    if (key === 'outstanding_balance' && !comparisonPeriod && table.id === key) {
+      for (const metric of metrics.filter(item => unknown(item.value) && Number(item.unknownCount))) {
+        const known = knownSubtotal(table.rows || [], 'value', metric.currency);
+        if (known) statements.push(`Confirmed balances total ${known} in groups with complete payment history.`);
+      }
+    }
+    if (key === 'workorder_turnaround_hours' && metrics.length === 1 && metrics[0].unit === 'hours') {
+      const minutes = Number(metrics[0].value) * 60;
+      if (minutes > 0 && minutes < 60) statements.push(minutes < 1 ? 'Less than a minute.' : `That’s about ${Math.round(minutes)} min.`);
+    }
+    const context = operationalContext(key, table);
+    if (context && statements.length) statements.push(context);
     if (!statements.length && report.definition?.metric === 'consumed_jobs' && table.rows?.length > 1) {
       statements.push(report.definition.groupBy?.join() === 'part'
         ? 'Distinct workorders per part. A workorder can appear under more than one part.'

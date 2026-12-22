@@ -105,3 +105,73 @@ test('record previews trim storage zeros, retain exact digits and flag non-curre
   assert.match(preview('invoice',{total:'560.4000',currency:'KWD'}).text,/560\.400 KWD/);
   assert.match(preview('stock_task',{quantity:'3.000',unit:'ea'}).text,/3 ea/);
 });
+
+function preview(kind, rows, options={}) {
+  const columns=Object.keys(rows[0]).filter(id=>id!=='currency' && id!=='href').map(id=>({
+    id,label:id,format:['amount','total'].includes(id)?'money':undefined
+  }));
+  return recordAnswer({recordQuery:{kind,mode:'list'},report:{title:kind,tables:[{columns,rows}],...options}});
+}
+test('ordered amounts appear for every purchase together with supplier, date, status and total',()=>{
+  const rows=['494','176','1998'].map((total,i)=>({number:'PO'+i,supplier:'Shop',status:i?'Received':'Ordered',created:'2026-12-06',total,currency:'USD',href:'/po/'+i}));
+  const a=preview('purchase',rows);
+  assert.match(a.text,/2,668\.00 USD/);
+  assert.deepEqual(a.rows[0],['PO0','Shop','Ordered','2026-12-06','494.00 USD']);
+  assert.deepEqual(a.targets,rows.map(row=>row.href));
+  const all=preview('purchase',rows,{purchaseSummary:{count:20,byCurrency:[{currency:'USD',total:'3099',count:20,excludedCount:0,unknownCount:0}]},notices:['Showing the first 10 matching records.']});
+  assert.match(all.text,/3,099\.00 USD/);
+  assert.match(all.text,/20/);
+  assert.doesNotMatch(all.text,/2,668/);
+});
+test('separate exact totals, incomplete prices and excluded orders remain visible',()=>{
+  const rows=[['0.10','USD'],['0.20','USD'],['123.456','CAD'],[null,'USD'],['0','JPY'],['9','USD','Cancelled'],['99','USD','Draft']].map(([total,currency,status='Ordered'],i)=>({number:'P'+i,status,total,currency}));
+  const a=preview('purchase',rows);
+  assert.match(a.text,/0\.30 USD/);assert.match(a.text,/123\.456 CAD/);assert.match(a.text,/0 JPY/);
+  assert.match(a.text,/known|subtotal/i);
+  assert.match(a.warnings.join(' '),/2.*excluded/i);
+  assert.match(a.warnings.join(' '),/1.*missing/i);
+  assert.match(a.rows[3].join(' '),/unknown/i);
+  assert.doesNotMatch(a.text,/108/);
+  const old=preview('purchase',[{number:'Old',status:'Received'}]);
+  assert.match(old.warnings.join(' '),/ask again/i);
+});
+test('document totals, payment adjustments and filtered pages are accurately qualified',()=>{
+  const money={currency:'USD'};
+  const docs=[{number:'A',status:'Issued',total:'23',...money},{number:'B',status:'Voided',total:'4',...money}];
+  for (const kind of ['estimate','invoice']) {
+    const a=preview(kind,docs); assert.match(a.text,/23\.00 USD/);assert.doesNotMatch(a.text,/27/);
+    assert.match(a.rows[1].join(' '),/Voided/);
+  }
+  const payments=['Receipt','Refund','Reversal'].map((kind,i)=>({number:'I',kind,amount:['30','3','2'][i],...money}));
+  assert.match(preview('payment',payments).text,/net.*25\.00 USD/i);
+  const partial=preview('payment',payments,{notices:['Showing the first 10 matching records.']});
+  assert.match(partial.text,/shown|listed/i);
+  assert.match(preview('supplier_invoice',[{number:'S1',status:'Reviewed',total:'12.50',...money},{number:'S2',status:'Pending',total:null}]).text,/12\.50 USD/);
+});
+test('operational lists surface inspection outcomes, task action, receipt lines and confirmed fill quantities',()=>{
+ const task=preview('stock_task',[{part:'Filter',kind:'Transfer',status:'Received',quantity:'3',unit:'ea'}]);
+ assert.match(task.text,/Transfer/);assert.match(task.text,/3 ea/);
+ const inspection=preview('inspection',[{number:'I',unit:'T1',status:'Completed',result:'Failed'}]);
+ assert.match(inspection.text,/Failed/);
+ const receipt=preview('receipt',[{reference:'A',source:'Direct',status:'Posted',lines:3,posted:'2026-12-01'}]);
+ assert.match(receipt.text,/3/);assert.match(receipt.text,/2026-12-01/);
+ const fills=['Confirmed','Voided','Confirmed'].map((status,i)=>({part:'Oil',vehicle:'Truck',quantity:['2','100','1.5'][i],unit:'gal',status}));
+ const a=preview('fill',fills);
+ assert.match(a.text,/3\.5 gal/);assert.match(a.rows[1].join(' '),/Voided/);
+});
+
+test('payment summaries are limited to listed entries even for earlier saved notices',()=>{
+ const rows=['Receipt','Refund'].map((kind,i)=>({number:'INV',kind,amount:i?'10':'50',currency:'USD'}));
+ const old='Receipt, refund and reversal entries are shown separately with positive recorded amounts. Refunds and reversals reduce collections; this list is not a sum of money received.';
+ const a=preview('payment',rows,{notices:[old]});
+ assert.match(a.text,/Net of listed entries.*40\.00 USD/);
+ assert.match(a.warnings.join(' '),/unconfirmed/i);
+ assert.doesNotMatch(a.warnings.join(' '),/not a sum/i);
+});
+
+test('monthly purchase summary leads with the total and uses a compact shop calendar range',()=>{
+ const answer=recordAnswer({recordQuery:{kind:'purchase',filters:{period:{from:'2026-12-01',to:'2026-12-22'}}},
+  report:{title:'Purchase orders',tables:[{columns:[{id:'number'},{id:'total',format:'money'}],
+   rows:['494','176','1998'].map((total,i)=>({number:'P'+i,total,currency:'USD',status:'Ordered'}))}]}});
+ assert.match(answer.text,/^2,668\.00 USD ordered · 3 orders · Dec 1–22, 2026$/);
+});
