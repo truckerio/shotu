@@ -636,7 +636,7 @@ for (const variant of ['workspace','panel']) test('phone keeps purchase IDs and 
   const result = {type:'record_lookup', recordQuery:{kind:'purchase'}, report:{...report,
     title:'Purchase orders',metrics:[],charts:[],tables:[{id:'purchase',columns:[
       {id:'number',label:'Purchase order'},{id:'supplier',label:'Supplier'},{id:'created',label:'Created (UTC)'}
-    ], rows:['PO-DC844D7D','PO-45F84D45'].map(number=>({number,supplier:'Regional Truck Supply',created:'2026-12-06',href:'/orders/'+number}))}]}};
+    ], rows:['PO-DC844D7D','PO-45F84D45'].map(number=>({number,supplier:'DEMO Regional Truck Supply',created:'2026-12-06',href:'/orders/'+number}))}]}};
   messages = [{id:'po',runId:'run',role:'assistant',text:'Purchase orders',result}];
   try {
     await page.goto(base+'?'+variant);
@@ -653,6 +653,14 @@ for (const variant of ['workspace','panel']) test('phone keeps purchase IDs and 
       });
       assert.equal(lines,1);
     }
+    await page.addStyleTag({content:".ask-message--assistant { max-width: 222px; }"});
+    const labelFits = await row.locator('td').nth(1).evaluate(cell=>{
+      const label = getComputedStyle(cell,'::before');
+      const canvas = document.createElement('canvas').getContext('2d');
+      canvas.font = label.fontSize + ' ' + label.fontFamily;
+      return parseFloat(label.width) + 1 >= canvas.measureText(cell.dataset.label).width;
+    });
+    assert.ok(labelFits, 'Supplier label should fit on one line');
     assert.ok(await page.locator('.ask-messages').evaluate(el=>el.scrollWidth <= el.clientWidth+1));
   } finally { await page.close(); messages=[]; }
 });

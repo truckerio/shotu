@@ -357,5 +357,5 @@
   .ask-inline-table[data-wide="true"] thead { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
   .ask-inline-table[data-wide="true"] tr { display:block; padding-block:8px; border-bottom:1px solid #e5e7eb; }
   .ask-inline-table[data-wide="true"] td { display:flex; justify-content:space-between; gap:10px; text-align:right; padding:3px 0; border:0; }
-  .ask-inline-table[data-wide="true"] td::before { content:attr(data-label); color:#535961; text-align:left; }
+  .ask-inline-table[data-wide="true"] td::before { content:attr(data-label); flex-shrink:0; max-width:48%; color:#535961; text-align:left; }
 }

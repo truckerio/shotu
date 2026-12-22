@@ -25,7 +25,10 @@ without rounding, nonstandard fill and estimate states are prioritized,
 and comparisons show dates including empty periods. Coverage uses the
 canonical incomplete count and rejects inconsistent row totals.
 RED then GREEN on analytics, records and browser regressions, see journal.
-Awaiting staging retest.
+28a6fc1 hosted retest confirmed those changes. On 390px Reports the
+Supplier label still split at its final letter beside a long value.
+Prevent flex shrink with a 48% cap. At 222px content width both browser
+variants failed before the fix and passed afterward. Hosted check pending.
 
 F-20261222-ASKSUBMIT01 — Two desktop sends had no observed message POST
 Dec 22 staging ae8d6bc in four concurrent browser contexts. Reports List
@@ -33,19 +36,8 @@ service plans and floating inspection count reached the harness timeout
 of 13s before a POST response. No matching Ask runs at 08:54–08:55:10 PT.
 Draft remained in composer. Unknown cause. Recheck with longer observation,
 without resubmitting within a trial. Evidence in /tmp/askship22.LJZhku/runs.
-
-F-20261221-ASKMONTH01 — Reopened for unit cost by part
-Dec 22 local fix awaiting hosted retest. Exact named-month unit-price
-prompts now preserve calendar boundaries and explicit currency. Regression
-failed before fix and passed after, including explicit partial-date negatives.
-Local authenticated plan for received_unit_cost had Dec 1–31. No staging
-retest or deployment. See Dec 22 workflow journal for commands.
-Dec 21 staging 7536a6d. Desktop floating Ask asked for the date range on
-"show received unit cost by part at Chino shop in December 2026 in USD".
-Repeating December 2026 returned Dec 1–21, not Dec 1–31. All six prices
-matched the full month. One extra submission and inconsistent period.
-Investigate named month handling for unit costs without overriding explicit
-partial dates. /tmp/avail21b/runs/received_unit_cost-floating-1440.json.
+28a6fc1 fresh run passed 228/228 first attempts. These two accepted after
+223ms and 220ms respectively. Cause unconfirmed, monitor for recurrence.
 
 F-20261220-BILLPROVIDER01 — Staging invoice extraction unavailable for QA PDF
 Open Dec 20 on 263f740. AZ yard QA-BILLPANE-1220.pdf retained as failed.
@@ -405,6 +397,27 @@ and wider offline workflow guidance. Unknown workflows still clarify safely.
 
 FIXED HISTORY
 =============
+
+F-20261221-ASKMONTH01 / F-20261221-ASKANSWER01 / F-20261222-ASKHOVER01
+Verified Dec 22 on Railway staging 28a6fc1. All four weighted unit-price
+requests selected Dec 1–31 without clarification and matched six source
+prices. All 224 ordinary prompts stayed in chat, including the purchase
+typo, one-day total and empty comparison. Four explicit reports opened.
+Both desktop chart hovers showed DEMO-FS19915 USD 224.00 after switching
+bars. See Dec 22 journal and /tmp/askship22.LJZhku/final.
+
+F-20261221-ASKMONTH01 — Reopened for unit cost by part
+Dec 22 local fix awaiting hosted retest. Exact named-month unit-price
+prompts now preserve calendar boundaries and explicit currency. Regression
+failed before fix and passed after, including explicit partial-date negatives.
+Local authenticated plan for received_unit_cost had Dec 1–31. No staging
+retest or deployment. See Dec 22 workflow journal for commands.
+Dec 21 staging 7536a6d. Desktop floating Ask asked for the date range on
+"show received unit cost by part at Chino shop in December 2026 in USD".
+Repeating December 2026 returned Dec 1–21, not Dec 1–31. All six prices
+matched the full month. One extra submission and inconsistent period.
+Investigate named month handling for unit costs without overriding explicit
+partial dates. /tmp/avail21b/runs/received_unit_cost-floating-1440.json.
 
 F-20261222-ASKTESTLABEL01 — Integrated report layout test used old chat label
 Fixed in staging integration checkout Dec 22. 40bfe3c combined local tests
