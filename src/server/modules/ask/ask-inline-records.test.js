@@ -89,3 +89,19 @@ test('archive-only history preserves whether a date was recorded or verified',()
  assert.match(JSON.stringify(answer.rows),/Recorded date/);
  assert.match(JSON.stringify(answer.rows),/Archive/);
 });
+
+test('record previews trim storage zeros, retain exact digits and flag non-current entries', () => {
+  const preview = (kind, row) => recordAnswer({recordQuery:{kind},report:{tables:[{
+    columns:Object.keys(row).filter(id=>id!=='currency').map(id=>({id,label:id,format:id==='total'?'money':undefined})),
+    rows:[row]
+  }]}});
+  const fill = preview('fill',{part:'Oil',vehicle:'Truck',quantity:'2.750',unit:'gal',status:'Voided'});
+  assert.match(fill.text,/2\.75 gal/);
+  assert.match(fill.text,/Voided/);
+  const estimate = preview('estimate',{number:'E1',customer:'A',status:'Voided',total:'560.4000',currency:'USD'});
+  assert.match(estimate.text,/560\.40 USD/);
+  assert.match(estimate.text,/Voided/);
+  assert.match(preview('invoice',{total:'560.4091',currency:'USD'}).text,/560\.4091 USD/);
+  assert.match(preview('invoice',{total:'560.4000',currency:'KWD'}).text,/560\.400 KWD/);
+  assert.match(preview('stock_task',{quantity:'3.000',unit:'ea'}).text,/3 ea/);
+});

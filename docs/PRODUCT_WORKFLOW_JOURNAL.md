@@ -2932,3 +2932,13 @@ F-20261221-ASKAVAILPROVIDER01. 5636c3d first run 127/128 on staging.
 Desktop floating Ask failed once and succeeded separately. Local regression
 coverage now distinguishes available from on-hand stock when a shop is
 specified. Live release checks pending.
+
+### 2026-12-22 — Signed-in staging Ask, second clarity pass
+
+The request was to simplify every Ask question and verify desktop and phone in both Reports and the floating assistant. Railway junior staging ae8d6bc, synthetic office and admin users, Chromium 1440×900 and touch-emulated 390×844. No stock or financial writes. Direct questions stayed inline. The purchase typo showed three December orders with supplier and creation date. The one-day purchase question showed USD 2,174.00 on Dec 6. An explicit report opened. F-20261222-ASKCLARITY01 records issues found in the actual output including a missing comparison period and broken mobile identifiers despite zero horizontal overflow.
+
+Regression commands in the staging integration checkout
+- `node --test src/server/modules/ask/ask-inline-analytics.test.js` failed on grouped counts and unknown costs, then on the empty period and paired dates before their respective fixes.
+- `node --test src/server/modules/ask/ask-inline-records.test.js` failed on padded quantities and missing exception status. A comparison with no additive total also failed before preserving the populated side. Both formatter suites passed 25/25 after fixes.
+- `node --test --test-name-pattern='phone keeps purchase' frontend/src/features/ask/ask-workspace.browser.test.js` initially passed in a shell wider than staging. With the observed 247px content width both variants failed on split IDs before the change and passed afterward.
+- `node --test --test-concurrency=3 frontend/src/app/ask-assistant.browser.test.js frontend/src/features/ask/*.test.js src/server/modules/ask/*.test.js frontend/src/features/reports/*browser.test.js` passed 373 with 19 database skips. Separate disposable database suite on the initial integration passed 68.

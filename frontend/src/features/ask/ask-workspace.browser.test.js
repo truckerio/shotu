@@ -628,3 +628,31 @@ for (const width of [1440,390]) for (const variant of ['workspace','panel']) {
     }finally{await page.close();run=null;messages=[];}
   });
 }
+
+for (const variant of ['workspace','panel']) test('phone keeps purchase IDs and dates readable in '+variant, async () => {
+  const page = await browser.newPage({viewport:{width:390,height:844},hasTouch:true});
+  page.setDefaultTimeout(5000);
+  run = null;
+  const result = {type:'record_lookup', recordQuery:{kind:'purchase'}, report:{...report,
+    title:'Purchase orders',metrics:[],charts:[],tables:[{id:'purchase',columns:[
+      {id:'number',label:'Purchase order'},{id:'supplier',label:'Supplier'},{id:'created',label:'Created (UTC)'}
+    ], rows:['PO-DC844D7D','PO-45F84D45'].map(number=>({number,supplier:'Regional Truck Supply',created:'2026-12-06',href:'/orders/'+number}))}]}};
+  messages = [{id:'po',runId:'run',role:'assistant',text:'Purchase orders',result}];
+  try {
+    await page.goto(base+'?'+variant);
+    await openHistory(page);
+    await page.getByRole('button',{name:'Usage'}).click();
+    // Available message width inside the Reports shell at 390px.
+    await page.addStyleTag({content:".ask-message--assistant { max-width: 247px; font-family: Arial, sans-serif; }"});
+    const row = page.locator('.ask-inline-table tbody tr').first();
+    for (const cell of [row.getByRole('link'),row.locator('td').last()]) {
+      const lines = await cell.evaluate(el=>{
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        return new Set([...range.getClientRects()].map(box=>box.top)).size;
+      });
+      assert.equal(lines,1);
+    }
+    assert.ok(await page.locator('.ask-messages').evaluate(el=>el.scrollWidth <= el.clientWidth+1));
+  } finally { await page.close(); messages=[]; }
+});

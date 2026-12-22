@@ -235,11 +235,11 @@ function timeline(report, question) {
   return { trend, text: `The recorded value ${direction} from ${displayValue(first.value, chart)} on ${first.label} to ${displayValue(last.value, chart)} on ${last.label}.` };
 }
 
-function reportWarnings(report) {
+function reportWarnings(report, includeCounts = true) {
   const warnings = new Set();
   for (const metric of report.metrics || []) {
     const count = Number(metric.unknownCount || 0);
-    if (count > 0 && !['missingRules', 'missingTerms', 'unconfirmed'].includes(metric.id)) {
+    if (includeCounts && count > 0 && !['missingRules', 'missingTerms', 'unconfirmed'].includes(metric.id)) {
       warnings.add(`${metric.unknownCount} incomplete records for ${metric.label?.toLowerCase() || 'this measure'}.`);
     }
   }
@@ -257,12 +257,82 @@ function reportWarnings(report) {
   return [...warnings];
 }
 
+// A closed workorder belongs to one repair group. Only summarize a full
+// partition when its missing count agrees with the canonical metric.
+function incompleteRepairAnswer(report) {
+  const key = report.definition?.metric;
+  const table = report.tables?.[0], metric = report.metrics?.[0];
+  if (!key?.startsWith('repair_') || report.tables?.length !== 1 || table.id !== key ||
+      report.metrics?.length !== 1 || !unknown(metric.value) || !metric.currency ||
+      !Number(metric.unknownCount) || !table.rows?.length ||
+      !table.rows.every(row => row.currency === metric.currency && unknown(row.value))) return null;
+  const missing = Number(metric.unknownCount);
+  const component = {
+    repair_known_parts_cost: 'Parts',
+    repair_known_labor_cost: 'Internal labor',
+    repair_known_vendor_cost: 'Outside repair',
+  }[key];
+  const warnings = reportWarnings(report, false);
+  if (component) {
+    const jobs = missing === 1 ? 'workorder' : 'workorders';
+    return { text: `${component} costs are unknown for ${missing} closed ${jobs} (${metric.currency}).`,
+      rows: [], columns: [], warnings };
+  }
+  if (key !== 'repair_cost_coverage' && key !== 'repair_total_cost') return null;
+  let total = 0, complete = 0;
+  for (const row of table.rows) {
+    if (!/^\d+$/.test(row.jobs) || !/^\d+$/.test(row.completeJobs) || Number(row.completeJobs) > Number(row.jobs)) return null;
+    total += Number(row.jobs);
+    complete += Number(row.completeJobs);
+  }
+  if (total - complete !== missing) return null;
+  const coverage = `${complete} of ${total} closed ${total === 1 ? 'workorder has' : 'workorders have'} complete costs.`;
+  const reason = `The repair total is unknown (${metric.currency}).`;
+  const axes = tableFields(table).filter(field => dimensions.includes(field.id));
+  const subtotal = table.columns.find(field => field.id === 'knownSubtotal');
+  const fields = subtotal ? [...axes, subtotal] : axes;
+  return {
+    text: key === 'repair_cost_coverage' ? coverage+' '+reason : reason+' '+coverage,
+    warnings,
+    columns: [...fields.map(field => field.label), 'Complete'],
+    rows: table.rows.map(row => [...fields.map(field => tableCell(row,field)), `${row.completeJobs} of ${row.jobs}`]),
+    links: table.rows.map(row => row.href),
+  };
+}
+
+function emptyComparisonPeriods(report) {
+  const { period, comparisonPeriod } = report.scope || {};
+  if (!period || !comparisonPeriod) return [];
+  const empty = [];
+  for (const [side, range] of [['current:',period], ['baseline:',comparisonPeriod]]) {
+    const tables = report.tables?.filter(table => table.id?.startsWith(side));
+    if (tables?.length && tables.every(table => table.rows?.length === 0) &&
+        !report.metrics?.some(metric => metric.id?.startsWith(side))) {
+      empty.push(`${range.from} – ${range.to} · No matching records.`);
+    }
+  }
+  return empty;
+}
+
 export function analyticsAnswer(result, question = '') {
   const report = result?.report;
   if (result?.type !== 'report' || !report) return null;
+  const repair = incompleteRepairAnswer(report);
+  if (repair) return repair;
   const tables = report.tables || [];
   const metrics = report.metrics || [];
-  const statements = metricStatements(metrics, report.definition, tables.length === 1 ? tables[0] : null);
+  const { period, comparisonPeriod } = report.scope || {};
+  const emptyPeriods = emptyComparisonPeriods(report);
+  const definition = report.definition;
+  const statements = period && comparisonPeriod && naturalPhrases[definition?.metric]
+    ? metrics.map(metric => {
+        const [side, key] = (metric.id || '').split(':');
+        const range = side === 'current' ? period : side === 'baseline' ? comparisonPeriod : null;
+        if (!range || key !== definition.metric) return metricStatements([metric], definition)[0];
+        const [fact] = metricStatements([{...metric,id:key}], definition);
+        return `${range.from} – ${range.to} · ${fact}`;
+      })
+    : metricStatements(metrics, definition, tables.length === 1 ? tables[0] : null);
   const lowerQuestion = String(question || '');
   if (tables.length === 1) {
     const table = tables[0];
@@ -277,6 +347,11 @@ export function analyticsAnswer(result, question = '') {
       statements[0] = statements[0].replace(/\.$/, ` ${preposition} ${name}.`);
     } else if (ranked.length && report.definition?.metric !== 'low_stock') {
       statements.unshift(...ranked);
+    }
+    if (!statements.length && report.definition?.metric === 'consumed_jobs' && table.rows?.length > 1) {
+      statements.push(report.definition.groupBy?.join() === 'part'
+        ? 'Distinct workorders per part. A workorder can appear under more than one part.'
+        : 'Each row counts distinct workorders. The same workorder can appear in multiple rows.');
     }
     if (!statements.length && table.rows?.length) {
       const samples = table.rows.slice(0, 2).map(row => {
@@ -294,12 +369,13 @@ export function analyticsAnswer(result, question = '') {
       statements.push([table.title, name, row.value != null && tableCell(row,{id:'value'})].filter(Boolean).join(' · '));
     }
   }
+  statements.push(...emptyPeriods);
   if (!statements.length) statements.push(`No matching recorded results for ${(report.title || 'this report').toLowerCase()}.`);
   const chart = timeline(report, lowerQuestion);
   if (chart.text) statements.push(chart.text);
   return {
     text: statements.join(' '),
-    warnings: reportWarnings(report),
+    warnings: reportWarnings(report).filter(text => !emptyPeriods.length || !text.startsWith('Percentage change is unavailable')),
     ...compactTable(tables),
     ...(chart.trend ? { trend: chart.trend } : {}),
   };

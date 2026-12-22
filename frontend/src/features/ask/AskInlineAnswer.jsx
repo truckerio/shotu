@@ -30,7 +30,7 @@ export const AskInlineAnswer = memo(function AskInlineAnswer({ message, question
     {warnings.map((warning,i) => <p className="ask-inline-warning" key={i}>{warning}</p>)}
     <Trend values={trend} />
     {!single && rows.length > 0 && columns.length > 0 && <>
-      <table className="ask-inline-table" data-wide={columns.length > 3} aria-label={result.report.title || "Results"}>
+      <table className="ask-inline-table" data-wide={columns.length >= 3} aria-label={result.report.title || "Results"}>
         <thead><tr>{columns.map((name,i) => <th key={i} scope="col">{name}</th>)}</tr></thead>
         <tbody>{rows.slice(0,limit).map((row,i) => <tr key={i}>
           {row.map((cell,j) => <td data-label={columns[j]} key={j}>{j === (columns[0] === "Source" ? 1 : 0) ? link(cell || "—",targets?.[i] || links?.[i]) : cell || "—"}</td>)}

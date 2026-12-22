@@ -1,3 +1,13 @@
+import { currencyMinorDigits, isSupportedFinancialCurrency } from '../customer-documents/financial-money.js';
+
+// Trim storage padding without rounding, converting through Number, or changing whole inputs.
+function compactDecimal(value, digits = 0) {
+  if (!/^-?\d+\.\d+$/.test(value)) return value;
+  const [integer, fraction] = value.split('.');
+  const kept = fraction.slice(0, Math.max(digits, fraction.replace(/0+$/, '').length));
+  return kept ? integer + '.' + kept : integer;
+}
+
 // This projection is shared by the server and browser; it does not fetch data.
 export function recordAnswer(result, question = '') {
   const tables = (result?.report?.tables || []).filter(table => Array.isArray(table.rows));
@@ -10,8 +20,11 @@ export function recordAnswer(result, question = '') {
   const string = value => value == null || typeof value === 'object' ? '' : String(value);
   const formatted = (row, col) => {
     let value = string(row[col.id]);
-    if (value && col.format === 'money' && row.currency) value = `${value} ${row.currency}`;
-    if (value && col.id === 'quantity' && row.unit) value = `${value} ${row.unit}`;
+    if (value && col.format === 'money' && row.currency) {
+      if (isSupportedFinancialCurrency(row.currency)) value = compactDecimal(value, currencyMinorDigits(row.currency));
+      value = `${value} ${row.currency}`;
+    }
+    if (value && col.id === 'quantity' && row.unit) value = `${compactDecimal(value)} ${row.unit}`;
     return value;
   };
   let selected = (primary?.columns || []).filter(col => all.some(({row}) => string(row[col.id])));
@@ -22,7 +35,9 @@ export function recordAnswer(result, question = '') {
       payment: ['kind','amount'], fill: ['vehicle','quantity'], stock_task: ['status','quantity'],
       inspection: ['unit','status'], service_plan: ['unit','status'],
     };
-    const preferred = defaults[kind] || ['status','kind'];
+    const normal = {fill:'Confirmed',estimate:'Issued'}[kind];
+    const exceptions = normal && all.some(({row}) => row.status && row.status !== normal);
+    const preferred = exceptions ? ['status',kind === 'fill' ? 'quantity' : 'total'] : defaults[kind] || ['status','kind'];
     const requested = selected.filter(col => String(question || '').toLowerCase().split(/\s+/).includes(col.id));
     const priority = preferred.map(id=>selected.find(col => col.id === id));
     selected = [...new Set([first, ...requested, ...priority, ...selected].filter(Boolean))].slice(0,3);

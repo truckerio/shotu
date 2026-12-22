@@ -9,6 +9,31 @@ Fixed history retains the original ID and evidence. Reopen an ID if it returns.
 OPEN FINDINGS
 =============
 
+F-20261222-ASKCLARITY01 — Repetitive usage and missing cost answers
+Dec 22 staging ae8d6bc. Mobile Reports consumed_jobs repeated two examples
+from the table in an awkward sentence. Floating desktop repair coverage
+led with Unknown despite completeJobs 0 of 11. Labor and vendor showed
+seven identical unknowns. Expected distinct counts without a false total,
+coverage up front and one clear explanation for wholly missing amounts.
+Evidence /tmp/askship22.LJZhku/runs and shots.
+The same release split purchase IDs across three lines on a 390px phone,
+showed padded storage decimals on invoices and quantities, and did not
+surface the status field alongside the estimate and fill caveats. The
+November vs December comparison dropped the empty period from chat.
+Narrow three-column answers now stack, redundant decimal zeros are trimmed
+without rounding, nonstandard fill and estimate states are prioritized,
+and comparisons show dates including empty periods. Coverage uses the
+canonical incomplete count and rejects inconsistent row totals.
+RED then GREEN on analytics, records and browser regressions, see journal.
+Awaiting staging retest.
+
+F-20261222-ASKSUBMIT01 — Two desktop sends had no observed message POST
+Dec 22 staging ae8d6bc in four concurrent browser contexts. Reports List
+service plans and floating inspection count reached the harness timeout
+of 13s before a POST response. No matching Ask runs at 08:54–08:55:10 PT.
+Draft remained in composer. Unknown cause. Recheck with longer observation,
+without resubmitting within a trial. Evidence in /tmp/askship22.LJZhku/runs.
+
 F-20261221-ASKMONTH01 — Reopened for unit cost by part
 Dec 22 local fix awaiting hosted retest. Exact named-month unit-price
 prompts now preserve calendar boundaries and explicit currency. Regression
