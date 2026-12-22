@@ -231,7 +231,7 @@ test('grouped prices keep unit rankings and incomplete coverage above all detail
   await page.setViewportSize({width:390,height:844});
   await page.setViewportSize({width:1366,height:768});
   await page.locator('.ask-history-rail').waitFor({state:'attached'});
-  assert.ok(await page.getByRole('button',{name:'New conversation',exact:true}).isVisible());
+  assert.ok(await page.getByRole('button',{name:'New chat',exact:true}).isVisible());
   assert.ok(await page.getByRole('navigation',{name:'Conversation history'}).isVisible());
   const unavailable=page.locator('.chart-bar-row').filter({hasText:'Filter 100'});
   await unavailable.press('Enter');

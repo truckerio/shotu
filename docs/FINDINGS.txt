@@ -381,6 +381,14 @@ and wider offline workflow guidance. Unknown workflows still clarify safely.
 FIXED HISTORY
 =============
 
+F-20261222-ASKTESTLABEL01 — Integrated report layout test used old chat label
+Fixed in staging integration checkout Dec 22. 40bfe3c combined local tests
+with the newer personal history controls. The laptop layout test expected
+New conversation where staging has New chat. Restored the exact staging
+label assertion. RED then GREEN in local Chromium using
+node --test --test-name-pattern='grouped prices keep' frontend/src/features/ask/ask-report-layout.browser.test.js
+No runtime change. Hosted Ask checks pending at commit time.
+
 F-20261221-ASKSIDEBAR01 — Chat history reversed and lacked personal pins
 Fixed locally Dec 21. Signed-in localhost Office before change measured
 216px rail, 167px title, 0 → −146px → 0. Prior ASKHISTORYHOVER01 and
