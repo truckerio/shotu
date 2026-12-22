@@ -122,7 +122,7 @@ function directReport(question, period, today, previousPlan, failedQuestion) {
   const jobs = /^(?:how many work ?orders were created|(?:(?:show|list)(?: me)? )?work ?order counts?) by status\b/i.exec(text);
   const inspections = /^(?:(?:show|list)(?: me)? )?inspection counts? by yard\b/i.exec(text);
   const purchases = /^(?:(?:show|list)(?: me)? )?(received purchase|direct received) value by day\b/i.exec(text);
-  const available = /^(?:(?:show|list)(?: me)? )?(?:current )?available stock by part(?= at )/i.exec(text);
+  const available = /^(?:(?:show|list)(?: me)? )?(?:current )?available stock by part(?= at |[?.!]?$)/i.exec(text);
   const stock = available || stockByPart.exec(text);
   const priorStock = previousPlan?.metric==='stock_on_hand' && previousPlan.groupBy?.length===1 &&
     previousPlan.groupBy[0]==='part' && !previousPlan.comparisonPeriod && !previousPlan.order;
@@ -135,7 +135,7 @@ function directReport(question, period, today, previousPlan, failedQuestion) {
   if (!scope) return null;
   const {location,month:monthName,year} = scope;
   if (stock || followUp) {
-    if (!location || monthName || (followUp && /\b(?:at|in|from|near|by)\b/i.test(location))) return null;
+    if ((!location && !available) || monthName || (followUp && /\b(?:at|in|from|near|by)\b/i.test(location))) return null;
     const metric = available ? 'stock_available' : 'stock_on_hand';
     return {draft:question,metric,groupBy:['part'],period:{from:today,to:today},location};
   }
@@ -202,7 +202,7 @@ export async function interpretAsk({question,attention,previousPlan,period,initi
     if (currentStock && decoded.status==='incomplete' &&
         decoded.incomplete_details?.reason==='max_output_tokens') {
       return {intent:'report',metrics:[direct.metric],groupBy:direct.groupBy,period,
-        entitySearch:[{kind:'location',text:direct.location}],currency:null,assetType:null,
+        entitySearch:direct.location ? [{kind:'location',text:direct.location}] : [],currency:null,assetType:null,
         comparisonPeriod:null,order:null,clarification:null};
     }
     if(decoded.status==='incomplete') throw failure('ASK_PROVIDER_INVALID');

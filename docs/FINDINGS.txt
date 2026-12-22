@@ -19,6 +19,13 @@ Investigate provider validation for explicit location wording. Cause unknown.
 Evidence /tmp/fixthree21b/{runs,probe/runs}/stock_available-floating-1440.json
 and attempt.log. Original failure counted.
 
+Update on 6a14eab. Desktop floating Ask named-shop probe returned 17 ea
+and 18.5 gal in one submission. In Reports Ask with Chino selected, 390px,
+"show current available stock by part" asked whether to group by yard.
+Evidence /tmp/avail21/runs/stock_available-reports-390.json. Preserve the
+selected scope without inventing a location. Both no-suffix regressions
+failed before this extension. Deployment and live verification pending.
+
 Awaiting verification. Named-shop available stock lacked the explicit
 current snapshot route used by on-hand stock. Preserve metric, part grouping,
 shop and shop date on conflicting scope and token cutoff. Exact historic

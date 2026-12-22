@@ -336,18 +336,21 @@ test('explicit current stock remains scoped when generation hits the token limit
 });
 
 const availableQuestion='show current available stock by part at Chino shop';
-for (const truncated of [false,true]) test('available stock keeps its shop and current date with '+(truncated?'token cutoff':'conflicting scope'),async()=>{
+for (const [question,entities] of [
+  [availableQuestion,[{kind:'location',text:'Chino shop'}]],
+  ['show current available stock by part',[]],
+]) for (const truncated of [false,true]) test(question+' preserves scope with '+(truncated?'token cutoff':'conflicting scope'),async()=>{
   let calls=0;
   const provider=stockProvider(()=>calls++);
   if (truncated) provider.fetchImpl=async()=>{
     calls++;
     return Response.json({status:'incomplete',incomplete_details:{reason:'max_output_tokens'}});
   };
-  const result=await interpretAsk({question:availableQuestion},provider);
+  const result=await interpretAsk({question},provider);
   assert.equal(calls,1);
   assert.deepEqual(result.metrics,['stock_available']);
   assert.deepEqual(result.groupBy,['part']);
-  assert.deepEqual(result.entitySearch,[{kind:'location',text:'Chino shop'}]);
+  assert.deepEqual(result.entitySearch,entities);
   assert.deepEqual(result.period,{from:'2026-12-20',to:'2026-12-20'});
   assert.equal(result.clarification,null);
 });
