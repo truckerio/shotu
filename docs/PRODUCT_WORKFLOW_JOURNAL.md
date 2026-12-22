@@ -2702,3 +2702,15 @@ report. The 54px bars matched except for inherited font stacks and arrow
 sizes. New rendered icon and font checks failed then passed in both views.
 node --test --test-name-pattern='Reports Ask occupies|floating Ask keeps' frontend/src/app/ask-assistant.browser.test.js frontend/src/features/ask/ask-chat-layout.browser.test.js
 See /tmp/shipbar21/{live,red,green}. Follow-up style change verified locally.
+
+## 2026-12-21 · Ask explicit scope and month regression
+
+On staging 66f9b83, 122 of 128 first submissions passed. Five requested
+clarification and one cut December off at the 21st. Separate company-wide
+archive checks failed with ASK_ACCESS_REVOKED in Reports. Evidence in
+/tmp/fullask21. See ASKARCHIVE01, ASKJOBYARD01 and ASKMONTH01.
+Local node --test src/server/modules/ask/ask-provider.test.js reproduced
+six incorrect interpretations and passed all 34 checks after the fix.
+npm run test:ask:db on disposable PostgreSQL reproduced the single-shop
+conversation failure and passed 67 checks after the fix, including role
+revocation. No schema or permission changes. Evidence in /tmp/fixthree21.

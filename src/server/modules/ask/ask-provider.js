@@ -104,20 +104,33 @@ function failedStockByPart(question) {
   return Boolean(scope?.location && !scope.month);
 }
 
+// Only an explicit company-wide archive request may change a single-shop scope.
+// "By yard", named shops, comparisons and extra filters are not equivalent.
+export function explicitArchiveScope(question) {
+  const match = /^(?:(?:show|list)(?: me)? )?odoo (?:(?<orders>service orders?|service order count) by day|listed part quantit(?:y|ies) by part) (?:across all (?:yards|shops|locations)|for the (?:whole|entire) company|company-wide)\b/i.exec(question.trim());
+  if (!match) return null;
+  const scope = directScope(question.trim().slice(match[0].length));
+  if (!scope || scope.location) return null;
+  return match.groups.orders
+    ? {...scope,metric:'odoo_service_order_count',groupBy:['day']}
+    : {...scope,metric:'odoo_listed_part_quantity',groupBy:['part']};
+}
+
 function directReport(question, period, today, previousPlan, failedQuestion) {
   const text = question.trim();
-  const jobs = /^how many work ?orders were created by status(?= at )/i.exec(text);
+  const archive = explicitArchiveScope(text);
+  const jobs = /^(?:how many work ?orders were created|(?:(?:show|list)(?: me)? )?work ?order counts?) by status\b/i.exec(text);
+  const purchases = /^(?:(?:show|list)(?: me)? )?received purchase value by day\b/i.exec(text);
   const stock = stockByPart.exec(text);
   const priorStock = previousPlan?.metric==='stock_on_hand' && previousPlan.groupBy?.length===1 &&
     previousPlan.groupBy[0]==='part' && !previousPlan.comparisonPeriod && !previousPlan.order;
   // Recover only the topic of a failed request. Never reuse its yard.
   const followUp = (priorStock || (!previousPlan && failedStockByPart(failedQuestion))) &&
     /^what about(?= )/i.exec(text);
-  const prefix = stock || followUp || jobs || /^(?:which inspections are overdue|(?:(?:show|give|list)(?: me)? )?overdue inspections) by vehicle/i.exec(text);
-  if (!prefix) return null;
-  const suffix = (followUp ? ' at' : '') + text.slice(prefix[0].length);
-  const scope = directScope(suffix);
-  if (!scope || (jobs && !scope.location)) return null;
+  const prefix = stock || followUp || jobs || purchases || /^(?:which inspections are overdue|(?:(?:show|give|list)(?: me)? )?overdue inspections) by vehicle/i.exec(text);
+  if (!prefix && !archive) return null;
+  const scope = archive || directScope((followUp ? ' at' : '') + text.slice(prefix[0].length));
+  if (!scope) return null;
   const {location,month:monthName,year} = scope;
   if (stock || followUp) {
     if (!location || monthName || (followUp && /\b(?:at|in|from|near|by)\b/i.test(location))) return null;
@@ -133,6 +146,8 @@ function directReport(question, period, today, previousPlan, failedQuestion) {
     period = {from,to:end.toISOString().slice(0,10)};
   }
   if (!reportPeriod.safeParse(period).success) return null;
+  if (archive) return {draft:question,metric:archive.metric,groupBy:archive.groupBy,period};
+  if (purchases) return {draft:question,metric:'received_value',groupBy:['day'],period,location};
   if (jobs) return {draft:question,metric:'workorder_count',groupBy:['status'],period,location};
   return {draft:question,metric:'inspection_due_count',groupBy:['vehicle'],period,location};
 }

@@ -363,3 +363,52 @@ test('invalid generated dates cannot break a current stock report or carry the p
   assert.deepEqual(result.period,{from:'2026-12-20',to:'2026-12-20'});
   assert.deepEqual(result.entitySearch,[{kind:'location',text:'Chino shop'}]);
 });
+
+test('explicit workorder status counts, calendar purchases and company archive use one scoped AI call', async t => {
+  const month={from:'2026-12-01',to:'2026-12-31'};
+  const truncated={...month,to:'2026-12-21'};
+  for (const [question,metric,dimension,location,expected=month] of [
+    ['show workorder count by status at Chino shop in December 2026','workorder_count','status','Chino shop'],
+    ['Show work order counts by status for December 2026','workorder_count','status'],
+    ['show received purchase value by day at Chino shop in December 2026','received_value','day','Chino shop'],
+    ['Show received purchase value by day in February 2024','received_value','day',null,{from:'2024-02-01',to:'2024-02-29'}],
+    ['show Odoo service order count by day across all yards in December 2026','odoo_service_order_count','day'],
+    ['show Odoo listed part quantity by part for the whole company in December 2026','odoo_listed_part_quantity','part'],
+  ]) await t.test(question, async () => {
+    let calls=0;
+    const result=await interpretAsk({question,period:truncated},{
+      env:{OPENAI_API_KEY:'test'},
+      fetchImpl:async (_url,request)=>{
+        calls++;
+        const schema=JSON.parse(request.body).text.format.schema;
+        const scope={entitySearch:[],period:truncated,currency:null,order:null,comparisonPeriod:null,clarification:null};
+        const output=!schema.properties.intent ? scope : metric==='received_value'
+          ? {intent:{...scope,type:'report',metrics:[metric],groupBy:[dimension],assetType:null}}
+          : {intent:{type:'help',topic:null}};
+        return new Response(JSON.stringify({output_text:JSON.stringify(output)}));
+      },
+    });
+    assert.equal(calls,1);
+    assert.deepEqual(result.period,expected);
+    assert.deepEqual(result.metrics,[metric]);
+    assert.deepEqual(result.groupBy,[dimension]);
+    assert.deepEqual(result.entitySearch,location?[{kind:'location',text:location}]:[]);
+    assert.equal(result.clarification,null);
+  });
+});
+
+test('extra filters, yard attribution and partial months remain on the general planner',async()=>{
+  for(const question of [
+    'Show received purchase value by day at Chino shop in December 2026 through December 15',
+    'Show workorder count by status at North Yard and East Yard in December 2026',
+    'Show Odoo service order count by day at Chino shop in December 2026',
+    'Show Odoo listed part quantity by yard across all yards in December 2026',
+    'Show received purchase value by day for this month to date',
+  ]){
+    const result=await interpretAsk({question,period:{from:'2026-12-01',to:'2026-12-21'}},{
+      env:{OPENAI_API_KEY:'test'},
+      fetchImpl:async()=>new Response(JSON.stringify({output_text:JSON.stringify({intent:{type:'help',topic:null}})})),
+    });
+    assert.equal(result.intent,'help',question);
+  }
+});

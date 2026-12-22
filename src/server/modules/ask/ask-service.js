@@ -11,7 +11,7 @@ import { answerWorkorderContext, authorizeContextRecord } from './ask-context.js
 import { answerScopedAppHelp } from './ask-help.service.js';
 import { lookupAskRecords, authorizeAskRecordResult, parseRecordAction } from './ask-record-lookup.js';
 import { explicitRecordQuery, hasReportQualifiers, parseRecordQuery, unquotedText } from './ask-record-query.js';
-import { interpretAsk } from './ask-provider.js';
+import { explicitArchiveScope, interpretAsk } from './ask-provider.js';
 import * as repo from '../../db/repositories/ask.repo.js';
 import { reportEntitySwitchDirective, implicitSwitchKind } from './ask-entity-switch.js';
 import { isSupportedFinancialCurrency } from '../customer-documents/financial-money.js';
@@ -383,6 +383,12 @@ export async function executeAskQuestion(run,context,dependencies={}) {
     && useCurrentLocationDirective.test(question);
   const period=!choice && authorizedPrior?.period && (switchDirective || keepReportPeriod.test(question)) ? authorizedPrior.period : interpretation.period;
   const reportRequest={...reportRequestState(run.text,clarificationContext,choice),...(switchDirective?{expandLocations:false}:{})};
+  // Reports can start with a single shop. An explicit company archive
+  // request uses the same authorized location list as “all yards”.
+  const archive = !choice && !switchDirective && explicitArchiveScope(question);
+  if (archive && interpretation.metrics.length===1 && interpretation.metrics[0]===archive.metric) {
+    reportRequest.expandLocations=true;
+  }
   // Only an unambiguous retention request overrides model supplier searches.
   // The supplier ID still comes exclusively from the reauthorized saved plan.
   const keepPriorSupplier=authorizedPrior?.filters?.supplierId && !reportRequest.clearFilters.includes('supplierId')

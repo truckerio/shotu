@@ -9,6 +9,35 @@ Fixed history retains the original ID and evidence. Reopen an ID if it returns.
 OPEN FINDINGS
 =============
 
+F-20261215-ASKARCHIVE01 — Reopened Dec 21 on staging 66f9b83
+Admin, December 2026, company archive. Four of eight first requests
+specifying "across all yards" prompted for clarification. The archive lacks
+yard attribution. For "the whole company" both Odoo reports worked in
+floating Ask on both widths but Reports Ask failed all four with
+ASK_ACCESS_REVOKED. Reports started with one shop selected. Investigate
+scope selection and authorization messaging without weakening access checks.
+Evidence /tmp/fullask21/{runs,extra/runs}/odoo*. Prior history retained.
+
+F-20261220-ASKJOBYARD01 — Reopened Dec 21 on staging 66f9b83
+Desktop floating Ask asked which report for "show workorder count by status
+at Chino shop in December 2026". Same wording in a new conversation and
+the original explicit creation question both returned the correct 14.
+Investigate the alternate wording and intermittent interpretation.
+Evidence /tmp/fullask21/{runs,recheck/runs}/workorder_count-floating-1440.json.
+
+F-20261221-ASKMONTH01 — Inconsistent December purchase period
+Open Dec 21 staging 66f9b83. "show received purchase value by day at Chino
+shop in December 2026" used Dec 1–21 on mobile floating Ask, Dec 1–31 on
+desktop. Both returned USD 2,174 from identical Dec 6 rows. The period
+difference could affect comparisons. Check named month handling separately
+from month-to-date. Evidence /tmp/fullask21/runs/received_value-floating-*.json.
+
+Dec 21 follow-up for ASKARCHIVE01, ASKJOBYARD01 and ASKMONTH01.
+Fixed locally, awaiting staging verification. Explicit archive reports use
+the authorized set of active yards with existing role and scope checks.
+Ask preserves the selected report, grouping and calendar month for explicit
+workorder counts and daily received purchase values. See journal for tests.
+
 F-20261220-INLINEREVIEW01 — Review invoice lost the purchase order comparison
 Awaiting verification on staging. Dec 20, 2026. Staging QA-BILLPANE-1220.pdf
 opened a separate review workspace with no purchasing panes. The draft button

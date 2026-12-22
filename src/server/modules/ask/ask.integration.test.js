@@ -656,6 +656,28 @@ test('record lookup uses canonical identities and reauthorizes saved sources, ch
   await pool.query("insert into user_location_memberships(user_id,company_id,location_id) values($1,$2,$3)",[profile,company,excludedShop]);
   await pool.query("update user_company_memberships set role='admin' where user_id=$1 and company_id=$2",[profile,company]);
   context=await currentAskContext(profile,pool);
+  // Reports starts from one selected shop. Only an explicit company-wide
+  // archive question should search all authorized locations.
+  async function archiveReport(text,metric='odoo_service_order_count') {
+   const created=await request('POST','/api/ask/conversations',{companyId:company,locationIds:[shop]});
+   const queued=await request('POST',`/api/ask/conversations/${created.body.conversation.id}/messages`,{text,clientMessageId:randomUUID()});
+   const interpret=async()=>({metrics:[metric],groupBy:[metric==='odoo_listed_part_quantity'?'part':'day'],
+    entitySearch:[],period:{from:'2026-12-01',to:'2026-12-31'},currency:null,clarification:null});
+   await processAskRun(await claimAskRun(pool),askWorkerDependencies({pool,interpret}));
+   return (await get(queued.body.run.id)).body.run;
+  }
+  const companyQuestion='Show Odoo service order count by day for the whole company in December 2026';
+  const companyOrders=await archiveReport(companyQuestion);
+  assert.equal(companyOrders.status,'complete',JSON.stringify(companyOrders.error));
+  assert.deepEqual(new Set(companyOrders.result.plan.locationIds),new Set([shop,excludedShop]));
+  assert.deepEqual(companyOrders.result.report.scope.locations,[]);
+  assert.equal(companyOrders.result.report.metrics[0].value,'1');
+  const companyParts=await archiveReport('Show Odoo listed part quantity by part across all yards in December 2026','odoo_listed_part_quantity');
+  assert.equal(companyParts.status,'complete',JSON.stringify(companyParts.error));
+  assert.deepEqual(new Set(companyParts.result.plan.locationIds),new Set([shop,excludedShop]));
+  const singleShop=await archiveReport('Show Odoo service order count by day at Visible shop in December 2026');
+  assert.equal(singleShop.status,'failed');
+  assert.equal(singleShop.result,null);
   const adminConversation=await request('POST','/api/ask/conversations',{companyId:company,locationIds:[shop,excludedShop]});
   const adminQueued=await request('POST',`/api/ask/conversations/${adminConversation.body.conversation.id}/messages`,{
    text:'Show vehicle LOOKUP-TRUCK-LINKED service history',clientMessageId:randomUUID(),
@@ -671,6 +693,11 @@ test('record lookup uses canonical identities and reauthorizes saved sources, ch
   assert.match(adminHistory.result.report.notices.join(' '),/no historical shop attribution/);
   await pool.query("update user_company_memberships set role='office' where user_id=$1 and company_id=$2",[profile,company]);
   context=await currentAskContext(profile,pool);
+  assert.equal((await get(companyOrders.id)).status,403);
+  assert.equal((await exportCsv(companyOrders.id)).status,403);
+  const deniedArchive=await archiveReport(companyQuestion);
+  assert.equal(deniedArchive.status,'failed');
+  assert.equal(deniedArchive.result,null);
   assert.equal((await get(adminQueued.body.run.id)).status,404);
   assert.equal((await exportCsv(adminQueued.body.run.id)).status,404);
   await pool.query("insert into product_module_access_rules(company_id,location_id,subject_type,role_key,module_key,access_mode,updated_by_user_id) values($1,$2,'role','office','workorders','off',$3)",[company,shop,profile]);
