@@ -2724,3 +2724,10 @@ by yard needed clarification once and non-PO direct receipt value used a
 partial month once. Evidence /tmp/fixthree21/verified and native-verify.
 Both variants reproduced in provider regressions before extending explicit
 count and calendar handling. Separate deployment verification required.
+
+## 2026-12-21 — Named-shop stock availability
+
+F-20261221-ASKAVAILPROVIDER01. 5636c3d first run 127/128 on staging.
+Desktop floating Ask failed once and succeeded separately. Local regression
+coverage now distinguishes available from on-hand stock when a shop is
+specified. Live release checks pending.

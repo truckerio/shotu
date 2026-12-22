@@ -335,6 +335,30 @@ test('explicit current stock remains scoped when generation hits the token limit
   assert.deepEqual(result.entitySearch,[{kind:'location',text:'Pomona shop'}]);
 });
 
+const availableQuestion='show current available stock by part at Chino shop';
+for (const truncated of [false,true]) test('available stock keeps its shop and current date with '+(truncated?'token cutoff':'conflicting scope'),async()=>{
+  let calls=0;
+  const provider=stockProvider(()=>calls++);
+  if (truncated) provider.fetchImpl=async()=>{
+    calls++;
+    return Response.json({status:'incomplete',incomplete_details:{reason:'max_output_tokens'}});
+  };
+  const result=await interpretAsk({question:availableQuestion},provider);
+  assert.equal(calls,1);
+  assert.deepEqual(result.metrics,['stock_available']);
+  assert.deepEqual(result.groupBy,['part']);
+  assert.deepEqual(result.entitySearch,[{kind:'location',text:'Chino shop'}]);
+  assert.deepEqual(result.period,{from:'2026-12-20',to:'2026-12-20'});
+  assert.equal(result.clarification,null);
+});
+
+test('available stock does not suppress provider refusals or server errors',async()=>{
+  for (const [response,code] of [
+    [Response.json({status:'incomplete',incomplete_details:{reason:'content_filter'}}),'ASK_PROVIDER_INVALID'],
+    [Response.json({}, {status:503}),'ASK_PROVIDER_UNAVAILABLE'],
+  ]) await assert.rejects(interpretAsk({question:availableQuestion},{...stockProvider(),fetchImpl:async()=>response}),{code});
+});
+
 test('stock routing leaves ambiguous, filtered and unrelated requests to the planner',async()=>{
   for (const context of [
     {question:'What about Chino shop?'},
@@ -344,6 +368,10 @@ test('stock routing leaves ambiguous, filtered and unrelated requests to the pla
     {question:'What about Chino shop?',previousPlan:{...stockPlan,metric:'stock_available'}},
     {question:'What about Chino shop?',previousPlan:{...stockPlan,groupBy:['yard']}},
     {question:'What about Chino shop?',failedQuestion:'Show purchases for Pomona shop.'},
+    {question:availableQuestion+' and Pomona shop'},
+    {question:availableQuestion+' in December 2026'},
+    {question:availableQuestion+' for filters'},
+    {question:'What about Pomona shop?',failedQuestion:availableQuestion},
     {question:'Show stock on hand by part at Pomona shop and Chino shop.'},
     {question:'Show stock on hand by part at Pomona shop for tires.'},
     {question:'Show stock on hand by part at this yard.'},

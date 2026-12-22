@@ -122,7 +122,8 @@ function directReport(question, period, today, previousPlan, failedQuestion) {
   const jobs = /^(?:how many work ?orders were created|(?:(?:show|list)(?: me)? )?work ?order counts?) by status\b/i.exec(text);
   const inspections = /^(?:(?:show|list)(?: me)? )?inspection counts? by yard\b/i.exec(text);
   const purchases = /^(?:(?:show|list)(?: me)? )?(received purchase|direct received) value by day\b/i.exec(text);
-  const stock = stockByPart.exec(text);
+  const available = /^(?:(?:show|list)(?: me)? )?(?:current )?available stock by part(?= at )/i.exec(text);
+  const stock = available || stockByPart.exec(text);
   const priorStock = previousPlan?.metric==='stock_on_hand' && previousPlan.groupBy?.length===1 &&
     previousPlan.groupBy[0]==='part' && !previousPlan.comparisonPeriod && !previousPlan.order;
   // Recover only the topic of a failed request. Never reuse its yard.
@@ -135,7 +136,8 @@ function directReport(question, period, today, previousPlan, failedQuestion) {
   const {location,month:monthName,year} = scope;
   if (stock || followUp) {
     if (!location || monthName || (followUp && /\b(?:at|in|from|near|by)\b/i.test(location))) return null;
-    return {draft:question,metric:'stock_on_hand',groupBy:['part'],period:{from:today,to:today},location};
+    const metric = available ? 'stock_available' : 'stock_on_hand';
+    return {draft:question,metric,groupBy:['part'],period:{from:today,to:today},location};
   }
   if (monthName) {
     const months = 'january february march april may june july august september october november december'.split(' ');
@@ -185,6 +187,7 @@ export async function interpretAsk({question,attention,previousPlan,period,initi
   if (!key || !endpoint) throw failure();
   const direct = !attention && !clarificationContext && directReport(question,period,today,previousRecord ? null : previousPlan,failedQuestion);
   const guided = direct || (!attention && guidedReport(question));
+  const currentStock = direct?.metric==='stock_on_hand' || direct?.metric==='stock_available';
   if (direct) period = direct.period;
   const controller=new AbortController(); const timeout=setTimeout(()=>controller.abort(),15000);
   try {
@@ -196,7 +199,7 @@ export async function interpretAsk({question,attention,previousPlan,period,initi
     if (!response.ok) throw failure([401,403].includes(response.status) || ['model_not_found','invalid_api_key'].includes(decoded?.error?.code) ? 'ASK_PROVIDER_CONFIGURATION' : 'ASK_PROVIDER_UNAVAILABLE');
     // A truncated generation has no usable fields. Only an explicit current
     // stock request has all scope fields fixed locally, including today's date.
-    if (direct?.metric==='stock_on_hand' && decoded.status==='incomplete' &&
+    if (currentStock && decoded.status==='incomplete' &&
         decoded.incomplete_details?.reason==='max_output_tokens') {
       return {intent:'report',metrics:[direct.metric],groupBy:direct.groupBy,period,
         entitySearch:[{kind:'location',text:direct.location}],currency:null,assetType:null,
@@ -218,8 +221,8 @@ export async function interpretAsk({question,attention,previousPlan,period,initi
     }
     if (guided) {
       if (!data || typeof data!=='object' || Array.isArray(data) || Object.keys(data).some(key=>!guidedScopeFields.includes(key))) throw failure('ASK_PROVIDER_INVALID');
-      // Stock on hand is a current snapshot. Its date comes from the shop clock.
-      if (direct?.metric==='stock_on_hand') data.period=period;
+      // Both stock snapshots use the shop clock.
+      if (currentStock) data.period=period;
       const intent = {...data,type:'report',metrics:[guided.metric],groupBy:guided.groupBy,assetType:null};
       data = {intent};
     }

@@ -9,6 +9,23 @@ Fixed history retains the original ID and evidence. Reopen an ID if it returns.
 OPEN FINDINGS
 =============
 
+F-20261221-ASKAVAILPROVIDER01 — Available stock provider failure
+Open Dec 21 staging 5636c3d. Desktop floating Ask, Office, 1440×900.
+"show current available stock by part at Chino shop" returned
+ASK_PROVIDER_INVALID, one worker attempt and zero replies. Distinct from
+ASKAVAIL01's echoed question. An independent fresh chat with identical
+wording returned 17 ea and 18.5 gal as did all three other first cases.
+Investigate provider validation for explicit location wording. Cause unknown.
+Evidence /tmp/fixthree21b/{runs,probe/runs}/stock_available-floating-1440.json
+and attempt.log. Original failure counted.
+
+Awaiting verification. Named-shop available stock lacked the explicit
+current snapshot route used by on-hand stock. Preserve metric, part grouping,
+shop and shop date on conflicting scope and token cutoff. Exact historic
+provider payload unavailable. No fallback on refusals or HTTP errors.
+node --test src/server/modules/ask/ask-provider.test.js failed two new
+cases before the change and passed 39/39 afterward. See /tmp/avail21.
+
 F-20261221-ASKINSPECTCOUNT01 — Explicit inspection count sometimes asks for the report
 Open Dec 21 on staging c659dd6. Office, 390×844 touch Chromium, floating
 Ask. "show inspection count by yard at Chino shop in December 2026"
