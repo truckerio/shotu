@@ -145,7 +145,7 @@ function reportRows(records, plan, digits) {
     groups.set(key,group);
   }
   return [...groups.values()].map(group => {
-    const href = group.workorderId ? workorderEvidenceHref(group.workorderId) : undefined;
+    const href = group.workorderId ? workorderEvidenceHref(group.workorderId, timed && group.dimensions.day) : undefined;
     if (timed) return {id:group.id,...group.dimensions,href,value:group.minutes.toString(),unit:'min',unknownCount:'0'};
     const format = amount => amount===null ? null : formatMinorUnits(amount,digits);
     const component = selectedComponent[plan.metric];
@@ -164,7 +164,10 @@ function reportRows(records, plan, digits) {
   });
 }
 
-const workorderEvidenceHref = id => `/?workorder=${encodeURIComponent(id)}&section=parts`;
+function workorderEvidenceHref(id, day) {
+  const target = `/?workorder=${encodeURIComponent(id)}&section=parts`;
+  return day ? `${target}&laborDate=${encodeURIComponent(day)}` : target;
+}
 
 export async function executeAskRepairCostPlan(plan, authorized, context, dependencies) {
   const capability = ASK_REPAIR_CAPABILITIES[plan.metric];
@@ -194,9 +197,15 @@ export async function executeAskRepairCostPlan(plan, authorized, context, depend
   const rows = reportRows(records,plan,digits);
   const evidenceLimit = 12;
   const workorders = new Map(records.filter(record=>record.id).map(record=>[record.id,record.serial]));
-  const recordLinks = [...workorders].map(([id,serial])=>({
-    label:serial ? `Workorder ${serial}` : 'Workorder cost evidence',href:workorderEvidenceHref(id),
-  }));
+  const daily = timed && plan.groupBy.includes('day');
+  const evidence = new Map();
+  for (const {id,serial,day} of records) {
+    if (!id) continue;
+    const href = workorderEvidenceHref(id, daily && day);
+    const label = serial ? `Workorder ${serial}` : 'Workorder cost evidence';
+    evidence.set(href, {label:daily ? `${label} · ${day}` : label, href});
+  }
+  const recordLinks = [...evidence.values()];
   const columns = [...plan.groupBy.map(id=>({id,label:id[0].toUpperCase()+id.slice(1)})),
     {id:'value',label:capability.label,format:timed?'quantity':'money'},
     ...(timed ? [{id:'unit',label:'Unit'}] : [
@@ -220,7 +229,7 @@ export async function executeAskRepairCostPlan(plan, authorized, context, depend
     tables:[{id:plan.metric,title:capability.label,columns,rows:orderAskRows(rows,plan.order),
       ...(timed ? {overview:[{label:'Workorders with labor',name:String(workorders.size)},{label:'Time entries',name:String(records.length)}]} : {})}],
     notices:[...(assetType ? [`Vehicle type: ${assetType}. Results use the registered vehicle type.`] : []),
-      ...(workorders.size>evidenceLimit ? [`Showing evidence links for ${evidenceLimit} of ${workorders.size} contributing workorders.`] : []),...(timed ? ['Current time entries use their work-log dates and the current workorder yard. Open jobs can have recorded time. Missing time entries remain outside this report.'] : [
+      ...(recordLinks.length>evidenceLimit ? [`Showing evidence links for ${evidenceLimit} of ${recordLinks.length} ${daily ? 'workorder dates' : 'contributing workorders'}.`] : []),...(timed ? ['Current time entries use their work-log dates and the current workorder yard. Open jobs can have recorded time. Missing time entries remain outside this report.'] : [
       'Workorders are selected by close date. Parts use recorded net usage from the workorder yard and current cost evidence for that usage.',
       'The known subtotal combines recorded amounts in the selected currency. Missing costs, other currencies, unresolved legacy manual use and out-of-scope inventory use remain incomplete. Currencies are never converted.',
       'A complete total requires a current review and evidence for parts, internal labor, and outside repairs. An explicitly verified absence contributes zero. Incomplete totals are blank.',

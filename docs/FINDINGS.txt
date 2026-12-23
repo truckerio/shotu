@@ -1,5 +1,5 @@
 WORKORDER GENERATOR — FINDINGS AND FIXED HISTORY
-Updated: 2026-12-22 America/Los_Angeles
+Updated: 2026-12-23 America/Los_Angeles
 
 Purpose: one durable record of what is wrong, why it matters, the evidence,
 what changed, and what is actually verified. Read rules.md before updating.
@@ -8,15 +8,6 @@ Fixed history retains the original ID and evidence. Reopen an ID if it returns.
 
 OPEN FINDINGS
 =============
-
-F-20261222-ASKPLANVEHICLE01 — Unrequested month and inconsistent status grouping
-On staging 9fccb23 desktop floating Ask grouped two December 20 plans
-by vehicle and month, displaying December 1. On f7a49d7 one desktop
-floating follow-up unexpectedly declined a supported workorder status
-breakdown. The initial four returned 14 workorders correctly. Route both
-explicit phrasings through the scoped planner. Added failing examples,
-then passed 48 provider tests with node --test src/server/modules/ask/ask-provider.test.js.
-Hosted verification pending. See /tmp/asklive22/{providerred,reportred,reportgreen}.
 
 F-20261222-ASKLINKS01 — Long invoice label wraps on desktop
 Dec 22 staging 0be030c. Reports Ask 1440×900, List stock receipts.
@@ -391,6 +382,36 @@ and wider offline workflow guidance. Unknown workflows still clarify safely.
 
 FIXED HISTORY
 =============
+
+F-20261222-ASKLABORDATES01 — Labor dates lead to the workorder Parts view
+Original usability concern, Dec 22 staging 5752f6e, both Ask surfaces at
+1440 and 390. December 19 and 20 correctly point to WO-QA20-LABOR.
+Parts opens without showing the 45 and 75 minute entries. Users still
+need to find the evidence behind each date. Check whether the time log
+can open with that day selected. Evidence /tmp/askfresh5752/land.jsonl,
+costsrc.json and runs/actual_labor_minutes-*.json.
+
+Fixed locally Dec 23. Daily links carry the work date through hydration.
+The read-only dialog shows matching current entries from the authorized
+work log. All eight local UI clicks passed with live QA work-log reads.
+The first browser harness missed the mobile History overlay outside Ask.
+The corrected harness located it on the page. See /tmp/laborfix/click2.
+Hosted release pending. Previously saved undated links remain unchanged.
+
+
+F-20261222-ASKPLANVEHICLE01 — Unrequested month and inconsistent status grouping
+On staging 9fccb23 desktop floating Ask grouped two December 20 plans
+by vehicle and month, displaying December 1. On f7a49d7 one desktop
+floating follow-up unexpectedly declined a supported workorder status
+breakdown. The initial four returned 14 workorders correctly. Route both
+explicit phrasings through the scoped planner. Added failing examples,
+then passed 48 provider tests with node --test src/server/modules/ask/ask-provider.test.js.
+Hosted verification was pending at publication. See /tmp/asklive22/{providerred,reportred,reportgreen}.
+
+Fixed on staging 5752f6e, December 22. All four fresh vehicle answers
+returned two planned services for QA-261218-1 and zero open. All four
+explicit reports returned 14 workorders grouped by status. See
+/tmp/askfresh5752/{additional.py,runs,ops.json,verdict.log}.
 
 F-20261222-ASKPDFPROCESS01 — Repeated protected invoice exports time out
 Staging 9fccb23. Late in the four-layout Ask run the export endpoint

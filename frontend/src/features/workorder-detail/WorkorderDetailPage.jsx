@@ -45,6 +45,7 @@ import {
   WORKORDER_SURFACES,
 } from "../workorder-modules/workorder-module-registry.js";
 import { WorkorderActivityStatus } from "./WorkorderActivityStatus.jsx";
+import { LaborDateDialog } from "./LaborDateDialog.jsx";
 import { useWorkorderWorkLog } from "./useWorkorderWorkLog.js";
 import "./workorder-work-log.css";
 
@@ -548,6 +549,7 @@ export function WorkorderDetailPage({
         "--workorder-visual-viewport-offset-top": `${viewport.viewportOffsetTop}px`,
       }}
     >
+      <LaborDateDialog workorderId={activeWorkorder.workorder.id} serial={activeWorkorder.workorder.serial} controller={workLog} />
       {canPrint ? <BrowserPrintDocument payload={browserPrintPayload} /> : null}
       <WorkorderDetailSurface
         locale={isMechanicDetail ? locale : "en"}

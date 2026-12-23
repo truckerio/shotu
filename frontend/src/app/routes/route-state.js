@@ -100,9 +100,11 @@ export function workorderDetailSearch(workorderId, section = "", { partRequestId
     : "";
   // Workorder hydration rewrites the URL before the service panel loads.
   const route = currentRouteParams();
+  const date = section === "parts" && route.get("workorder") === workorderId && route.get("laborDate");
+  const laborQuery = date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? `&laborDate=${date}` : "";
   const planId = section === "service" && route.get("workorder") === workorderId && route.get("servicePlanId");
   const planQuery = planId ? `&servicePlanId=${encodeURIComponent(planId)}` : "";
-  return `?workorder=${encodedId}${sectionQuery}${planQuery}${partRequestQuery}${inspectionReturnSearch(inspectionReturn)}`;
+  return `?workorder=${encodedId}${sectionQuery}${planQuery}${laborQuery}${partRequestQuery}${inspectionReturnSearch(inspectionReturn)}`;
 }
 
 export function createWorkorderSearch(draftId = "") {

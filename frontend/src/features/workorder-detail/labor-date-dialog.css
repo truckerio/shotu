@@ -1,0 +1,20 @@
+.labor-date-dialog {
+  width: min(28rem, 90vw);
+  max-height: 85dvh;
+  box-sizing: border-box;
+  margin: auto;
+  padding: 1.25rem;
+  border: 0;
+  border-radius: 1rem;
+  overflow-wrap: anywhere;
+  color: inherit;
+  background: white;
+}
+.labor-date-dialog::backdrop { background: rgb(16 24 40 / 40%); }
+.labor-date-dialog h2 { margin: 0; font-size: 1.15rem; }
+.labor-date-dialog article { padding: .8rem 0; border-top: 1px solid #e4e7ec; }
+.labor-date-dialog article div { display: flex; justify-content: space-between; gap: 1rem; }
+.labor-date-dialog article strong { white-space: nowrap; }
+.labor-date-dialog article p { margin: .4rem 0 0; white-space: pre-wrap; }
+.labor-date-dialog form { display: flex; justify-content: flex-end; }
+.labor-date-dialog button { min-height: 44px; padding: 0 1rem; border-radius: .6rem; background: #edf2fa; color: #18468a; }

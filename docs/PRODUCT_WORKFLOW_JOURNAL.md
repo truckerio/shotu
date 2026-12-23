@@ -3049,3 +3049,30 @@ One status report clarification and the earlier misleading service month
 are tracked under F-20261222-ASKPLANVEHICLE01. Evidence in /tmp/asklive22
 includes auditlinks.json, attempts.json, reexports.jsonl and retest/runs.
 No physical handset tested.
+
+## 2026-12-22 | Full first-pass Ask retest on 5752f6e
+
+Requested every case against the latest staging deployment. Verified
+Railway 8e42f8f7-a4e3-4318-b607-1d3b4960e673 before and after. Live QA
+data, configured AI and built-in handlers, Chromium 1440×900 and touch
+390×844 in Reports and floating Ask. All 228 fresh conversations had
+one attempt and one reply. 216 inline answers, four how-to responses,
+four threshold clarifications and four unsupported forecasts. No amount
+mismatches in source checks. 390 unique destinations by role/layout,
+168 protected PDF downloads, 16 archive actions. Two unpriced jobs
+correctly refused empty estimate previews. F-20261222-ASKPLANVEHICLE01
+verified. F-20261222-ASKLABORDATES01 remains a navigation concern.
+Evidence /tmp/askfresh5752/{results,attempts.json,auditlinks.json,ids.log,
+preview-log}. No physical phone or application changes in this retest.
+
+## 2026-12-23 | Ask labor dates on one workorder
+
+F-20261222-ASKLABORDATES01. Local build with recorded Ask questions,
+locally generated daily reports and staging work-log API reads. Reports
+and floating Ask at 390 and 1440 each opened WO-QA20-LABOR for Dec 19
+(45 minutes) and Dec 20 (75 minutes). Close removed the date.
+No staging deployment or historical answer migration.
+Regression command `node --test src/server/modules/ask/ask-labor-links.browser.test.js`
+failed before the fix (both dates missing, dialog absent), passed 3/3
+afterward including refresh, multiple entries and no match. Isolated
+PostgreSQL 16 Ask integration passed 69/69. Evidence /tmp/laborfix.
