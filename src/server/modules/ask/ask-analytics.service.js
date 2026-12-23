@@ -214,10 +214,13 @@ function previewFacts(row) {
 function otherQuery(plan) {
  const stock=plan.metric.startsWith('stock_'), inspection=plan.metric.startsWith('inspection_'), service=plan.metric==='service_plan_count';
  const time=service?'sp.created_at':plan.metric==='inspection_due_count'?'i.due_at':inspection?'i.requested_at':plan.metric==='workorder_turnaround_hours'?'w.closed_at':'w.created_at';
+ const status=plan.metric==='workorder_count'
+   ? "case when w.status='odoo_entered' and w.closed_at>=w.created_at then 'closed' else w.status end"
+   : service?'sp.state':inspection?'i.status':'w.status';
  const dims=stock?{part:['p.id::text','p.part_number'],partFamily:catalogFamilyDimension()}:{
    ...askCalendarDimensions(time),
    vehicle:[`${service?'sp':inspection?'i':'w'}.asset_id::text`,`coalesce(nullif(v.unit_no,''),${service?'sp':inspection?'i':'w'}.asset_id::text,'Unassigned')`],
-   status:[service?'sp.state':`${inspection?'i':'w'}.status`,service?'sp.state':`${inspection?'i':'w'}.status`],
+   status:[status,status],
  };
  const groups=plan.groupBy.filter(x=>x!=='yard');
  const selects=groups.flatMap(d=>[`${dims[d][0]} as "${d}_id"`,`${dims[d][1]} as "group_${d}"`]);
@@ -239,7 +242,7 @@ function otherQuery(plan) {
    if (service) selects.push("count(*) filter(where sp.state='open')::text as open_plans");
    if (plan.metric==='inspection_count') selects.push("count(*) filter(where i.status not in ('completed','cancelled') and i.due_at<=now())::text as currently_due");
    if (plan.metric==='inspection_due_count') selects.push("to_char(min(i.due_at) at time zone $5,'YYYY-MM-DD') as oldest_due");
-   if (plan.metric==='workorder_count') selects.push("count(*) filter(where w.status='closed')::text as closed_orders");
+   if (plan.metric==='workorder_count') selects.push(`count(*) filter(where ${status}='closed')::text as closed_orders`);
    if(plan.metric==='inspection_due_count') where+=" and i.status not in ('completed','cancelled') and i.due_at<=now()";
    if(plan.metric==='workorder_turnaround_hours') where+=' and w.closed_at>=w.created_at';
    unit=plan.metric==='workorder_turnaround_hours'?"'hours'::text":service?"'plans'::text":inspection?"'inspections'::text":"'workorders'::text";
@@ -405,7 +408,7 @@ export async function executeAskPlan(plan,scope,context,dependencies={}) {
  const columns=[{id:'yard',label:'Yard'},...plan.groupBy.filter(x=>x!=='yard').map(x=>({id:x,label:x==='partFamily'?'Part family':x[0].toUpperCase()+x.slice(1)})),{id:'value',label:metric.label,format:money?'money':'quantity'},{id:'unit',label:money?'Currency':'Unit'}];
  if (money) columns.push({id:'unknownCount',label:'Rows with unknown cost'});
  const missingCost=rows.reduce((sum,row)=>sum+BigInt(row.unknownCount||0),0n);
- const notices=[...(missingCost>0n?[`${missingCost} rows have unknown or incomplete cost; known subtotals exclude missing amounts.`]:[]),metric.source+'. Results are grouped by yard and unit or currency.',...(money?['Known amounts exclude missing costs; rows with unknown cost are shown separately. No currency conversion is performed.',...(plan.metric==='received_value'?['Purchase values round each receipt line to its currency precision before summing, matching Reports. Unsupported currencies have unknown values.']:[])]:[]),...(plan.metric.startsWith('received_')?['Only posted purchase-order deliveries are included; opening balances and direct receipts are excluded.']:plan.metric.startsWith('consumed_')?['Only recorded actual usage with install or consumption evidence is included. Individual physical fills are reported separately from explicit fill records.']:plan.metric.startsWith('stock_')?['Current local-authority stock snapshot, not a historical balance; held stock is not included.']:plan.metric==='workorder_turnaround_hours'?['Closed workorders grouped by close date; duration is from creation to closure. Missing or invalid timestamps are excluded.']:plan.metric==='service_plan_count'?['Plans are grouped by creation date and current state. Due status is not inferred; mileage and policy evidence are required.']:plan.metric==='workorder_count'?['Workorders are grouped by creation date and current status.']:plan.metric==='inspection_due_count'?['Open inspections with a recorded due date at or before the current time, grouped by due date. Missing due dates are excluded.']:['Inspections are grouped by request date and current status; due and missing-mileage status are not inferred.'])];
+ const notices=[...(missingCost>0n?[`${missingCost} rows have unknown or incomplete cost; known subtotals exclude missing amounts.`]:[]),metric.source+'. Results are grouped by yard and unit or currency.',...(money?['Known amounts exclude missing costs; rows with unknown cost are shown separately. No currency conversion is performed.',...(plan.metric==='received_value'?['Purchase values round each receipt line to its currency precision before summing, matching Reports. Unsupported currencies have unknown values.']:[])]:[]),...(plan.metric.startsWith('received_')?['Only posted purchase-order deliveries are included; opening balances and direct receipts are excluded.']:plan.metric.startsWith('consumed_')?['Only recorded actual usage with install or consumption evidence is included. Individual physical fills are reported separately from explicit fill records.']:plan.metric.startsWith('stock_')?['Current local-authority stock snapshot, not a historical balance; held stock is not included.']:plan.metric==='workorder_turnaround_hours'?['Closed workorders grouped by close date; duration is from creation to closure. Missing or invalid timestamps are excluded.']:plan.metric==='service_plan_count'?['Plans are grouped by creation date and current state. Due status is not inferred; mileage and policy evidence are required.']:plan.metric==='workorder_count'?['Workorders are grouped by creation date. Closed includes Odoo entries with a valid completion date.']:plan.metric==='inspection_due_count'?['Open inspections with a recorded due date at or before the current time, grouped by due date. Missing due dates are excluded.']:['Inspections are grouped by request date and current status; due and missing-mileage status are not inferred.'])];
  const dailyRows=dailySummary ? aggregateAskRows(rows,['day'],plan.metric) : [];
  if (dailySummary) rows=rows.map(({day,dayId,...summary})=>summary);
  rows=aggregateAskRows(rows,plan.groupBy,plan.metric);

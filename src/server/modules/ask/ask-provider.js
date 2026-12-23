@@ -117,6 +117,25 @@ export function explicitArchiveScope(question) {
     : {...scope,metric:'odoo_listed_part_quantity',groupBy:['part']};
 }
 
+// An explicit calendar year takes precedence over the Reports date picker.
+// Leave comparisons, partial periods and numeric identifiers to the full planner.
+function calendarYearRequest(question) {
+  const match = /\s+(?:in|for)\s+(?:the\s+)?(?:calendar\s+year\s+|year\s+)?((?:19|20)\d{2})( by (?:yard and status|yard|status|month|day|week|shop))?[?.!]?$/i.exec(question.trim());
+  if (!match) return null;
+  const subject = question.trim().slice(0,match.index) + (match[2] || '');
+  if (/\b(?:\d{4}|q[1-4]|h[12]|[12]h|quarter|half|semester|trimester|ytd|mtd|qtd|fiscal|to date|week \d+|day \d+|month \d+|past|next|during|through|until|since|before|after|between|from|last|first|prior|previous|vs|versus|compared?|comparison|today|yesterday|jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b/i.test(subject)) return null;
+  const year = match[1];
+  return {subject,period:{from:year+'-01-01',to:year+'-12-31'}};
+}
+
+function annualWorkorderReport(question,{subject,period}) {
+  const match = /^(?:how many work ?orders were created|(?:show )?work ?order counts?)(?: by (yard and status|yard|status|shop))?(?: across all (?:yards|shops|locations)| at ([\p{L}][\p{L} .’'–—-]{0,110}))?$/iu.exec(subject);
+  if (!match) return null;
+  const [,group,location] = match;
+  if (location && /\b(?:this|that|my|our|all|current|selected|same|and|or|except|excluding|only|for|with|at|by|in|on|near|without)\b/i.test(location)) return null;
+  return {draft:question,metric:'workorder_count',groupBy:group ? group.toLowerCase().replace('shop','yard').split(' and ') : [],period,location};
+}
+
 function directReport(question, period, today, previousPlan, failedQuestion) {
   const text = question.trim();
   const archive = explicitArchiveScope(text);
@@ -234,7 +253,12 @@ export async function interpretAsk({question,attention,previousPlan,period,initi
   const key=env.REPORTS_OPENAI_API_KEY || env.OPENAI_API_KEY;
   const endpoint=reportAskProviderInternals.providerEndpoint(env);
   if (!key || !endpoint) throw failure();
-  const direct = !attention && !clarificationContext && directReport(question,period,today,previousRecord ? null : previousPlan,failedQuestion);
+  const annual = !attention && !clarificationContext && calendarYearRequest(question);
+  if (annual) period = annual.period;
+  const direct = !attention && !clarificationContext && (
+    (annual && annualWorkorderReport(question,annual)) ||
+    directReport(question,period,today,previousRecord ? null : previousPlan,failedQuestion)
+  );
   const guided = direct || (!attention && guidedReport(question));
   const currentStock = direct?.metric==='stock_on_hand' || direct?.metric==='stock_available';
   if (direct) period = direct.period;
@@ -278,6 +302,7 @@ export async function interpretAsk({question,attention,previousPlan,period,initi
       if (type!=='report') return {intent:type,...intent};
       value={intent:type,...intent};
     } else value=legacy.data;
+    if (annual && !value.comparisonPeriod && !currentStock) value.period=annual.period;
     // Keep the explicit report scope even if the model suggests another filter.
     if (guided && !clarificationContext && reportPeriod.safeParse(period).success &&
         (direct || guided.metric === 'inspection_due_count' || /^(?:(?:show|give|make|create|generate|build)(?: me)? )?(?:a |my |our |all )?(?:(?:inventory|stock)(?: reports?)?|(?:(?:(?:purchase|part|unit) )?(?:prices?|pricing|price history) )?reports?)[?.!]?$/i.test(guided.draft.trim()))) {

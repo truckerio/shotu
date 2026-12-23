@@ -162,6 +162,16 @@ test('stock and workorder totals reconcile on isolated temporary records', {skip
   await db.query(`insert into inventory_purchase_delivery_lines values ('10000000-0000-4000-8000-000000000012',$1,'10000000-0000-4000-8000-000000000004','10000000-0000-4000-8000-000000000003','10000000-0000-4000-8000-000000000011',1,'gal')`,[companyId]);
   const partialUsd=(await run('received_value')).metrics.find(m=>m.currency==='USD');
   assert.equal(partialUsd.value,'7.82'); assert.equal(partialUsd.unknownCount,'1');
+  await db.query('savepoint imported_orders');
+  await db.query(`insert into operational_workorders
+    select gen_random_uuid(),$1,$2,null,'odoo_entered','2026-12-01Z',finish::timestamptz,ref
+    from (values ('2026-12-01Z','SRO1'),('2026-12-03Z','SRO2'),(null,'SRO3'),('2026-11-30Z','SRO4')) imports(finish,ref)`,[companyId,yard]);
+  const lifecycle=(await run('workorder_count')).tables[0];
+  assert.equal(lifecycle.rows[0].value,'7');
+  assert.deepEqual(lifecycle.overview,[{label:'Currently closed',name:'4'}]);
+  const byStatus=await executeAskPlan({...base,metric:'workorder_count',groupBy:['status']},scope,context,{client,authorizeProductModule:async()=>({})});
+  assert.deepEqual(Object.fromEntries(byStatus.tables[0].rows.map(row=>[row.status,row.value])),{closed:'4',odoo_entered:'2',open:'1'});
+  await db.query('rollback to savepoint imported_orders');
   const yard2='44444444-4444-4444-8444-444444444444', va='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',vb='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
   await db.query(`insert into assets(id,company_id,unit_no,unit_type,location_id) values ($1,$3,'Truck A','Truck',$4),($2,$3,'Truck B','Trailer',$4)`,[va,vb,companyId,yard]);
   await db.query(`insert into operational_workorders values ('90000000-0000-4000-8000-000000000001',$1,$2,$4,'closed','2026-12-01Z','2026-12-01Z'),('90000000-0000-4000-8000-000000000002',$1,$3,$4,'closed','2026-12-01Z','2026-12-01Z'),('90000000-0000-4000-8000-000000000003',$1,$2,$5,'closed','2026-12-01Z','2026-12-01Z')`,[companyId,yard,yard2,va,vb]);

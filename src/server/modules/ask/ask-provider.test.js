@@ -538,3 +538,53 @@ test('provider retries stop after two calls and skip permanent errors, long back
     assert.equal(calls,count);
   }
 });
+
+test('year-only reports replace the selected month and preserve authorized shop lookup',async()=>{
+  const period={from:'2026-12-01',to:'2026-12-31'};
+  const year={from:'2026-01-01',to:'2026-12-31'};
+  for(const [question,groupBy,location] of [
+    ['Show workorder count by yard and status across all yards in 2026',['yard','status']],
+    ['How many workorders were created at New Jersey in 2026?',[],'New Jersey'],
+    ['Show work order counts by status for 2026',['status']],
+    ['Show workorder counts in 2026 by shop',['yard']],
+  ]){
+    let supplied;
+    const result=await interpretAsk({question,period},{env:{OPENAI_API_KEY:'test'},fetchImpl:async(_,req)=>{
+      const body=JSON.parse(req.body);
+      supplied=JSON.parse(body.input[1].content).period;
+      const scope={period,entitySearch:[],order:null,currency:null,comparisonPeriod:null,clarification:'Which dates?'};
+      const output=body.text.format.schema.properties.intent
+        ? {intent:{type:'report',metrics:['workorder_count'],groupBy,assetType:null,...scope}} : scope;
+      return new Response(JSON.stringify({output_text:JSON.stringify(output)}));
+    }});
+    assert.deepEqual(supplied,year,question);
+    assert.deepEqual(result.period,year);
+    assert.deepEqual(result.groupBy,groupBy);
+    assert.deepEqual(result.entitySearch,location?[{kind:'location',text:location}]:[]);
+    assert.equal(result.clarification,null);
+  }
+});
+
+test('general analytics honors a single calendar year without widening qualified ranges',async()=>{
+  const period={from:'2026-12-01',to:'2026-12-31'};
+  const year={from:'2025-01-01',to:'2025-12-31'};
+  for(const [suffix,expected] of [['in 2025',year],['for 2025',year],['in December 2026',period],
+    ['in 2025 through May',period],['for Q1 in 2025',period],['in 2024 versus orders in 2025',period],
+    ['for unit 2025',period],['in 2025-01-15',period],['',period]]){
+    const output={metrics:['received_quantity'],groupBy:[],entitySearch:[],period,currency:null,order:null,clarification:null};
+    const result=await interpretAsk({question:'How many parts were received '+suffix,period},{
+      env:{OPENAI_API_KEY:'test'},fetchImpl:async()=>new Response(JSON.stringify({output_text:JSON.stringify(output)})),
+    });
+    assert.deepEqual(result.period,expected,suffix);
+  }
+});
+
+test('half-year requests keep the planner dates under an active month',async()=>{
+  for(const [half,from,to] of [['H1','2025-01-01','2025-06-30'],['H2','2025-07-01','2025-12-31']]){
+    const output={metrics:['received_quantity'],groupBy:[],entitySearch:[],period:{from,to},currency:null,order:null,clarification:null};
+    const result=await interpretAsk({question:'How many parts were received in '+half+' for 2025?',period:{from:'2026-12-01',to:'2026-12-31'}},{
+      env:{OPENAI_API_KEY:'test'},fetchImpl:async()=>new Response(JSON.stringify({output_text:JSON.stringify(output)})),
+    });
+    assert.deepEqual(result.period,output.period);
+  }
+});
