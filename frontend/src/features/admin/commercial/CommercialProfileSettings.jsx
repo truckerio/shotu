@@ -6,7 +6,7 @@ import { PageHeader } from "../../../components/layout/PageHeader.jsx";
 import { Button } from "../../../components/ui/Button.jsx";
 import { api } from "../../../lib/api.js";
 import { CustomerDocumentRenderer } from "../../customer-documents/CustomerDocumentRenderer.jsx";
-import { customerDocumentProjection } from "../../customer-documents/customer-document-model.js";
+import { automaticBinding, sampleDocument } from "./guided-profile.js";
 import { CustomerDocumentReports } from "./CustomerDocumentReports.jsx";
 import { commercialProfileInitialScope } from "../../customer-documents/commercial-profile-navigation.js";
 import { TaxProfileSetup } from "./TaxProfileSetup.jsx";
@@ -28,11 +28,16 @@ function ProfileSection({ title, summary, required = false, initiallyOpen = fals
 
 function seedProfile(profile, identity) {
   const result = fromProfile(profile || undefined);
-  if (!identity || (profile && !profile.informationalOnly)) return result;
-  return { ...result, legalName: identity.legalName || result.legalName, address: identity.address || result.address, phone: identity.phone || result.phone, email: identity.email || result.email };
+  if (!identity || (profile && !profile.informationalOnly && profile.profileId)) return result;
+  return { ...result, logoUrl: identity.logoUrl || result.logoUrl, legalName: identity.legalName || result.legalName, address: identity.address ?? result.address, phone: identity.phone || result.phone, email: identity.email || result.email };
 }
 
-export function CommercialProfileSettings({ locations = [], initialShopIdentity = null, scopeLocked = false }) {
+export function CommercialProfileSettings({ locations = [], initialShopIdentity = null, scopeLocked = false, fixedScope, guidedShop, preferences, onPublished, onTaxes }) {
+  const binding = automaticBinding(guidedShop);
+  const [sampleType, setSampleType] = useState("estimate");
+  const approvedId = guidedShop?.saved?.scope === "location" ? guidedShop.saved.profileVersionId : "";
+  const guidedBlocked = guidedShop && !binding && (!approvedId || guidedShop.taxSetup?.mode === "automatic" ||
+    (guidedShop.taxSetup?.status !== "ready" && guidedShop.taxSetup?.reason !== "commercial_profile_required"));
   const pendingPublish = useRef(null);
   const [taxSaving, setTaxSaving] = useState(false);
   const [taxAvailability, setTaxAvailability] = useState({ scope: "", available: false });
@@ -41,7 +46,7 @@ export function CommercialProfileSettings({ locations = [], initialShopIdentity 
   const [showReports, setShowReports] = useState(false);
   const [compactView, setCompactView] = useState("form");
   const companies = useMemo(() => companiesFrom(locations), [locations]);
-  const initialScope = commercialProfileInitialScope(locations, typeof window === "undefined" ? "" : window.location.search);
+  const initialScope = fixedScope || commercialProfileInitialScope(locations, typeof window === "undefined" ? "" : window.location.search);
   const [companyId, setCompanyId] = useState(initialScope.companyId); const [locationId, setLocationId] = useState(initialScope.locationId); const [draft, setDraft] = useState(blank); const [state, setState] = useState("loading"); const [error, setError] = useState(""); const [message, setMessage] = useState("");
   useEffect(() => {
     if (!companyId && initialScope.companyId) {
@@ -49,7 +54,31 @@ export function CommercialProfileSettings({ locations = [], initialShopIdentity 
       setLocationId(initialScope.locationId);
     }
   }, [companyId, initialScope.companyId, initialScope.locationId]);
-  useEffect(() => { if (!companyId) { setState("blocked"); return; } let active = true; setState("loading"); setError(""); const params = new URLSearchParams({ companyId, ...(locationId ? { locationId } : {}) }); api(`/api/customer-documents/profile?${params}`).then(({ profile }) => { if (active) { setDraft(seedProfile(profileForScope(profile, locationId), initialShopIdentity)); setLoadedScope(`${companyId}:${locationId}`); setState("ready"); } }).catch((reason) => { if (!active) return; if (reason.status === 404) { setDraft(seedProfile(null, initialShopIdentity)); setLoadedScope(`${companyId}:${locationId}`); setState("ready"); } else { setError(reason.message || "Commercial profile could not be loaded."); setState("error"); } }); return () => { active = false; }; }, [companyId, locationId, initialShopIdentity]);
+  useEffect(() => {
+    if (!companyId) { setState("blocked"); return; }
+    let active = true;
+    setState("loading"); setError(""); setMessage("");
+    const params = new URLSearchParams({ companyId, ...(locationId ? { locationId } : {}) });
+    const load = profile => {
+      if (!active) return;
+      const scoped = profileForScope(profile, locationId);
+      const seeded = seedProfile(scoped, initialShopIdentity);
+      if (approvedId) seeded.taxProfileVersionId = approvedId;
+      if (preferences && (!scoped || scoped.informationalOnly)) {
+        seeded.authorizationText = preferences.authorizationText || seeded.authorizationText;
+        seeded.invoiceTerms = preferences.invoiceTerms || seeded.invoiceTerms;
+      }
+      setDraft(seeded);
+      setLoadedScope(`${companyId}:${locationId}`);
+      setState("ready");
+    };
+    api(`/api/customer-documents/profile?${params}`).then(({ profile }) => load(profile)).catch(reason => {
+      if (!active) return;
+      if (reason.status === 404) load(null);
+      else { setError(reason.message || "Commercial profile could not be loaded."); setState("error"); }
+    });
+    return () => { active = false; };
+  }, [companyId, locationId, initialShopIdentity, approvedId, preferences]);
   const taxScope = `${companyId}:${draft.currency}`;
   const updateTaxAvailability = useCallback((available, id) => setTaxAvailability({ scope: taxScope, available, id }), [taxScope]);
   const taxAvailable = taxAvailability.scope === taxScope && taxAvailability.id === draft.taxProfileVersionId && taxAvailability.available;
@@ -58,17 +87,19 @@ export function CommercialProfileSettings({ locations = [], initialShopIdentity 
   const validDiscount = /^(?:0|[1-9]\d?|100)(?:\.\d{1,4})?$/.test(draft.maxOfficePercentage.trim());
   const validDigits = (value) => /^([4-9]|1[0-2])$/.test(value);
   const validValidityDays = !draft.estimateValidityDays || /^(?:[1-9]|[1-9]\d|[12]\d{2}|3[0-5]\d|36[0-5])$/.test(draft.estimateValidityDays);
-  const missing = taxSaving || !scopeReady || !taxAvailable || !companyId || !draft.legalName.trim() || !draft.authorizationText.trim() || !draft.taxProfileVersionId.trim() || !validDiscount || !draft.estimatePrefix.trim() || !draft.invoicePrefix.trim() || !validDigits(draft.estimateDigits) || !validDigits(draft.invoiceDigits) || !validValidityDays || TAX_TYPES.some(([key]) => !draft.lineTaxPolicy[key]);
-  async function publish(event) { event.preventDefault(); if (missing) return; setState("saving"); setError(""); try { const payload = { companyId, locationId: locationId || null, profileId: draft.profileId, expectedVersion: draft.expectedVersion, shopIdentity: { legalName: draft.legalName.trim(), tradeName: draft.tradeName.trim() || null, address: draft.address.trim() || null, phone: draft.phone.trim() || null, email: draft.email.trim() || null, registrationIdentifiers: draft.registrationIdentifiers, logoUrl: draft.logoUrl.trim() || null, accentColor: draft.accentColor.trim() || null }, documentTerms: { estimate: draft.estimateTerms, invoice: draft.invoiceTerms, warranty: draft.warrantyTerms, footer: draft.footerTerms }, authorizationText: draft.authorizationText.trim(), discountPolicy: { maxOfficePercentage: draft.maxOfficePercentage.trim(), reasonRequired: true }, lineTaxPolicy: draft.lineTaxPolicy, documentNumbering: { estimate: { prefix: draft.estimatePrefix.trim(), digits: Number(draft.estimateDigits) }, invoice: { prefix: draft.invoicePrefix.trim(), digits: Number(draft.invoiceDigits) } }, estimateValidityDays: draft.estimateValidityDays ? Number(draft.estimateValidityDays) : null, defaultCurrency: draft.currency, taxProfileVersionId: draft.taxProfileVersionId.trim() }; pendingPublish.current = taxRequestKey(pendingPublish.current, payload, commandKey); const result = await api("/api/admin/customer-document-profiles", { method: "POST", body: JSON.stringify({ ...payload, idempotencyKey: pendingPublish.current.key }) }); pendingPublish.current = null; setDraft(fromProfile(result.profileVersion || result.profile)); setState("ready"); setMessage("Commercial profile published. Existing documents keep their original version."); } catch (reason) { setState("ready"); setError(reason.message || "Commercial profile could not be published."); } }
+  const taxMissing = guidedBlocked || (binding
+    ? draft.taxProfileVersionId !== binding.id || draft.currency !== "USD"
+    : !taxAvailable || !draft.taxProfileVersionId.trim() || TAX_TYPES.some(([key]) => !draft.lineTaxPolicy[key]) || Object.values(draft.lineTaxPolicy).includes("not_configured"));
+  const missing = taxSaving || !scopeReady || taxMissing || !companyId || !draft.legalName.trim() || (guidedShop && !draft.address.trim()) || draft.authorizationText.trim().length < 2 || !draft.taxProfileVersionId.trim() || !validDiscount || !draft.estimatePrefix.trim() || !draft.invoicePrefix.trim() || !validDigits(draft.estimateDigits) || !validDigits(draft.invoiceDigits) || !validValidityDays;
+  async function publish(event) { event.preventDefault(); if (missing) return; setState("saving"); setError(""); try { const payload = { companyId, locationId: locationId || null, profileId: draft.profileId, expectedVersion: draft.expectedVersion, shopIdentity: { legalName: draft.legalName.trim(), tradeName: draft.tradeName.trim() || null, address: draft.address.trim() || null, phone: draft.phone.trim() || null, email: draft.email.trim() || null, registrationIdentifiers: draft.registrationIdentifiers, logoUrl: draft.logoUrl.trim() || null, accentColor: draft.accentColor.trim() || null }, documentTerms: { estimate: draft.estimateTerms, invoice: draft.invoiceTerms, warranty: draft.warrantyTerms, footer: draft.footerTerms }, authorizationText: draft.authorizationText.trim(), discountPolicy: { maxOfficePercentage: draft.maxOfficePercentage.trim(), reasonRequired: true }, lineTaxPolicy: draft.lineTaxPolicy, ...(binding ? { automaticSetupVersion: binding.version, lineTaxPolicy: null } : {}), documentNumbering: { estimate: { prefix: draft.estimatePrefix.trim(), digits: Number(draft.estimateDigits) }, invoice: { prefix: draft.invoicePrefix.trim(), digits: Number(draft.invoiceDigits) } }, estimateValidityDays: draft.estimateValidityDays ? Number(draft.estimateValidityDays) : null, defaultCurrency: draft.currency, taxProfileVersionId: draft.taxProfileVersionId.trim() }; pendingPublish.current = taxRequestKey(pendingPublish.current, payload, commandKey); const result = await api("/api/admin/customer-document-profiles", { method: "POST", body: JSON.stringify({ ...payload, idempotencyKey: pendingPublish.current.key }) }); pendingPublish.current = null; setDraft(fromProfile(result.profileVersion || result.profile)); setState("ready"); setMessage("Commercial profile published. Existing documents keep their original version."); onPublished?.(result.profileVersion || result.profile); } catch (reason) { setState("ready"); setError(reason.message || "Commercial profile could not be published."); } }
   const advancedMissing = !validDiscount || !draft.estimatePrefix.trim() || !draft.invoicePrefix.trim() || !validDigits(draft.estimateDigits) || !validDigits(draft.invoiceDigits) || !validValidityDays;
-  const projection = customerDocumentProjection({ document: { type: "estimate", state: "draft_projection" }, shop: { legalName: draft.legalName || "Your shop", tradeName: draft.tradeName || null, address: draft.address || null, phone: draft.phone || null, email: draft.email || null }, customer: { name: "Customer" }, unit: { label: "Unit" }, lines: [], totals: { currency: draft.currency, subtotal: "0", discountTotal: "0", tax: "0", total: "0" }, terms: draft.estimateTerms, authorizationText: draft.authorizationText, warrantyText: draft.warrantyTerms, footer: draft.footerTerms });
+  const projection = sampleDocument(draft, sampleType, locationId, preferences);
   const scopeLocations = locations.filter((location) => (location.company_id || location.companyId) === companyId);
-  const taxMissing = !taxAvailable || !draft.taxProfileVersionId.trim() || TAX_TYPES.some(([key]) => !draft.lineTaxPolicy[key]);
   const numberingMissing = !draft.estimatePrefix.trim() || !draft.invoicePrefix.trim() || !validDigits(draft.estimateDigits) || !validDigits(draft.invoiceDigits) || !validValidityDays;
   const busy = state === "loading" || state === "saving";
   return (
-    <section className="commercial-profile-settings" aria-label="Commercial profile workspace">
-      <PageHeader title="Customer commercial profile" actions={
+    <section className="commercial-profile-settings" data-guided={guidedShop ? "true" : undefined} aria-label="Commercial profile workspace">
+      <PageHeader title={guidedShop ? "Shop documents" : "Customer commercial profile"} actions={
         <Button variant="primary" type="submit" form="commercial-profile-form" disabled={missing || state === "loading" || state === "saving"}>
           {state === "saving" ? "Publishing…" : "Publish profile"}
         </Button>
@@ -99,18 +130,22 @@ export function CommercialProfileSettings({ locations = [], initialShopIdentity 
               {companies.length > 1 ? <label>Company<Dropdown aria-label="Profile company" disabled={state === "saving" || taxSaving} value={companyId} onChange={(event) => { setCompanyId(event.target.value); setLocationId(""); }}>{companies.map((company) => <option key={company.id} value={company.id}>{company.name}</option>)}</Dropdown></label> : null}
               <label>Location<Dropdown aria-label="Profile location" disabled={state === "saving" || taxSaving} value={locationId} onChange={(event) => setLocationId(event.target.value)}><option value="">Company default</option>{scopeLocations.map((location) => <option key={location.id || location.location?.id} value={location.id || location.location?.id}>{location.name || location.location?.name}</option>)}</Dropdown></label>
             </div> : null}
+          {guidedShop && <p className="commercial-guided-summary"><strong>{guidedShop.name}</strong><br/>Service location · {guidedShop.address || "Address needed"}</p>}
           <ProfileSection title="Shop details" summary={draft.tradeName || draft.legalName || "Not configured"} required={!draft.legalName.trim()} initiallyOpen>
             <label>Legal name<input required value={draft.legalName} onChange={(event) => update("legalName", event.target.value)} /></label>
             <label>Trade name<input value={draft.tradeName} onChange={(event) => update("tradeName", event.target.value)} /></label>
-            <label>Address<textarea rows="2" value={draft.address} onChange={(event) => update("address", event.target.value)} /></label>
+            <label>Address<textarea aria-label="Address" rows="2" value={draft.address} onChange={(event) => update("address", event.target.value)} /></label>
+            {guidedShop && draft.address !== guidedShop.address && <p>The document address differs from the service location. {guidedShop.address && <Button type="button" onClick={() => update("address", guidedShop.address)}>Use shop address</Button>}</p>}
             <label>Phone<input type="tel" value={draft.phone} onChange={(event) => update("phone", event.target.value)} /></label>
             <label>Email<input type="email" value={draft.email} onChange={(event) => update("email", event.target.value)} /></label>
             <label>Authorization<textarea required rows="3" value={draft.authorizationText} onChange={(event) => update("authorizationText", event.target.value)} /></label>
           </ProfileSection>
-          <ProfileSection title="Tax settings" summary={taxMissing ? "Required before publishing" : "Configured · edit tax treatment"} required={taxMissing} initiallyOpen={taxMissing}>
+          {guidedBlocked ? <div className="commercial-guided-summary">Review this shop’s taxes before publishing. {onTaxes && <Button type="button" onClick={onTaxes}>Review taxes</Button>}</div>
+            : binding ? <p className="commercial-guided-summary"><strong>{guidedShop.saved.name}</strong><br/>Uses approved automatic taxes for this shop.</p>
+            : <ProfileSection title="Tax settings" summary={taxMissing ? "Required before publishing" : "Configured · edit tax treatment"} required={taxMissing} initiallyOpen={taxMissing}>
             <TaxProfileSetup key={taxScope} companyId={companyId} currency={draft.currency} selectedId={draft.taxProfileVersionId} onSelect={(value) => update("taxProfileVersionId", value)} onAvailabilityChange={updateTaxAvailability} onBusyChange={setTaxSaving} />
             {TAX_TYPES.map(([key, label]) => <label key={key}>{label}<Dropdown value={draft.lineTaxPolicy[key] || ""} onChange={(event) => update("lineTaxPolicy", { ...draft.lineTaxPolicy, [key]: event.target.value })}><option value="">Unconfigured — choose before publishing</option>{(key === "credit" ? ["zero_rated", "exempt", "out_of_scope"] : ["exclusive", "inclusive", "zero_rated", "exempt", "out_of_scope"]).map((value) => <option key={value} value={value}>{value.replaceAll("_", " ")}</option>)}</Dropdown></label>)}
-          </ProfileSection>
+          </ProfileSection>}
           <div id="commercial-profile-advanced" hidden={!showAdvanced}>
           <h2 className="commercial-profile-advanced-title">Advanced settings</h2>
           <ProfileSection title="Pricing" summary={`${draft.currency} · Discount limit ${draft.maxOfficePercentage}%`} required={!validDiscount}>
@@ -141,7 +176,14 @@ export function CommercialProfileSettings({ locations = [], initialShopIdentity 
           </div>
         </form>
         <aside aria-label="Document preview">
-          <header className="commercial-profile-card-heading"><h2>Document preview</h2><span>Sample Estimate</span></header>
+          <header className="commercial-profile-card-heading commercial-sample-header">
+            <h2>Document preview</h2>
+            <div role="group" aria-label="Sample document">
+              {["estimate","invoice"].map(type => <Button key={type} type="button" aria-pressed={sampleType === type}
+                variant={sampleType === type ? "primary" : "secondary"} onClick={() => setSampleType(type)}>{type === "estimate" ? "Estimate" : "Invoice"}</Button>)}
+            </div>
+          </header>
+          <p className="commercial-sample-note">Sample only. Actual tax and totals use the workorder’s items.</p>
           <div className="commercial-profile-preview-scroll" role="region" aria-label="Preview document" tabIndex={0}><CustomerDocumentRenderer projection={projection} /></div>
         </aside>
       </div>

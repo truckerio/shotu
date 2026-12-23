@@ -22,6 +22,9 @@ export const createLocationSchema = z.object({
 });
 
 export const updateLocationSchema = createLocationSchema.omit({ customerBilling: true, idempotencyKey: true }).partial().extend({
+  addressGuard: z.object({ address: z.string().max(500), version: z.number().int().nonnegative() }).strict().optional(),
+  type: createLocationSchema.shape.type.removeDefault().optional(),
+  address: createLocationSchema.shape.address.removeDefault().optional(),
   active: z.boolean().optional(),
 });
 

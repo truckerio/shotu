@@ -31,7 +31,7 @@ export function CustomerDocumentRenderer({ projection: source, invoiceStatus }) 
     <article ref={paperRef} style={{ transform: `scale(${layout.scale})` }} className="customer-document" aria-label={`${label} ${projection.number}`}>
     <header className="customer-document-header">
       <div><p className="customer-document-kicker">{label}</p><h1>{projection.number}{projection.revision ? ` · ${projection.revision}` : ""}</h1><p>{terminal ? "Historical copy" : projection.status.replaceAll("_", " ")}</p></div>
-      <address><strong>{projection.shop.name || "Shop"}</strong>{projection.shop.address ? <span>{projection.shop.address}</span> : null}{projection.shop.phone ? <span>{projection.shop.phone}</span> : null}</address>
+      <address>{/^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/]+=*$/.test(projection.shop.logoUrl || "") && <img src={projection.shop.logoUrl} alt="Shop logo" style={{maxWidth:120,maxHeight:64,objectFit:"contain"}}/>}<strong>{projection.shop.name || "Shop"}</strong>{projection.shop.address ? <span>{projection.shop.address}</span> : null}{projection.shop.phone ? <span>{projection.shop.phone}</span> : null}</address>
     </header>
     <section className="customer-document-identities" aria-label="Repair details"><div><h2>Prepared for</h2><p>{projection.customer.name || "—"}</p></div><div><h2>Unit</h2><p>{projection.unit.name || "—"}</p>{projection.unit.detail ? <small>{projection.unit.detail}</small> : null}</div></section>
     {projection.concern ? <section className="customer-document-concern"><h2>Repair request</h2><p>{projection.concern}</p></section> : null}

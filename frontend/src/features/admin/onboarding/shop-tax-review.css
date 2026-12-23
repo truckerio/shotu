@@ -1,0 +1,24 @@
+.shop-tax-review { overflow-wrap: anywhere; }
+.shop-tax-review ul { list-style: none; padding: 0; margin: 14px 0; }
+.shop-tax-review li {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 14px 0;
+  border-block-start: 1px solid #e4e7ec;
+}
+.shop-tax-review li > div:first-child { flex: 1 1 240px; min-width: 0; }
+.shop-tax-review small, .shop-tax-review li p { display: block; font-size: 13px; color: #475467; margin: 4px 0; }
+.shop-tax-review li [role="alert"] { color: #b42318; }
+.shop-tax-review summary { cursor: pointer; color: #175cd3; padding-block: 12px; }
+.shop-tax-controls, .shop-tax-choice { display: flex; gap: 8px; align-items: center; }
+.shop-tax-controls { flex-wrap: wrap; }
+.shop-tax-choice { min-height: 44px; }
+.shop-tax-review .button { min-height: 44px; white-space: normal; }
+.shop-tax-review [role="status"]:not(:empty) { margin-block-start: 12px; }
+@media (max-width: 640px) {
+  .shop-tax-review li { display: grid; grid-template-columns: minmax(0,1fr); }
+  .shop-tax-review li .shop-tax-controls { justify-content: space-between; }
+}

@@ -9,6 +9,45 @@ Fixed history retains the original ID and evidence. Reopen an ID if it returns.
 OPEN FINDINGS
 =============
 
+F-20261223-PROTECH09 — Existing structure and optional discount test failures
+Open Dec 23, isolated previous staging source and guided setup build.
+npm run check:structure flags server imports in AskInlineAnswer, AskReportView,
+ask-workspace.browser.test and invoice-pdf.browser.test on both. With
+RUN_POSTGRES_INTEGRATION=1 the customer-discount.postgres.test.js invalid
+reason case expects a thrown ZodError but the HTTP route returns 400.
+Reproduced on a migrated disposable PostgreSQL database on both builds.
+Reconcile the test with the HTTP contract and address shared imports in
+their respective owners. These prevent a clean full verification claim.
+
+F-20261223-PROTECH06 — Reported unresponsive Finish business setup
+Investigating, Dec 23, Protech junior staging. User reports remaining on
+Workorders after clicking. Fresh signed-in Chromium at 1510x860 with both
+expanded and collapsed navigation reached settingsTab=business, HTTP 200,
+Customer billing step 3. Set up billing opened the company commercial form
+with no active USD tax profile. That prerequisite blocks publishing only.
+The prompt targets company setup, separate from per-location tax lookup.
+No reproduction of the failed navigation. Check the affected tab URL after
+click and any navigation error before attributing cause or changing code.
+Retested Dec 23 with the guided workspace on staging. Fresh desktop and
+mobile-width sessions both opened successfully. Original failure remains
+unreproduced.
+
+F-20261223-PROTECH04 — Pomona still missing after six address checks
+Open, Dec 23. Protech on junior staging needs a verifiable physical address
+per shop for automatic tax setup. Odoo staging warehouse export 44244605
+shows no street for Phoenix (25) or Pomona (29). Grand Prairie (26) and
+Memphis (27) link to the Chino parent. Left all four blank to avoid wrong
+jurisdictions. New Jersey (6) saved as exported, but Census failed to match
+15 Frontage Rd, Clinton, NJ 08809. Setup preview returns 409
+address_needs_confirmation. A municipal address in that ZIP reached review.
+Update Dec 23. User photo supplied Phoenix, Grand Prairie and Memphis.
+User confirmed Hampton NJ 08827 after Census found a different ZIP from
+the photo. Saved through Settings > Taxes. After six state refreshes all
+six real addresses passed standard repair preview at both widths, including
+Grand Prairie at 8.25% matching the Comptroller despite import warnings on
+other or unnamed rows. Pomona City Hall passed a canceled test only. Obtain
+Pomona shop address and repeat. No profile activated.
+
 F-20261222-ASKLINKS01 — Long invoice label wraps on desktop
 Dec 22 staging 0be030c. Reports Ask 1440×900, List stock receipts.
 Invoice QA-INV-261222-1352 is visible over two lines. Purchase order IDs
@@ -382,6 +421,63 @@ and wider offline workflow guidance. Unknown workflows still clarify safely.
 
 FIXED HISTORY
 =============
+
+F-20261223-PROTECH10 — Estimate label wrapped on phone
+Fixed Dec 23. Staging at 390 px wrapped the last letter of Estimate in
+the document switcher. npm run test:location-tax:browser measured two
+lines before and one after using equal-width grid columns. Deployed
+9d31c35d-bd45-43da-8ae7-94cb0d909f16 and checked one line in every
+available Protech preview at both widths. PROTECH07 and 08 remain green.
+
+F-20261223-PROTECH07 — Shop selection and billing address diverge
+Originally open Dec 23, junior staging. Protech Business setup > Phoenix > Set up
+billing showed "chino CA" in Address and the mobile sample estimate.
+BusinessSetupBilling prefers the company setup identity over shop defaults.
+No explicit distinction between company mailing and service address here.
+Taxes used the saved Phoenix street successfully. Show both roles and
+confirm document identity, never use company text as the shop tax address.
+No document issued or evidence of an incorrect charged rate.
+
+F-20261223-PROTECH08 — Automatic lookup disconnected from onboarding
+Originally open Dec 23, junior staging. Company and Phoenix billing led to an empty
+USD profile picker and manual tax editor with six line treatment choices.
+Automatic Phoenix preview returned 200 on the separate Taxes page.
+BusinessSetupPrompt tests one location per company but opens company
+scope. Replace this partial signal with scoped readiness and reuse the
+location review inside setup. Test mixed readiness and explicit activation.
+
+PROTECH07 and PROTECH08 verified Dec 23 on junior staging build
+a82d4287-faee-46ff-a455-2ed1022c1195. Guided setup now uses shop scope
+for new document drafts, preserves published overrides, exposes automatic
+review, separates pending shops and checks versioned tax approval during
+first publication. Desktop and phone-sized Chromium entered through the
+Workorders prompt. All six actual addresses matched both sample documents,
+six tax previews returned 200 on each run and Pomona required an address.
+No Protech settings activated. Local RED for company instead of shop address,
+missing Continue setup, transaction review shown as ready and unbound version
+2 excluded after address entry. GREEN with npm run test:location-tax:browser,
+QA_ADMIN_ONBOARDING_ONLY=true npm run test:role-filters:browser,
+npm run test:business-setup:db and npm run test:unit with migrated local PG.
+Checks cover explicit approval, successful publication on a disposable shop,
+replay, reload, invalidation, inactive and unauthorized scopes. See journal.
+
+F-20261223-PROTECH05 — Missing shop address controls and Arizona tax review
+Fixed for setup preview, Dec 23. Protech on junior staging had no saved
+addresses. The ZIP workflow lacked direct address save, location PATCH
+applied creation defaults, and provider failures could look like address
+errors. The rate service lacked IN and AZ data. Ordinary AZ repair rules
+were missing. Added guarded address-only save, partial PATCH semantics,
+actionable errors, versioned AZ repair treatment and staging rate refresh.
+Local failures reproduced for AZ rules, PATCH defaults, error feedback and
+stale writes (200 instead of 409). Passed 53 tests with
+node --test src/server/modules/customer-documents/automatic-repair-tax.test.js src/server/modules/admin/admin.schemas.test.js frontend/src/features/admin/taxes/location-tax-model.test.js src/server/modules/location-tax/*.test.js src/server/routes/location-tax.routes.test.js
+and passed npm run test:location-tax:browser including save, reload, stale
+writes, permissions, preview, issued snapshot and responsive layout.
+Direct staging deploy 0282a490-241d-4cb7-bcaf-5a97c774bbf4. Chino and
+Indianapolis reached review after save and reload. Phoenix public address
+reached review at 1440 and 390 px. Canceled and verified no saved test
+data. Actual Phoenix address subsequently passed under PROTECH04. No hosted
+activation or invoice issuance tested.
 
 F-20261222-ASKLABORDATES01 — Labor dates lead to the workorder Parts view
 Original usability concern, Dec 22 staging 5752f6e, both Ask surfaces at

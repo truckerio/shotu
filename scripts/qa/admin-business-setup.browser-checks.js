@@ -69,6 +69,10 @@ export async function checkAdminBusinessSetup({ page, baseUrl, fixture, pool, ar
     if (mode === "fleet_only") assert.equal(firstSaves[0].idempotencyKey, firstSaves[1].idempotencyKey, "Uncertain setup save reuses its command key");
     await page.reload();
     await page.getByRole("heading", { name: "Business details", exact: true }).waitFor();
+    if (mode === "customer_repairs") {
+      await page.locator('input[type="file"]').setInputFiles({name:"qa.png",mimeType:"image/png",buffer:await page.locator("h1").first().screenshot()});
+      await page.getByRole("img",{name:"Company logo"}).waitFor();
+    }
     const businessName = `QA ${mode} Shop`;
     await page.getByRole("textbox", { name: "Business name", exact: true }).fill(businessName);
     await page.getByLabel("Business address", { exact: true }).fill("");
@@ -91,12 +95,14 @@ export async function checkAdminBusinessSetup({ page, baseUrl, fixture, pool, ar
       await page.getByRole("heading", { name: "Customer billing", exact: true }).waitFor();
       if (mode === "both") await page.getByRole("button", { name: "Set up later", exact: true }).click();
       else {
+        await page.getByText("Advanced settings",{exact:true}).click();
         await page.getByRole("button", { name: "Set up billing", exact: true }).click();
         await page.getByRole("button", { name: "Back to business setup", exact: true }).waitFor();
         await page.locator('#commercial-profile-form[aria-busy="false"]').waitFor();
         assert.equal(await page.locator('button[aria-label="Profile company"]:visible').count(), 0, "Billing handoff cannot switch to a different company");
         assert.equal(await page.locator('button[aria-label="Profile location"]:visible').count(), 0, "Billing handoff keeps its selected location");
         assert.equal(await page.getByRole("textbox", { name: "Legal name", exact: true }).inputValue(), businessName, "Billing reuses onboarding details");
+        await page.getByRole("img",{name:"Shop logo"}).waitFor({state:"attached"});
         await page.getByRole("textbox", { name: "Authorization", exact: true }).fill("Please review and approve this estimate.");
         await page.getByRole("button", { name: "Create tax profile", exact: true }).click();
         const creation = page.getByRole("region", { name: "New tax profile", exact: true });
@@ -135,12 +141,15 @@ export async function checkAdminBusinessSetup({ page, baseUrl, fixture, pool, ar
         assert.equal((await specific.json()).billing.profileVersionId, overrideBefore.rows[0].current_version_id, "Location override keeps precedence");
         await page.getByRole("button", { name: "Back to business setup", exact: true }).click();
         await page.getByText("Customer billing ready. Your saved document and tax settings are unchanged.", { exact: true }).waitFor();
+        await page.getByRole("button", { name: "Final review", exact: true }).click();
         await page.getByRole("button", { name: "Finish setup", exact: true }).click();
+        await page.getByRole("heading", {name:"Workorders",exact:true}).waitFor();
+        await page.goto(setupUrl);
       }
     }
-    await page.getByRole("heading", { name: "Setup complete", exact: true }).waitFor();
+    await page.getByRole("heading", { name: mode === "both" ? "Business details saved" : "Setup complete", exact: true }).waitFor();
     await page.reload();
-    await page.getByRole("heading", { name: "Setup complete", exact: true }).waitFor();
+    await page.getByRole("heading", { name: mode === "both" ? "Business details saved" : "Setup complete", exact: true }).waitFor();
     await page.getByText("Fleet maintenance ready.", { exact: true }).waitFor();
     const response = await page.request.get(`${baseUrl}/api/admin/business-setup?companyId=${companyId}&locationId=${locationId}`);
     assert.equal(response.status(), 200);
@@ -168,7 +177,7 @@ export async function checkAdminBusinessSetup({ page, baseUrl, fixture, pool, ar
       await page.reload();
       await page.getByRole("heading", { name: "Business setup", exact: true }).waitFor();
       await choose(page, page.locator('button[aria-label="Setup company"]'), "Onboarding fleet_only");
-      await page.getByRole("heading", { name: "Setup complete", exact: true }).waitFor();
+      await page.getByRole("heading", { name: mode === "both" ? "Business details saved" : "Setup complete", exact: true }).waitFor();
     }
     await page.screenshot({ path: `${artifacts}/onboarding-${mode}.png`, fullPage: true });
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), "Onboarding has no horizontal overflow");

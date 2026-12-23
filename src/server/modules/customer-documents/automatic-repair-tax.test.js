@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { reviewedRepairRules } from "./automatic-repair-tax.js";
 
 test("reviewed ordinary repair policy is jurisdiction-specific and conditional lines remain unknown", () => {
-  for (const [state, labor] of [["CA", "non_taxable"], ["TX", "non_taxable"], ["NY", "taxable"], ["IN", "non_taxable"], ["MA", "non_taxable"], ["NJ", "taxable"], ["TN", "taxable"], ["WA", "taxable"]]) {
+  for (const [state, labor] of [["AZ", "non_taxable"], ["CA", "non_taxable"], ["TX", "non_taxable"], ["NY", "taxable"], ["IN", "non_taxable"], ["MA", "non_taxable"], ["NJ", "taxable"], ["TN", "taxable"], ["WA", "taxable"]]) {
     const policy = reviewedRepairRules(state);
     assert.equal(policy.repairRules.part.replacement_part, "taxable");
     assert.equal(policy.repairRules.labor.ordinary_repair, labor);
@@ -15,6 +15,6 @@ test("reviewed ordinary repair policy is jurisdiction-specific and conditional l
   assert.equal(reviewedRepairRules("OR").repairRules.part.replacement_part, "non_taxable");
   assert.equal(reviewedRepairRules("OR").repairRules.labor.ordinary_repair, "non_taxable");
   assert.equal(reviewedRepairRules("OR").repairRules.labor.fabrication, "unknown");
-  assert.equal(reviewedRepairRules("AZ"), null);
+  assert.equal(reviewedRepairRules("NV"), null);
   assert.equal(reviewedRepairRules(""), null);
 });

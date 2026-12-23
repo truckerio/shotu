@@ -70,3 +70,32 @@ test('ZIP preview reuses only the authorized matching complete address and requi
   assert.deepEqual(lookedUp,[],'No provider lookup for ZIP-only, invalid ZIP, or mismatched full address');
   await assert.rejects(previewLocationTax({...context,companyRoles:new Map([[company,'office']])},id,{kind:'automatic',postalCode:'90001',expectedVersion:0},deps),{statusCode:404});
 });
+
+test('automatic shop preview displays the verified repair policy without adding display fields to activation', async () => {
+  const { previewLocationTax, applyLocationTax } = await import('./location-tax.service.js');
+  const { locationTaxAddressHash } = await import('./opentaxrate-provider.js');
+  const address = '100 Main Street, Phoenix, AZ 85003';
+  let applied;
+  const deps = {
+    getLocation: async () => ({ ...row, address }),
+    listRows: async () => [{ ...row, address, version: 0 }],
+    getProfile: async () => null,
+    lookup: async () => ({
+      provider: 'opentaxrate', addressHash: locationTaxAddressHash(address), state: 'AZ',
+      evidence: { effectiveDate: new Date().toISOString().slice(0,10) },
+      components: [{ name: 'QA', rate: '5', compound: false }],
+    }),
+    apply: async (_company, _shop, _actor, payload) => { applied = payload; },
+  };
+  const proposal = await previewLocationTax(context, id, {
+    kind: 'automatic', expectedVersion: 0, postalCode: '85003', defaultTransactionContext: 'ordinary_retail_repair',
+  }, deps);
+  assert.equal(proposal.repairRules?.part.replacement_part, 'taxable');
+  assert.equal(proposal.repairRules.labor.ordinary_repair, 'non_taxable');
+  assert.equal(proposal.repairRules.part.fee, 'unknown');
+  assert.equal(applied, undefined);
+  await applyLocationTax(context, id, { capability: proposal.capability, expectedVersion: 0, idempotencyKey: 'qa-display' }, deps);
+  assert.ok(applied.rulesVersion);
+  assert.ok(!('repairRules' in applied));
+  assert.ok(!('repairRules' in applied.result));
+});

@@ -3076,3 +3076,77 @@ Regression command `node --test src/server/modules/ask/ask-labor-links.browser.t
 failed before the fix (both dates missing, dialog absent), passed 3/3
 afterward including refresh, multiple entries and no match. Isolated
 PostgreSQL 16 Ask integration passed 69/69. Evidence /tmp/laborfix.
+
+## 2026-12-23 — Protech automatic tax setup on junior staging
+
+Requested all seven Odoo addresses and a usable setup screen including Arizona.
+See F-20261223-PROTECH04 and F-20261223-PROTECH05. In deployment
+0282a490-241d-4cb7-bcaf-5a97c774bbf4 the Protech administrator saved the
+user-confirmed Chino number with the Odoo parent locality and the exported
+Indianapolis and New Jersey warehouse addresses via Settings > Taxes.
+Reload preserved shop type and ZIP. At desktop and mobile widths Chino and
+Indianapolis reached review. New Jersey required address confirmation.
+Phoenix, Grand Prairie, Memphis and Pomona had editable blank fields.
+With public test addresses, Phoenix, Clinton and Pomona reached review.
+Memphis initially returned provider_unavailable and reached review after
+the rate load. Canceled each preview and checked persistence. No tax setup
+activated, billed transaction or production write. Shop-specific verification
+requires the four missing streets and a match for New Jersey.
+
+Follow-up the same day, PROTECH04. Saved Phoenix, Grand Prairie and Memphis
+from the operator photo and corrected NJ to the confirmed Hampton 08827.
+All six state refresh commands exited 0. Texas initially failed until the
+street load completed. Grand Prairie returned 8.25% in agreement with
+https://comptroller.texas.gov/taxes/sales/city.php. Importer warnings for
+inconsistent TX rows and held CA historical data limit broader claims.
+With Standard customer repairs selected, all six saved addresses returned
+200 and enabled review on 1440 and 390 px. Pomona City Hall passed preview
+only. Database reread confirmed seven shops, Pomona blank and no tax setup
+versions. Temporary Railway key removed and empty key list verified.
+
+## 2026-12-23 — Protech Workorders business setup prompt
+
+F-20261223-PROTECH06. Fresh authenticated staging checks with both sidebar
+states opened Business setup at All locations, step 3, then Set up billing
+opened the company form. Company profile GET returned 404 and the new form
+showed no active USD tax profile. Direct settingsTab=business also opened.
+No edits or publication. User session click failure remains unconfirmed.
+
+## 2026-12-23 — Business setup planning walkthrough
+
+Protech junior staging, Chromium 1510×860 and 390×844. See PROTECH06–08.
+Workorders opened step 3 for Both. Back submits a save, so browser-only
+simulated save responses exposed steps 2 and 1 without persisting anything.
+Opened company billing and manual tax creation. Selected Phoenix, reopened
+billing on reload and viewed the sample estimate. Separate Phoenix lookup
+reached review, all seven location tax statuses needed attention. No saves,
+activation or publication tested here. Proposed guided shop review remains
+a plan. Keep fleet maintenance separate from billing eligibility.
+
+## 2026-12-23 — Guided setup implementation, junior staging
+
+PROTECH06–09. Direct staging deployment a82d4287-faee-46ff-a455-2ed1022c1195
+from the prior staging snapshot plus scoped changes. Additive migration 239
+adds versioned preferences. Existing profiles, price records, issued documents
+and approval enforcement remain authoritative. Pricing fill requires opt-in
+and targets only eligible existing unpriced catalog entries. Authorization
+preferences provide document wording. Confirm each approved scope explicitly.
+
+From Workorders in signed-in Chromium at 1510×860 and 390×844, Protech opened
+the overview and the seven-shop list. Pomona’s empty editor disabled Save.
+Six tax reviews returned 200. Selected the six reviews and discarded them.
+Opened preferences and each available estimate and invoice, asserted exact
+addresses and sample part, and reloaded final review. No configuration write
+sent. All seven shop records and tax summaries matched the initial reads.
+Full local unit run on migrated PostgreSQL 4,788 passed, 209 skipped. The
+optional discount test and structure baseline exceptions are PROTECH09.
+Disposable browser checks used caps on scope and writes, applied a reviewed
+automatic setup and published a first profile. Adding a third shop and
+saving its first address incremented the setup version. Now the unbound
+shop is eligible, the already configured shop remains excluded. Real
+Protech activation, issuance and physical device tests remain unperformed.
+
+Final retest at 15:24 PST on 9d31c35d-bd45-43da-8ae7-94cb0d909f16 repeated
+both signed-in walkthroughs with the six address and tax matches, 12 sample
+documents per viewport, missing Pomona, final reload and no changes verified.
+Estimate tab now fits one line per browser range check, including 390px.

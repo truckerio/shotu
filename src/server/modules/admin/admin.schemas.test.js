@@ -170,3 +170,8 @@ test("company module policy accepts sparse registered access decisions", () => {
     moduleAccess: { office: { detail: { unknown: "write" } } },
   }));
 });
+
+test("editing a location address leaves its type and all omitted fields unchanged",()=>{
+  assert.deepEqual(updateLocationSchema.parse({address:"15 Frontage Rd"}),{address:"15 Frontage Rd"});
+  assert.deepEqual(updateLocationSchema.parse({name:"Shop"}),{name:"Shop"});
+});

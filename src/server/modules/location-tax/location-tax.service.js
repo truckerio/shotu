@@ -120,7 +120,7 @@ export async function previewLocationTax(context,locationId,input,dependencies={
   const profile=await (dependencies.getProfile || getCustomerDocumentProfileForScope)({companyId:location.company_id,locationId});
   const currency=profile?.defaultCurrency || 'USD';
   const address=input.address===undefined ? location.address || '' : input.address;
-  let candidate,result,rulesVersion=null;
+  let candidate,result,rulesVersion=null,repairRules;
   if (input.kind==='existing') {
     candidate=(await (dependencies.getSavedProfiles || repository.getSavedTaxProfiles)(location.company_id,{currency,profileVersionId:input.profileVersionId}))[0];
     if (!candidate) throw new AuthError(409,'LOCATION_TAX_PROFILE_UNAVAILABLE','Choose a current tax profile.');
@@ -137,6 +137,7 @@ export async function previewLocationTax(context,locationId,input,dependencies={
     if (result?.errorReason || !rules || result.addressHash!==locationTaxAddressHash(address) || result.evidence?.effectiveDate!==new Date().toISOString().slice(0,10) || currency!=='USD')
       throw new AuthError(409,result?.errorReason || 'LOCATION_TAX_RULES_CHANGED','Automatic tax is not ready for this address.');
     rulesVersion=rules.policyVersion;
+    repairRules=rules.repairRules;
     candidate={profile_version_id:null,name:`${String(location.name).trim().slice(0,116)} tax`,currency:'USD',jurisdiction:result.state,components:result.components,version:1,created_at:new Date().toISOString()};
   }
   const expiresAt=Date.now()+600000;
@@ -145,7 +146,7 @@ export async function previewLocationTax(context,locationId,input,dependencies={
     currentAddressHash:locationTaxAddressHash(location.address || ''),address,kind:input.kind,profileVersionId:candidate.profile_version_id || null,
     currency,commercialFingerprint:fingerprint(profile),commercialVersionId:profile?.id || null,date:new Date().toISOString().slice(0,10),rulesVersion,result,
     defaultTransactionContext,expiresAt,nonce:randomUUID()};
-  return {capability:sign(payload),kind:input.kind,profile:{...shape(candidate),mode:input.kind==='existing'?'manual':'automatic'},address,defaultTransactionContext,expiresAt:new Date(expiresAt).toISOString()};
+  return {capability:sign(payload),kind:input.kind,...(repairRules ? {repairRules} : {}),profile:{...shape(candidate),mode:input.kind==='existing'?'manual':'automatic'},address,defaultTransactionContext,expiresAt:new Date(expiresAt).toISOString()};
 }
 export async function applyLocationTax(context,locationId,input,dependencies={}) {
   const location=await authorizeLocationTax(context,locationId,dependencies);

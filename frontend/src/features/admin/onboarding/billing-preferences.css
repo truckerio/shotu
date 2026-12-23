@@ -1,0 +1,4 @@
+.billing-preferences .business-setup-fields { display: grid; gap: 16px; }
+.billing-preferences .billing-choice { display: flex; align-items: center; gap: 10px; font-size: 14px; line-height: 1.5; min-height: 44px; cursor: pointer; }
+.billing-preferences .billing-choice input[type="checkbox"] { flex: 0 0 18px; width: 18px; height: 18px; min-height: 0; margin: 0; padding: 0; }
+.billing-preferences textarea { width: 100%; min-width: 0; box-sizing: border-box; }

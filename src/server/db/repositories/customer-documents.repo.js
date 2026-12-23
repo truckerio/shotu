@@ -1,5 +1,5 @@
 import { reserveCreatedQuotationWorkorder } from './quotation-workorders.repo.js';
-import { withAutomaticTax } from "../../modules/location-tax/automatic-tax-binding.js";
+import { automaticBindingState, withAutomaticTax } from "../../modules/location-tax/automatic-tax-binding.js";
 import { AuthError } from "../../auth/errors.js";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { getPool, query } from "../pool.js";
@@ -180,6 +180,13 @@ export async function publishCustomerDocumentProfile(input, dependencies = {}) {
   requireHash(input.requestHash, "requestHash");
   return transact(dependencies, async (client) => {
     await commandLock(client, input, "publish-profile");
+    const automatic = input.automaticSetupVersion !== undefined;
+    if (automatic) {
+      // Match the lock order used by location tax approval and address edits.
+      const location = await client.query("select id from locations where company_id=$1 and id=$2 and active for update", [input.companyId, input.locationId]);
+      if (!location.rows[0]) throw domainError("CUSTOMER_DOCUMENT_PROFILE_NOT_FOUND");
+      await client.query("select pg_advisory_xact_lock(hashtext($1))", [`customer-document-profile:${input.companyId}:company`]);
+    }
     await client.query("select pg_advisory_xact_lock(hashtext($1))", [
       `customer-document-profile:${input.companyId}:${input.locationId || "company"}`,
     ]);
@@ -197,6 +204,20 @@ export async function publishCustomerDocumentProfile(input, dependencies = {}) {
       return { profileVersion: profileVersionRow(replay.rows[0]), replayed: true };
     }
 
+    if (automatic) {
+      const binding = (await client.query(
+        `select s.*,l.address,v.state as tax_state
+           from location_tax_setups s
+           join locations l on l.company_id=s.company_id and l.id=s.location_id
+           join inventory_tax_profile_versions v on v.company_id=s.company_id and v.id=s.tax_profile_version_id
+           join inventory_tax_profiles p on p.company_id=v.company_id and p.id=v.profile_id and p.current_version_id=v.id
+          where s.company_id=$1 and s.location_id=$2 for update of s for share of v,p`,
+        [input.companyId, input.locationId],
+      )).rows[0];
+      if (!binding || Number(binding.version) !== input.automaticSetupVersion ||
+          binding.tax_profile_version_id !== input.taxProfileVersionId || !automaticBindingState(binding).ready)
+        throw new AuthError(409, "LOCATION_TAX_VERSION_CONFLICT", "Tax setup changed. Review the shop’s taxes again.");
+    }
     const tax = await client.query(
       `select version.id,version.currency
          from inventory_tax_profile_versions version
@@ -233,17 +254,22 @@ export async function publishCustomerDocumentProfile(input, dependencies = {}) {
     }
     if (!profile) throw domainError("CUSTOMER_DOCUMENT_PROFILE_NOT_FOUND");
 
+    // A new automatic profile must fail closed if automatic treatment is ever detached.
+    let lineTaxPolicy = automatic ? Object.fromEntries(
+      ["labor", "part", "shop_supply", "fee", "core_charge", "credit"].map(key => [key, "not_configured"]),
+    ) : input.lineTaxPolicy;
     let currentVersion = 0;
     const effectiveBefore = input.locationId ? await getCustomerDocumentProfileForScope({companyId:input.companyId,locationId:input.locationId},{query:client.query.bind(client)}) : null;
     let currentTaxId = effectiveBefore?.taxProfileVersionId || null;
     if (profile.current_version_id) {
       const current = (await client.query(
-        `select version,tax_profile_version_id from customer_document_profile_versions
+        `select version,tax_profile_version_id,line_tax_policy from customer_document_profile_versions
           where company_id=$1 and profile_id=$2 and id=$3`,
         [input.companyId, profile.id, profile.current_version_id],
       )).rows[0];
       currentVersion = Number(current?.version || 0);
       currentTaxId ||= current?.tax_profile_version_id || null;
+      if (automatic && current?.line_tax_policy) lineTaxPolicy = current.line_tax_policy;
     }
     if (currentVersion !== Number(input.expectedVersion)) {
       throw domainError("CUSTOMER_DOCUMENT_PROFILE_VERSION_CONFLICT", { currentVersion });
@@ -259,7 +285,7 @@ export async function publishCustomerDocumentProfile(input, dependencies = {}) {
        returning *`,
       [input.companyId, profile.id, currentVersion + 1, profile.current_version_id,
         JSON.stringify(input.shopIdentity), JSON.stringify(input.documentTerms), input.authorizationText,
-        JSON.stringify(input.discountPolicy), JSON.stringify(input.lineTaxPolicy), input.defaultCurrency, input.taxProfileVersionId,
+        JSON.stringify(input.discountPolicy), JSON.stringify(lineTaxPolicy), input.defaultCurrency, input.taxProfileVersionId,
         input.documentNumbering.estimate.prefix, input.documentNumbering.estimate.digits,
         input.documentNumbering.invoice.prefix, input.documentNumbering.invoice.digits,
         input.estimateValidityDays, input.actorId, input.idempotencyKey, input.requestHash],
@@ -268,7 +294,7 @@ export async function publishCustomerDocumentProfile(input, dependencies = {}) {
       "update customer_document_profiles set current_version_id=$3 where company_id=$1 and id=$2",
       [input.companyId, profile.id, inserted.id],
     );
-    if (input.locationId && input.taxProfileVersionId !== currentTaxId) await client.query(`update location_tax_setups set tax_mode='manual',company_fallback_allowed=true,
+    if (!automatic && input.locationId && input.taxProfileVersionId !== currentTaxId) await client.query(`update location_tax_setups set tax_mode='manual',company_fallback_allowed=true,
       provider=null,tax_profile_version_id=null,automatic_evidence=null,lookup_error=null,version=version+1,updated_at=now()
       where company_id=$1 and location_id=$2 and tax_mode='automatic'`,
       [input.companyId,input.locationId]);

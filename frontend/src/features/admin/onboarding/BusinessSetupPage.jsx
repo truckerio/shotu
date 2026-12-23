@@ -10,9 +10,11 @@ import { api } from "../../../lib/api.js";
 import { commercialProfileInitialScope } from "../../customer-documents/commercial-profile-navigation.js";
 import { taxRequestKey } from "../commercial/tax-setup-model.js";
 import { BUSINESS_MODES, setupDraft, usesCustomerBilling, businessSetupUrl } from "./business-setup-model.js";
+import { BusinessLogo } from "./BusinessLogo.jsx";
+import { SetupWorkspace } from "./SetupWorkspace.jsx";
 import "./business-setup.css";
 
-function SetupForm({ companyId, locationId, onOpenBilling, onSavingChange }) {
+function SetupForm({ companyId, locationId, onOpenBilling, onSavingChange, onGuided, saving }) {
   const [data, setData] = useState(null);
   const [draft, setDraft] = useState(null);
   const [step, setStep] = useState(1);
@@ -51,10 +53,17 @@ function SetupForm({ companyId, locationId, onOpenBilling, onSavingChange }) {
     } catch (reason) { if (active.current) { setError(reason.message); setConflict(reason.status === 409); } }
     finally { if (active.current) { setBusy(false); onSavingChange(false); } }
   }
+  const guided = usesCustomerBilling(draft?.operatingMode) && (step === 3 || !editing);
+  useEffect(() => { onGuided(guided); }, [guided, onGuided]);
   if (!draft) return <FormCard title="Business setup">{error ? <><p role="alert">{error}</p><Button onClick={() => setReload(value => value + 1)}>Retry setup</Button></> : <p role="status">Loading setup…</p>}</FormCard>;
   const customerBilling = usesCustomerBilling(draft.operatingMode);
   const identity = draft.shopIdentity;
   const updateIdentity = (key, value) => setDraft(valueDraft => ({ ...valueDraft, shopIdentity: { ...valueDraft.shopIdentity, [key]: value } }));
+  if (guided) return <SetupWorkspace companyId={companyId} identity={identity} completed={!editing}
+    onEdit={() => { setStep(1); setEditing(true); }}
+    onBusy={onSavingChange} busy={busy || saving} error={error} conflict={conflict} onReload={()=>setReload(value=>value+1)}
+    onAdvanced={()=>onOpenBilling(companyId, locationId)} onDefer={()=>save(3,"completed")}
+    onFinish={()=>save(3,"completed",true)} />;
   if (!editing) return <FormCard title="Setup complete">
     <p role="status">Fleet maintenance ready.</p>
     <dl className="business-setup-summary"><dt>Business</dt><dd>{identity.legalName}</dd><dt>Work</dt><dd>{BUSINESS_MODES.find(mode => mode.id === draft.operatingMode)?.label}</dd></dl>
@@ -67,15 +76,16 @@ function SetupForm({ companyId, locationId, onOpenBilling, onSavingChange }) {
         {step === 1 ? <FormField label="Maintenance work"><Dropdown aria-label="Maintenance work" value={draft.operatingMode} onChange={event => setDraft(value => ({ ...value, operatingMode: event.target.value }))}><option value="">Choose an option</option>{BUSINESS_MODES.map(mode => <option value={mode.id} key={mode.id}>{mode.label}</option>)}</Dropdown></FormField> : null}
         {step === 2 ? <div className="operational-form-grid">
           <FormField label="Business name" required><input value={identity.legalName} onChange={event => updateIdentity("legalName", event.target.value)} maxLength={300} /></FormField>
+          <p className="business-setup-note">Use the company mailing address. Each shop keeps its own service address.</p>
           <BusinessAddressField value={identity.address} onChange={value => updateIdentity("address", value)} scope={companyId} request={api} disabled={busy} />
+          <BusinessLogo value={identity.logoUrl} onChange={value=>updateIdentity("logoUrl",value)} onBusy={value=>{setBusy(value);onSavingChange(value);}}/>
           <details><summary>Contact details (optional)</summary><div className="operational-form-grid business-setup-contact"><FormField label="Phone"><input type="tel" value={identity.phone} onChange={event => updateIdentity("phone", event.target.value)} maxLength={100} /></FormField><FormField label="Email"><input type="email" value={identity.email} onChange={event => updateIdentity("email", event.target.value)} maxLength={320} /></FormField></div></details>
         </div> : null}
-        {step === 3 ? <div><p>{data.billing.ready ? "Customer billing ready. Your saved document and tax settings are unchanged." : "Set up customer documents and tax when you are ready to bill outside customers."}</p><Button type="button" onClick={() => onOpenBilling(companyId, locationId)}>{data.billing.ready ? "Review billing settings" : "Set up billing"}</Button><p className="business-setup-note">You can keep managing maintenance while billing setup is pending.</p></div> : null}
         {error ? <p role="alert">{error}</p> : null}{conflict ? <Button type="button" onClick={() => setReload(value => value + 1)}>Reload saved setup</Button> : null}
         <ActionFooter message={busy ? "Saving…" : ""}>
-          {step > 1 ? <Button type="button" onClick={() => save(step - 1)}>Back</Button> : null}
+          {step > 1 ? <Button type="button" onClick={() => setStep(step - 1)}>Back</Button> : null}
           <Button type="button" disabled={!draft.operatingMode} onClick={() => save(step, "draft", true)}>Save and exit</Button>
-          <Button type="submit" variant="primary" disabled={!draft.operatingMode}>{step === 2 && !customerBilling ? "Finish setup" : step === 3 ? (data.billing.ready ? "Finish setup" : "Set up later") : "Continue"}</Button>
+          <Button type="submit" variant="primary" disabled={!draft.operatingMode}>{step === 2 && !customerBilling ? "Finish setup" : "Continue"}</Button>
         </ActionFooter>
       </fieldset>
     </form>
@@ -85,6 +95,7 @@ function SetupForm({ companyId, locationId, onOpenBilling, onSavingChange }) {
 export function BusinessSetupPage({ locations = [], onOpenBilling }) {
   const scope = commercialProfileInitialScope(locations, window.location.search);
   const [companyId, setCompanyId] = useState(scope.companyId);
+  const [guided, setGuided] = useState(false);
   const [saving, setSaving] = useState(false);
   useEffect(() => { if (!companyId && scope.companyId) { setCompanyId(scope.companyId); setRequestedLocation(scope.locationId); } }, [companyId, scope.companyId, scope.locationId]);
   const companies = [...new Map(locations.map(location => [location.company_id || location.companyId, location.company_name || location.companyName || "Company"])).entries()];
@@ -104,10 +115,10 @@ export function BusinessSetupPage({ locations = [], onOpenBilling }) {
     window.addEventListener("popstate", syncScope);
     return () => window.removeEventListener("popstate", syncScope);
   }, [locations]);
-  return <section className="admin-content business-setup-page" aria-label="Business setup workspace">
-    <PageHeader title="Business setup" subtitle="A few details to get your shop or fleet ready." />
-    {companies.length > 1 || companyLocations.length > 0 ? <div className="business-setup-scope">{companies.length > 1 ? <FormField label="Company"><Dropdown aria-label="Setup company" value={companyId} disabled={saving} onChange={event => selectScope(event.target.value)}>{companies.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</Dropdown></FormField> : null}{companyLocations.length > 0 ? <FormField label="Location"><Dropdown aria-label="Setup location" value={locationId} disabled={saving} onChange={event => selectScope(companyId, event.target.value)}><option value="">All locations</option>{companyLocations.map(location => <option key={location.id} value={location.id}>{location.name}</option>)}</Dropdown></FormField> : null}</div> : null}
-    {companyId && !locationId ? <p className="business-setup-note">Company-wide setup. Billing defaults apply to all locations unless a location has its own settings.</p> : null}
-    {companyId ? <SetupForm key={`${companyId}:${locationId}`} companyId={companyId} locationId={locationId} onOpenBilling={onOpenBilling} onSavingChange={setSaving} /> : <FormCard title="Add a location first"><p>Create your first location to start business setup.</p><Button onClick={() => window.location.assign("/?adminView=locations")}>Open locations</Button></FormCard>}
+  return <section className={"admin-content business-setup-page" + (guided ? " setup-wide" : "")} aria-label="Business setup workspace">
+    <PageHeader title="Business setup" subtitle={guided ? companies.find(([id])=>id===companyId)?.[1] : "A few details to get your shop or fleet ready."} />
+    {companies.length > 1 || (!guided && companyLocations.length > 0) ? <div className="business-setup-scope">{companies.length > 1 ? <FormField label="Company"><Dropdown aria-label="Setup company" value={companyId} disabled={saving} onChange={event => selectScope(event.target.value)}>{companies.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</Dropdown></FormField> : null}{!guided && companyLocations.length > 0 ? <FormField label="Location"><Dropdown aria-label="Setup location" value={locationId} disabled={saving} onChange={event => selectScope(companyId, event.target.value)}><option value="">All locations</option>{companyLocations.map(location => <option key={location.id} value={location.id}>{location.name}</option>)}</Dropdown></FormField> : null}</div> : null}
+    {!guided && companyId && !locationId ? <p className="business-setup-note">Company-wide setup. Billing defaults apply to all locations unless a location has its own settings.</p> : null}
+    {companyId ? <SetupForm key={`${companyId}:${locationId}`} companyId={companyId} locationId={locationId} onOpenBilling={onOpenBilling} onSavingChange={setSaving} onGuided={setGuided} saving={saving} /> : <FormCard title="Add a location first"><p>Create your first location to start business setup.</p><Button onClick={() => window.location.assign("/?adminView=locations")}>Open locations</Button></FormCard>}
   </section>;
 }

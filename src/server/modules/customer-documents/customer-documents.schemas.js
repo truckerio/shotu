@@ -132,6 +132,7 @@ export const publishCustomerDocumentProfileSchema = z.object({
     maxOfficePercentage: z.string().regex(/^(?:0|[1-9]\d?|100)(?:\.\d{1,4})?$/).default("0"),
     reasonRequired: z.literal(true).default(true),
   }).strict(),
+  automaticSetupVersion: z.number().int().positive().optional(),
   lineTaxPolicy: z.object({
     labor: z.enum(["exclusive", "inclusive", "zero_rated", "exempt", "out_of_scope"]),
     part: z.enum(["exclusive", "inclusive", "zero_rated", "exempt", "out_of_scope"]),
@@ -139,7 +140,7 @@ export const publishCustomerDocumentProfileSchema = z.object({
     fee: z.enum(["exclusive", "inclusive", "zero_rated", "exempt", "out_of_scope"]),
     core_charge: z.enum(["exclusive", "inclusive", "zero_rated", "exempt", "out_of_scope"]),
     credit: z.enum(["zero_rated", "exempt", "out_of_scope"]),
-  }).strict(),
+  }).strict().nullable(),
   documentNumbering: z.object({
     estimate: z.object({
       prefix: boundedText(1, 20),
@@ -157,7 +158,10 @@ export const publishCustomerDocumentProfileSchema = z.object({
   defaultCurrency: z.string().trim().toUpperCase().length(3),
   taxProfileVersionId: uuid,
   idempotencyKey,
-}).strict();
+}).strict().superRefine((value, ctx) => {
+  if (value.automaticSetupVersion !== undefined ? (!value.locationId || value.lineTaxPolicy !== null) : value.lineTaxPolicy === null)
+    ctx.addIssue({ code: "custom", path: ["lineTaxPolicy"], message: "Review the shop's automatic taxes or configure every manual category." });
+});
 
 export const customerDocumentGrantSchema = z.object({
   companyId,

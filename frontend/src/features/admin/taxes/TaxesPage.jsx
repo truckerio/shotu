@@ -26,7 +26,7 @@ function ProfileDetails({ profile }) {
   </div>;
 }
 
-function LocationTaxForm({ location, onSaved }) {
+export function LocationTaxForm({ location, onSaved }) {
   const [changing, setChanging] = useState(false);
   const [address, setAddress] = useState(location.address || '');
   const [postalCode, setPostalCode] = useState(() => locationTaxPostalCode(location.address));
@@ -64,7 +64,15 @@ function LocationTaxForm({ location, onSaved }) {
       const body = { kind, expectedVersion: location.taxSetup?.version || 0, defaultTransactionContext, ...(kind === 'automatic' ? { address, postalCode } : { profileVersionId }) };
       const result = await api(`/api/admin/location-taxes/${location.id}/setup/preview`, { method: 'POST', body: JSON.stringify(body) });
       if (generation.current === request) setProposal(result.proposal);
-    } catch (reason) { if (generation.current === request) { setError(reason.message || 'Could not review this tax setup.'); if (reason.code === 'LOCATION_TAX_ADDRESS_REQUIRED') setNeedsAddress(true); } }
+    } catch (reason) {
+      if (generation.current === request) {
+        const addressIssue = ['LOCATION_TAX_ADDRESS_REQUIRED','address_required','address_needs_confirmation'].includes(reason.code);
+        if (addressIssue) setNeedsAddress(true);
+        setError(addressIssue ? 'We could not confirm this address. Check the street number, city, state and ZIP code.'
+          : ['provider_unavailable','provider_not_configured','tax_rules_need_review'].includes(reason.code)
+            ? locationTaxHelp({ reason: reason.code }) : reason.message || 'Could not review this tax setup.');
+      }
+    }
     finally { working.current = false; if (generation.current === request) setBusy(false); }
   }
   function findTaxSettings() {
@@ -77,6 +85,24 @@ function LocationTaxForm({ location, onSaved }) {
     setAddress(value); setError('');
     const zip = locationTaxPostalCode(value);
     if (zip) setPostalCode(zip);
+  }
+  async function saveAddress() {
+    if (working.current || summary) return;
+    const next = address.trim();
+    if (!/^[^,]*\d[^,]*,\s*[A-Za-z][^,]*,\s*[A-Za-z ]+\s+\d{5}(?:-\d{4})?(?:,\s*(?:USA?|United States))?$/i.test(next) || !postalCode || locationTaxPostalCode(next) !== postalCode) {
+      setError('Enter a street, city, state and matching ZIP code.'); return;
+    }
+    const request = ++generation.current;
+    working.current = true; setBusy(true); setError(''); setMessage('');
+    try {
+      const result = await api(`/api/admin/locations/${location.id}`, { method: 'PATCH', body: JSON.stringify({ address: next, addressGuard: { address: location.address || '', version: location.taxSetup?.version || 0 } }) });
+      if (generation.current !== request) return;
+      onSaved({ ...location, address: result.location.address });
+      setAddress(result.location.address); setNeedsAddress(false);
+      setMessage('Shop address saved. Tax settings are unchanged.');
+    } catch (reason) {
+      if (generation.current === request) setError(reason.message || 'Could not save the shop address.');
+    } finally { working.current = false; if (generation.current === request) setBusy(false); }
   }
   async function apply() {
     if (working.current || !proposal) return;
@@ -101,9 +127,10 @@ function LocationTaxForm({ location, onSaved }) {
         <h3>Find tax settings</h3>
         <label className="location-tax-confirmation"><Checkbox aria-label="Standard customer repairs at this shop" checked={defaultTransactionContext === 'ordinary_retail_repair'} disabled={disabled} onChange={(event) => setDefaultTransactionContext(event.target.checked ? 'ordinary_retail_repair' : 'review_required')} /><span>Standard customer repairs at this shop<small>Use saved item categories with this location’s tax setup. Leave unchecked to require review before billing.</small></span></label>
         <label>ZIP code<input aria-label="ZIP code" inputMode="numeric" autoComplete="postal-code" maxLength={5} value={postalCode} onChange={event => { setPostalCode(event.target.value); setError(''); }} disabled={disabled} /></label>
-        {!needsAddress ? <><p className="location-tax-help">{address ? 'We’ll check the saved location address for this ZIP.' : 'Start with your location ZIP code.'}</p><Button type="button" disabled={disabled} onClick={findTaxSettings}>{busy ? 'Checking…' : 'Find tax settings'}</Button>{address ? <Button type="button" disabled={disabled} onClick={() => setNeedsAddress(true)}>Change address</Button> : null}</> : <>
+        {!needsAddress ? <><p className="location-tax-help">{address ? 'We’ll check the saved location address for this ZIP.' : 'Start with your location ZIP code.'}</p><Button type="button" disabled={disabled} onClick={findTaxSettings}>{busy ? 'Checking…' : 'Find tax settings'}</Button><Button type="button" disabled={disabled} onClick={() => setNeedsAddress(true)}>{address ? 'Change address' : 'Enter address'}</Button></> : <>
           <p className="location-tax-help">Enter the location address to confirm the applicable tax settings. ZIP alone is not enough.</p>
           <BusinessAddressField value={address} onChange={editAddress} request={api} scope={location.id} disabled={disabled} compact />
+          {!summary && address.trim() !== (location.address || '') && <Button type="button" disabled={disabled} onClick={saveAddress}>Save shop address</Button>}
           <Button type="button" disabled={disabled} onClick={() => preview('automatic')}>{busy ? 'Checking…' : 'Check address'}</Button>
         </>}
         <h3>Use an existing tax profile</h3><label>Tax profile<Dropdown aria-label="Tax profile" value={selected} disabled={disabled || !profiles?.length} onChange={event => setSelected(event.target.value)}><option value="">Select a tax profile</option>{profiles?.map(profile => <option key={profile.profileVersionId} value={profile.profileVersionId}>{profile.name} · {profile.scope === 'company_default' ? 'Company default' : 'Location'}</option>)}</Dropdown></label>

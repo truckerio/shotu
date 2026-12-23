@@ -167,6 +167,29 @@ export async function createLocationWithTemplate({ companyId, name, type, addres
 }
 
 export async function updateLocation(locationId, input) {
+  if (!input.addressGuard) return writeLocation(locationId, input, query);
+  // Tax setup also locks the location first. Read its version after acquiring
+  // that lock so a concurrent activation cannot invalidate the UI snapshot.
+  const client = await getPool().connect();
+  try {
+    await client.query("begin");
+    const location = (await client.query("select address from locations where id=$1 and active for update", [locationId])).rows[0];
+    const setup = (await client.query("select version from location_tax_setups where location_id=$1 for update", [locationId])).rows[0];
+    if (!location || (location.address ?? "") !== input.addressGuard.address || (setup?.version ?? 0) !== input.addressGuard.version) {
+      throw new AuthError(409, "LOCATION_TAX_VERSION_CONFLICT", "The address or tax setup changed. Refresh before saving.");
+    }
+    const updated = await writeLocation(locationId, input, client.query.bind(client));
+    await client.query("commit");
+    return updated;
+  } catch (error) {
+    await client.query("rollback").catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+async function writeLocation(locationId, input, query) {
   const result = await query(
     `update locations
         set name = coalesce($2, name),

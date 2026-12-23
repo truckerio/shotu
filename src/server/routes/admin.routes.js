@@ -135,7 +135,7 @@ export async function handleAdminApi(req, res, url, helpers, dependencies = {}) 
     return true;
   }
 
-  if (url.pathname === "/api/admin/business-setup" && await handleBusinessSetupApi(req, res, url, helpers, dependencies)) return true;
+  if (await handleBusinessSetupApi(req, res, url, helpers, dependencies)) return true;
 
   if (await handleLocationTaxApi(req, res, url, helpers, dependencies)) return true;
 

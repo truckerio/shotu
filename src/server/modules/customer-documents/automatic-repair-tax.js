@@ -3,6 +3,11 @@
 export const AUTOMATIC_REPAIR_POLICY_VERSION = "repair-tax-2026-11-16-v3";
 
 const POLICIES = {
+  AZ: {
+    part: "taxable", labor: "non_taxable",
+    source: "https://azdor.gov/sites/default/files/2023-03/RULINGS_TPT_1993_tpr93-31.pdf",
+    version: "repair-tax-AZ-2026-12-23-v1",
+  },
   CA: {
     part: "taxable", labor: "non_taxable",
     source: "https://cdtfa.ca.gov/industry/auto-repair-garages/industry-topics.htm",
@@ -46,7 +51,7 @@ export function reviewedRepairRules(state) {
   const policy = POLICIES[String(state || "").trim().toUpperCase()];
   if (!policy) return null;
   return {
-    policyVersion: AUTOMATIC_REPAIR_POLICY_VERSION,
+    policyVersion: policy.version || AUTOMATIC_REPAIR_POLICY_VERSION,
     sources: [policy.source],
     repairRules: {
       part: { replacement_part: policy.part, core_charge: "unknown", shop_supply: "unknown", fee: "unknown", other_unknown: "unknown" },

@@ -63,7 +63,7 @@ try{
  async function previewAutomatic(address){if(!await page.getByLabel('Business address',{exact:true}).count()){if(await page.getByRole('button',{name:'Change address',exact:true}).count())await page.getByRole('button',{name:'Change address',exact:true}).click();else{await page.getByRole('textbox',{name:'ZIP code',exact:true}).fill(address.match(/(\d{5})$/)[1]);await page.getByRole('button',{name:'Find tax settings',exact:true}).click();}}await page.getByLabel('Business address',{exact:true}).fill(address);const [response]=await Promise.all([page.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname.endsWith('/setup/preview')),page.getByRole('button',{name:'Check address',exact:true}).click()]);return response;}
  async function apply(){const [response]=await Promise.all([page.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname.endsWith('/setup/apply')),page.getByRole('button',{name:'Use this setup',exact:true}).click()]);assert.deepEqual(Object.keys(response.request().postDataJSON()).sort(),['capability','expectedVersion','idempotencyKey']);assert.equal(response.status(),200,await response.text());await page.getByRole('button',{name:'Change tax setup',exact:true}).waitFor();return(await response.json()).location;}
  async function chooseProfile(name){await page.locator('label').filter({hasText:/^Tax profile/}).locator('.dropdown-select-trigger').click();await page.getByRole('option',{name:new RegExp(name)}).click();await page.getByRole('button',{name:'Review profile',exact:true}).click();await page.getByRole('heading',{name:'Review tax setup',exact:true}).waitFor();}
- await signIn(page,accounts[0]);await taxes(f.locationId);
+ await signIn(page,accounts[0]);await (await import('./guided-business-checks.js')).guidedBusinessChecks({pool,page,baseUrl,admin:f.otherOfficeId});await taxes(f.locationId);
  await workspace.getByText('QA Workorder tax',{exact:true}).waitFor();
  assert.equal(await page.getByLabel('Business address',{exact:true}).count(),0,'Saved manual profile opens as summary even without an address');
  assert.equal(await page.getByText('Manual tax ready',{exact:true}).count(),0,'No bare implementation status');
@@ -98,8 +98,9 @@ try{
  await page.getByRole('button',{name:'Change tax setup',exact:true}).click();
  const failure=await previewAutomatic('999 Main St, Test City, CA 90001');assert.ok(failure.status()>=400);await page.getByRole('alert').waitFor();
  assert.equal(await page.getByLabel('Business address',{exact:true}).inputValue(),'999 Main St, Test City, CA 90001');assert.deepEqual(await configSnapshot(f.locationId),before);
+ assert.match(await page.getByRole('alert').innerText(),/tax lookup.*unavailable/i);
  const ambiguous=await previewAutomatic('998 Main St, Test City, CA 90001');assert.ok(ambiguous.status()>=400);assert.deepEqual(await configSnapshot(f.locationId),before);
- const unsupported=await previewAutomatic('100 Main St, Phoenix, AZ 85001');assert.ok(unsupported.status()>=400);assert.deepEqual(await configSnapshot(f.locationId),before);
+ const unsupported=await previewAutomatic('100 Main St, Reno, NV 89501');assert.ok(unsupported.status()>=400);assert.deepEqual(await configSnapshot(f.locationId),before);
  await page.getByRole('button',{name:'Cancel',exact:true}).click();
  console.log('PASS saved manual/blank address/reload; automatic preview, Cancel, unavailable/ambiguous/unsupported all preserve active config');
  // Explicit manual profile creation persists a reusable profile, not a location activation.
@@ -183,6 +184,27 @@ try{
  const blankResponse=await page.request.post(`${baseUrl}/api/admin/locations`,{data:{companyId:f.companyId,name:'Fleet yard without tax',type:'yard',idempotencyKey:randomUUID()}});assert.equal(blankResponse.status(),201,await blankResponse.text());const blankId=(await blankResponse.json()).location.id;
  await taxes(blankId);await page.getByText('Tax isn’t set up.',{exact:true}).waitFor();assert.equal(await page.getByLabel('Business address',{exact:true}).count(),0);await page.getByRole('button',{name:'Set up tax',exact:true}).click();await page.getByRole('textbox',{name:'ZIP code',exact:true}).waitFor();
  assert.equal((await pool.query('select active from locations where id=$1',[blankId])).rows[0].active,true);
+ await page.getByRole('button',{name:'Enter address',exact:true}).click();
+ const entered='100 Main St, Phoenix, AZ 85001';
+ const initialLocation=await state(blankId);
+ const staleSave=async (expectedAddress,version)=>page.request.patch(`${baseUrl}/api/admin/locations/${blankId}`,{data:{
+   address:'12 Other St, Phoenix, AZ 85001',addressGuard:{address:expectedAddress,version},
+ }});
+ assert.equal((await staleSave('stale address',initialLocation.taxSetup.version)).status(),409);
+ assert.equal((await staleSave(initialLocation.address,initialLocation.taxSetup.version+1)).status(),409);
+ assert.equal((await state(blankId)).address,initialLocation.address);
+ await page.getByLabel('Business address',{exact:true}).fill(entered);
+ await page.getByRole('button',{name:'Save shop address',exact:true}).click();
+ await page.getByText('Shop address saved. Tax settings are unchanged.',{exact:true}).waitFor();
+ await page.reload();
+ await page.getByRole('button',{name:'Set up tax',exact:true}).click();
+ assert.equal(await page.getByLabel('ZIP code',{exact:true}).inputValue(),'85001');
+ assert.equal((await state(blankId)).address,entered);
+ assert.equal((await state(blankId)).saved,null);
+ await page.getByRole('button',{name:'Find tax settings',exact:true}).click();
+ await page.getByRole('heading',{name:'Review tax setup',exact:true}).waitFor();
+ await page.getByRole('button',{name:'Cancel',exact:true}).click();
+ await page.getByRole('button',{name:'Set up tax',exact:true}).click();
  await previewAutomatic('100 Main St, Test City, OR 97035');await apply();const zero=await state(blankId);assert.equal(Number(zero.saved.components[0].rate),0);
  console.log('PASS permitted company default, missing first setup, fleet location continues, and verified zero rate');
  // Create compound components through the existing API and review without inventing a combined rate.

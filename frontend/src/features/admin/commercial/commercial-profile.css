@@ -1,8 +1,8 @@
 /* Match Purchasing's bounded workspace: only card contents scroll. */
-.admin-shell:has(.commercial-profile-settings),
-.admin-shell-layout:has(.commercial-profile-settings) { height: 100dvh; min-height: 0; overflow: hidden; }
-.admin-shell-content:has(.commercial-profile-settings) { display: flex; flex-direction: column; height: 100%; min-height: 0; overflow: hidden; }
-.admin-shell-content:has(.commercial-profile-settings) > .admin-content { flex-shrink: 0; }
+.admin-shell:has(.commercial-profile-settings:not([data-guided])),
+.admin-shell-layout:has(.commercial-profile-settings:not([data-guided])) { height: 100dvh; min-height: 0; overflow: hidden; }
+.admin-shell-content:has(.commercial-profile-settings:not([data-guided])) { display: flex; flex-direction: column; height: 100%; min-height: 0; overflow: hidden; }
+.admin-shell-content:has(.commercial-profile-settings:not([data-guided])) > .admin-content { flex-shrink: 0; }
 .commercial-profile-settings { box-sizing: border-box; display: flex; flex: 1; flex-direction: column; gap: 12px; min-height: 0; min-width: 0; margin: 0; padding: 10px var(--workspace-gutter) var(--workspace-gutter); overflow: hidden; }
 .commercial-profile-settings > :not(.commercial-profile-grid) { flex-shrink: 0; }
 .commercial-profile-settings > :is([role="alert"], [role="status"]) { margin: 0; max-height: 72px; overflow: auto; font-size: var(--text-secondary); }
@@ -51,7 +51,7 @@
   .commercial-profile-grid[data-compact-view="form"] > aside, .commercial-profile-grid[data-compact-view="preview"] > form { display: none; }
 }
 @media (max-width: 700px) {
-  .admin-shell-layout:has(.commercial-profile-settings) { height: calc(100dvh - 66px - env(safe-area-inset-bottom)); }
+  .admin-shell-layout:has(.commercial-profile-settings:not([data-guided])) { height: calc(100dvh - 66px - env(safe-area-inset-bottom)); }
   .commercial-profile-settings { gap: 8px; padding-top: 0; }
   .commercial-profile-settings > .page-header { align-items: center; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
   .commercial-profile-settings > .page-header .page-header-copy h1 { font-size: 18px; line-height: 24px; }
@@ -70,3 +70,14 @@
 .commercial-tax-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 
 .commercial-profile-edit-fields { display: contents; }
+.commercial-guided-summary, .commercial-sample-note { margin: 0; padding: 12px 16px; font-size: 13px; line-height: 1.5; color: #475467; overflow-wrap: anywhere; }
+.commercial-sample-header { flex-wrap: wrap; flex-basis: auto; padding-block: 8px; }
+.commercial-sample-header > div { display: flex; gap: 6px; }
+.commercial-profile-settings[data-guided] { padding: 0; overflow: visible; flex: none; }
+.commercial-profile-settings[data-guided] .commercial-profile-grid { flex: none; }
+.commercial-profile-settings[data-guided] :is(.commercial-profile-form-scroll,.commercial-profile-preview-scroll) { overflow: visible; }
+.commercial-profile-settings[data-guided] .commercial-profile-grid > aside { align-self: start; }
+@media (max-width: 640px) {
+  .commercial-sample-header > [role="group"] { width: 100%; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .commercial-sample-header > [role="group"] .button { width: 100%; padding-inline: 6px; min-height: 44px; white-space: nowrap; }
+}

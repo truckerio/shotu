@@ -43,3 +43,38 @@ test("business setup persists independently, retries once, serializes concurrent
     assert.deepEqual((await pool.query("select id,snapshot from customer_document_revisions where id=$1", [documents.revisionId])).rows, before.rows);
   } finally { await closePool(); }
 });
+
+test("business preferences require a current preview to fill missing prices and preserve existing rates", {skip: !enabled}, async()=>{
+  const url = new URL(process.env.DATABASE_URL);
+  assert.ok(["localhost", "127.0.0.1", "[::1]"].includes(url.hostname));
+  assert.match(url.pathname, /^\/inspection_maintenance_test_[a-f0-9]{32}$/);
+  const { readPreferences, savePreferences } = await import("../../src/server/db/repositories/billing-preferences.repo.js");
+  const { readEffectiveLaborPriceSources } = await import("../../src/server/db/repositories/workorder-labor-price-sources.repo.js");
+  const pool=getPool();
+  try {
+    const { companyId,locationId,officeId }=await seedMaintenanceFixture(pool);
+    const base={ companyId,expectedVersion:0,idempotencyKey:randomUUID(),laborRate:"87.50",locationLaborRates:{[locationId]:"102.50"},
+      partsPricing:"markup",markupPercent:"35",invoiceTerms:"Net 15",authorizationMode:"estimate",authorizationText:"Approval required" };
+    await assert.rejects(savePreferences({...base, locationLaborRates:{[randomUUID()]:"50"}},officeId),{statusCode:404});
+    const before=await readPreferences(companyId);
+    const {rows:[product]}=await pool.query("insert into local_labor_products(company_id,name,normalized_name) values ($1,'Service','service') returning id",[companyId]);
+    await pool.query("insert into parts_catalog(company_id,normalized_part_number,part_number,tracking_mode,uom_code) values ($1,'test','TEST','quantity','ea')",[companyId]);
+    await assert.rejects(savePreferences({...base,fillMissing:before.eligible.token},officeId),{statusCode:409});
+    const saved=await savePreferences(base,officeId);
+    assert.deepEqual(saved.applied,{labor:0,parts:0});
+    assert.deepEqual((await readPreferences(companyId)).preferences,saved.preferences);
+    const approved={ ...base, expectedVersion:1,idempotencyKey:randomUUID(),fillMissing:(await readPreferences(companyId)).eligible.token };
+    const result=await savePreferences(approved,officeId);
+    assert.deepEqual(result.applied,{labor:1,parts:1});
+    assert.deepEqual(await savePreferences(approved,officeId),result);
+    await assert.rejects(savePreferences({...approved,laborRate:"999"},officeId),{statusCode:409});
+    const refreshed=await readPreferences(companyId);
+    const next=await savePreferences({...approved,expectedVersion:2,idempotencyKey:randomUUID(),laborRate:"200",
+      locationLaborRates:{},markupPercent:"99",fillMissing:refreshed.eligible.token},officeId);
+    assert.deepEqual(next.applied,{parts:0,labor:0});
+    const [rate]=await readEffectiveLaborPriceSources({companyId,locationId,productId:product.id});
+    assert.equal(rate.amount,"102.5000");
+    const {rows:[part]}=await pool.query("select method,value from inventory_part_selling_policy_versions where company_id=$1",[companyId]);
+    assert.equal(part.method,"markup_percent");assert.equal(part.value,"35.0000");
+  }finally { await closePool(); }
+});

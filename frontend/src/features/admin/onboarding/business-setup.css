@@ -8,3 +8,28 @@
 .business-setup-billing-back { padding-bottom: 0; }
 .business-setup-page .operational-action-footer-actions { flex-wrap: wrap; }
 @media (max-width: 640px) { .business-setup-page .operational-action-footer { align-items: stretch; } .business-setup-page .operational-action-footer-actions { width: 100%; } }
+
+.admin-content.business-setup-page.setup-wide { max-width: 940px; }
+.guided-setup { outline: none; display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
+.guided-setup:has(#commercial-profile-form) { max-width: none; }
+.business-setup-page:has(#commercial-profile-form) { max-width: 1440px; }
+.setup-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; width: 100%; padding: 15px 2px; border: 0; border-bottom: 1px solid #e4e7ec; text-align: left; background: transparent; color: #1d2939; font: inherit; box-sizing: border-box; min-height: 56px; }
+.setup-row > div, .setup-link > * { min-width: 0; overflow-wrap: anywhere; }
+.setup-row small, .setup-link > span { display: block; font-size: 14px; line-height: 1.5; color: #475467; }
+.setup-row > .button { flex-shrink: 0; }
+.setup-link { cursor: pointer; padding-inline: 10px; }
+.setup-link:hover, .setup-link:focus-visible { background: #f5f9ff; }
+.setup-link > span { color: #175cd3; }
+.setup-actions { display: flex; justify-content: flex-end; gap: 10px; flex-wrap: wrap; }
+.setup-actions:not(:first-child) { margin-top: 16px; }
+.setup-actions:first-child { justify-content: space-between; }
+.setup-advanced { color: #475467; font-size: 14px; }
+.setup-advanced summary { cursor: pointer; min-height: 44px; display: list-item; padding-block: 12px; }
+@media (max-width: 640px) {
+  .setup-row { gap: 8px; flex-wrap: wrap; }
+  .setup-link { display: grid; gap: 3px; }
+  .setup-actions > .button { flex: 1 0 auto; max-width: 100%; min-height: 44px; }
+}
+.business-logo { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.business-logo label, .business-logo input { max-width: 100%; display: block; }
+.business-logo img { max-width: 120px; max-height: 60px; }
