@@ -152,7 +152,7 @@ async function recordLocationRequest(text,scope,context,dependencies) {
 async function lookupRequestedRecords(query,request,context,dependencies,selection) {
   if (request.createdList) {
     const labels=await (dependencies.recordContext || listAskContext)(context,dependencies.pool);
-    return createdOrders({period:query.filters.period,review:request.createdList==='review'},request.scope,context,dependencies,labels);
+    return createdOrders({period:query.filters.period,review:request.createdList==='review',requested:request.requested},request.scope,context,dependencies,labels);
   }
   const result=await lookupAskRecords(query,request.scope,context,dependencies,selection);
   if(request.requested) for(const access of recordAuthorization(result)) access.locationScope='requested';
@@ -276,12 +276,18 @@ export async function executeAskQuestion(run,context,dependencies={}) {
     const calendar={timezone:scope.timezone,now:dependencies.now?.() || new Date()};
     if (latest?.recordAccess?.createdList || parseWorkorderRequest(run.text,[],calendar)) {
       const labels=await (dependencies.recordContext || listAskContext)(context,dependencies.pool);
-      const locations=labels.locations.filter(l=>l.companyId===scope.companyId && scope.locationIds.includes(l.id));
+      // Reports supplies a default shop. Resolve an explicit name against
+      // active memberships, but keep unqualified requests on that default.
+      const locations=labels.locations.filter(l=>l.companyId===scope.companyId);
       const followup=workorderFollowup(run.text,latest,locations,calendar);
       if (followup) await authorizeAskRecordResult(latest.recordAccess,scope,context,dependencies);
-      const request=followup || parseWorkorderRequest(run.text,locations,calendar);
+      const request=followup || parseWorkorderRequest(run.text,locations,{...calendar,selectedCount:scope.locationIds.length});
       if (request?.clarification) return {type:'clarification',text:request.clarification,sources:[]};
-      if (request) return createdOrders(request,{...scope,locationIds:request.locationIds || scope.locationIds},context,dependencies,labels);
+      if (request) {
+        const locationIds=request.locationIds || scope.locationIds;
+        const requested=locationIds.some(id=>!scope.locationIds.includes(id));
+        return createdOrders({...request,requested},{...scope,locationIds},context,dependencies,labels);
+      }
     }
     const guidance = reportGuidance(run, prior);
     if (guidance) return guidance;
@@ -395,10 +401,12 @@ export async function executeAskQuestion(run,context,dependencies={}) {
     let labels;
     if (review || location || /\b(?:at|in|out of|from|by|shop|yard|location)\b/i.test(instruction)) {
       labels=await (dependencies.recordContext || listAskContext)(context,dependencies.pool);
-      const permitted=labels.locations.filter(l=>l.companyId===scope.companyId && scope.locationIds.includes(l.id));
+      const permitted=labels.locations.filter(l=>l.companyId===scope.companyId);
       const mentioned=shopMentions(instruction,permitted);
       const shop=location ? namedShop(instruction,location,permitted) : mentioned[0];
       if (unclearShop(instruction,shop,scope.locationIds.length) || location && !shop || mentioned.length>1 || mentioned.length===1 && shop?.id!==mentioned[0].id) return missingShop();
+      // A model-proposed customer or part name alone cannot change the report shop.
+      if (shop && !scope.locationIds.includes(shop.id) && !mentioned.length) return missingShop();
       if (shop) selectedScope={...scope,locationIds:[shop.id]};
       else if (/\b(?:yard|shop|location)\b/i.test(instruction) && !/\b(?:this|selected|current) (?:yard|shop|location)\b/i.test(instruction)) return missingShop();
     }
@@ -406,7 +414,7 @@ export async function executeAskQuestion(run,context,dependencies={}) {
       if (unsupportedReviewFilters(run.text)) return {type:'clarification',text:'I can review listed quantities for all jobs created at one shop during a date range. Should I do that, or just list jobs with your filters?',sources:[]};
       if (!interpretation.period) return {type:'clarification',text:'Which creation dates and shop should I use for the parts review?',sources:[]};
       labels ??= await (dependencies.recordContext || listAskContext)(context,dependencies.pool);
-      return createdOrders({period:interpretation.period,review:true},selectedScope,context,dependencies,labels);
+      return createdOrders({period:interpretation.period,review:true,requested:selectedScope.locationIds.some(id=>!scope.locationIds.includes(id))},selectedScope,context,dependencies,labels);
     }
   }
   if (interpretation.intent==='record') {

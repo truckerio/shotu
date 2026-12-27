@@ -205,4 +205,11 @@
     justify-content: flex-end;
     width: auto;
   }
+
+  /* Keep the title readable when the extra setup action is present. */
+  .admin-operations-content > .page-header .page-header-actions:has(.business-setup-prompt) {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    min-width: 0;
+  }
 }

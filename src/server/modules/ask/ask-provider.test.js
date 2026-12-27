@@ -588,3 +588,23 @@ test('half-year requests keep the planner dates under an active month',async()=>
     assert.deepEqual(result.period,output.period);
   }
 });
+
+test('AI quantity reviews use month to date in the question timezone, preserving qualified periods',async()=>{
+  const month={from:'2026-12-01',to:'2026-12-31'};
+  const question='Were materials on any of the Phoenix tickets this month way out of line?';
+  const resolve=async(text,now,period)=>{
+    const intent={type:'quantity_review',location:'Phoenix',period};
+    const result=await interpretAsk({question:text,timezone:'America/Los_Angeles'},{
+      env:{OPENAI_API_KEY:'test'},now:()=>new Date(now),
+      fetchImpl:async()=>Response.json({output_text:JSON.stringify({intent})}),
+    });
+    assert.equal(result.intent,'quantity_review');
+    return result.period;
+  };
+  assert.deepEqual(await resolve(question,'2026-12-27T01:00Z',month),{from:'2026-12-01',to:'2026-12-26'});
+  assert.deepEqual(await resolve(question,'2027-01-01T02:00Z',{from:'2027-01-01',to:'2027-01-31'}),month);
+  assert.deepEqual(await resolve(question,'2027-01-01T09:00Z',month),{from:'2027-01-01',to:'2027-01-01'});
+  for (const phrase of ['in December 2026','last month','this month through December 31','this month vs last month','this month from December 1 to December 31']) {
+    assert.deepEqual(await resolve(question.replace('this month',phrase),'2026-12-27T01:00Z',month),month,phrase);
+  }
+});

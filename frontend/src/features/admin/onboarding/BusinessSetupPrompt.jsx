@@ -26,5 +26,5 @@ export function BusinessSetupPrompt({ locations = [] }) {
     return () => controller.abort();
   }, [scope]);
   if (pending?.scope !== scope || !pending.companyId) return null;
-  return <Button type="button" onClick={() => window.location.assign(businessSetupUrl(pending.companyId))}>Finish business setup</Button>;
+  return <Button className="business-setup-prompt" type="button" onClick={() => window.location.assign(businessSetupUrl(pending.companyId))}>Finish business setup</Button>;
 }

@@ -258,6 +258,15 @@ async function requestPlan(send, endpoint, request) {
   }
 }
 
+// Match the deterministic workorder review's calendar for an unqualified
+// current month. Leave comparisons and explicit date ranges with the planner.
+function currentMonthReview(question) {
+  if (!/\b(?:(?:this|current) month|month to date|mtd)\b/i.test(question)) return false;
+  const qualified = /\b(?:through|until|since|before|after|between|past|next|last|previous|prior|first|vs|versus|compared?|comparison|yesterday|tomorrow|entire|whole|full)\b/i;
+  const date = /\b(?:\d{4}-\d{2}|\d{1,2}\/\d{1,2}|\d+(?:st|nd|rd|th)|(?:from|to) (?:the )?\d+|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]* \d+)\b/i;
+  return !qualified.test(question) && !date.test(question);
+}
+
 export async function interpretAsk({question,attention,previousPlan,period,initialFilters,currency,timezone='UTC',clarificationContext,previousRecord,failedQuestion}, dependencies={}) {
   let today; try { const parts=new Intl.DateTimeFormat('en-CA',{timeZone:timezone,year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(dependencies.now?.() || new Date()); const get=type=>parts.find(p=>p.type===type).value; today=`${get('year')}-${get('month')}-${get('day')}`; } catch { throw failure('ASK_PROVIDER_INVALID'); }
   const env=dependencies.env || process.env;
@@ -310,6 +319,9 @@ export async function interpretAsk({question,attention,previousPlan,period,initi
     let value;
     if (parsed.success) {
       const {type,...intent}=parsed.data.intent;
+      if (type==='quantity_review' && !clarificationContext && currentMonthReview(question)) {
+        intent.period={from:today.slice(0,8)+'01',to:today};
+      }
       if (type==='record' && intent.kind==='vehicle' && intent.mode==='single' &&
           (intent.filters?.unit || intent.query) && /\b(?:come in for|came in for|repair history|service history|repairs done on)\b/i.test(question)) {
         intent.kind='vehicle_history';

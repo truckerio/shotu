@@ -96,3 +96,14 @@ test('an unsupported forecast stays unavailable even when phrased as two request
  const plan=await interpretAsk({question:'Show future readings and predict next year sales'},deps({type:'limit',reason:'multiple'}));
  assert.equal(plan.reason,'unknown_data');
 });
+
+test('AI reviews can use another authorized yard explicitly named in Reports Ask',async()=>{
+ const result=await executeAskQuestion({...run,locationIds:[locationIds[1]],text:'Were materials on any of the Mesa tickets last month way out of line?'},context,deps({type:'quantity_review',location:'Mesa',period}));
+ assert.deepEqual(result.recordAccess?.locationIds,[locationIds[0]]);
+ assert.equal(result.recordAccess.locationScope,'requested');
+});
+
+test('a customer name alone cannot switch the selected Reports shop',async()=>{
+ const result=await executeAskQuestion({...run,locationIds:[locationIds[1]],text:'Could I see open jobs for customer Mesa last month?'},context,deps(record));
+ assert.equal(result.type,'clarification');
+});

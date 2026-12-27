@@ -60,3 +60,26 @@ test('refresh of a single yard review stays narrowed in a multi-yard conversatio
  const refreshed=await executeAskQuestion({...both,choiceId:'record-refresh:'+items[0].id},context,deps);
  assert.deepEqual(refreshed.recordAccess.locationIds,[locationId]);
 });
+
+test('Reports Ask switches only to a named authorized shop and rechecks it on refresh',async()=>{
+ const other='44444444-4444-4444-8444-444444444444';
+ const selected={...run,locationIds:[other],conversation_id:'qa'};
+ const deps=fixture();
+ const chino={companyId,id:locationId,name:'Chino, CA'};
+ const phoenix={companyId,id:other,name:'Phoenix, AZ'};
+ deps.recordContext=async()=>({companies:[],locations:[chino,phoenix]});
+ const user={...context,locationIds:new Set([locationId,other])};
+ const result=await executeAskQuestion(selected,user,deps);
+ assert.deepEqual(result.recordAccess?.locationIds,[locationId]);
+ assert.equal(result.recordAccess.locationScope,'requested');
+ await authorizeAskRecordResult(result.recordAccess,selected,user,deps);
+ deps.getRun=async()=>({conversation_id:'qa',result});
+ const refreshed=await executeAskQuestion({...selected,choiceId:'record-refresh:'+items[0].id},user,deps);
+ assert.equal(refreshed.recordAccess.locationScope,'requested');
+ assert.deepEqual(refreshed.recordAccess.locationIds,[locationId]);
+ const follow=await executeAskQuestion({...selected,text:'Check them',input_context:{latest:result}},user,deps);
+ assert.deepEqual(follow.recordAccess.locationIds,[locationId]);
+ deps.recordContext=async()=>({companies:[],locations:[phoenix,{...chino,companyId:other}]});
+ assert.equal((await executeAskQuestion(selected,user,deps)).type,'clarification');
+ await assert.rejects(authorizeAskRecordResult(result.recordAccess,selected,user,deps));
+});

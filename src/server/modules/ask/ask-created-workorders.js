@@ -1,3 +1,4 @@
+import { listAskContext } from './ask-access.js';
 import { query } from '../../db/pool.js';
 import { AuthError } from '../../auth/errors.js';
 import { resolveWorkorderModuleDecisions } from '../workorders/workorder-module-access.service.js';
@@ -61,7 +62,12 @@ async function readableParts(rows,scope,context,deps) {
 export async function authorizeCreatedOrders(access,scope,context,deps) {
   const {companyId,locationIds,ids,partsLocations}=access;
   if (companyId!==scope.companyId || !Array.isArray(locationIds) || !Array.isArray(ids) ||
-      ids.length>maxRows || locationIds.some(id=>!scope.locationIds.includes(id))) throw unavailable();
+      !locationIds.length || ids.length>maxRows) throw unavailable();
+  if (locationIds.some(id=>!scope.locationIds.includes(id))) {
+    if (access.locationScope!=='requested' || locationIds.length!==1 || deps.sharedReportLocations) throw unavailable();
+    const labels=await (deps.recordContext || listAskContext)(context,deps.pool);
+    if (!labels.locations.some(l=>l.companyId===companyId && l.id===locationIds[0])) throw unavailable();
+  }
   const narrow={companyId,locationIds};
   const rows=await load(narrow,context,deps,undefined,ids);
   const visible=new Set(rows?.map(row=>row.id));
@@ -112,7 +118,7 @@ export async function createdOrders(request,scope,context,deps,labels) {
   const sources=projected.map(row=>({id:row.id,label:row.serial,href:row.href}));
   return {type:'record_lookup',text,sources,
     recordQuery:{kind:'workorder',mode:'list',query:'',customer:null,filters:{period,status:null,unit:null}},
-    recordAccess:{kind:'workorder',companyId,locationIds,ids:rows.map(r=>r.id),partsLocations,createdList:review?'review':'list'},
+    recordAccess:{kind:'workorder',companyId,locationIds,ids:rows.map(r=>r.id),partsLocations,...(request.requested ? {locationScope:'requested'} : {}),createdList:review?'review':'list'},
     report:{title,scope:{companyId,companyName:labels.companies.find(c=>c.id===companyId)?.name,locations,period,timezone},
       metrics:[],charts:[],tables:[{id:'workorder',title:'Workorders',columns,rows:projected}],notices,sources,asOf:new Date().toISOString()}};
 }

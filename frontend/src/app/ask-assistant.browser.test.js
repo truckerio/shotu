@@ -289,12 +289,17 @@ test('phone admins can launch company-wide Ask from Locations and Ops without le
         import { createRoot } from 'react-dom/client';
         import { AskAssistantProvider } from './AskAssistant.jsx';
         import { AdminWorkspaceShell } from '../features/admin/workspace/AdminWorkspaceShell.jsx';
+        import '../typography.css';
+        import '../styles.css';
         import '../features/admin/admin.css';
+        import '../styles/workspace-consistency.css';
         const actor = { id:'admin', role:'admin', displayName:'QA', companyMemberships:[{companyId:'co',role:'admin'}] };
         createRoot(document.getElementById('root')).render(
           <AskAssistantProvider actor={actor}>
-            <AdminWorkspaceShell actor={actor} view={location.search.slice(1)} state={{}} locations={[]}
-              locationDetailProps={{}} inspectionAccess={{}} workorderAccess={{canRead:true}} />
+            <AdminWorkspaceShell actor={actor} view={location.search.slice(1)} state={{}}
+              locations={location.search === '?operations' ? [{id:'yard',name:'Chino',companyId:'co'}] : []}
+              onCreateWorkorder={() => {}}
+              locationDetailProps={{}} inspectionAccess={{canRead:true,canWrite:true}} workorderAccess={{canRead:true,canWrite:true}} />
           </AskAssistantProvider>
         );`,
       resolveDir: fileURLToPath(new URL('.', import.meta.url)), loader: 'jsx',
@@ -311,6 +316,7 @@ test('phone admins can launch company-wide Ask from Locations and Ops without le
       if (pathname === '/') return route.fulfill({ contentType: 'text/html', body: '<meta name="viewport" content="width=device-width"><link rel="stylesheet" href="/admin.css"><div id="root"></div><script type="module" src="/admin.js"></script>' });
       const asset = outputFiles.find(file => pathname === '/' + file.path.split('/').at(-1));
       if (asset) return route.fulfill({ contentType: pathname.endsWith('.css') ? 'text/css' : 'text/javascript', body: Buffer.from(asset.contents) });
+      if (pathname === '/api/admin/business-setup') return route.fulfill({ json: {setup:{status:'pending'}} });
       if (pathname === '/api/ask/context') return route.fulfill({ json: {
         companies: [{ id: 'co', name: 'QA' }],
         locations: ['Chino', 'Pomona'].map(name => ({ id: name, name, companyId: 'co' })),
@@ -336,6 +342,45 @@ test('phone admins can launch company-wide Ask from Locations and Ops without le
       await dialog.waitFor({ state: 'hidden' });
       assert.equal(page.url(), url);
     }
+    const setup = page.getByRole('button', { name: 'Finish business setup' });
+    await setup.waitFor();
+    for (const width of [390, 320]) {
+      await page.setViewportSize({ width, height: 844 });
+      const title = page.getByRole('heading', { name: 'Workorders', exact: true });
+      const lines = await title.evaluate(el => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        return range.getClientRects().length;
+      });
+      assert.equal(lines, 1, 'Workorders stays on one line at ' + width);
+      const toolbar = page.locator('.operations-toolbar-with-queue');
+      const queue = toolbar.locator('.workorder-queue-filter button');
+      const search = toolbar.getByRole('searchbox');
+      const card = await page.locator('.operations-workspace').boundingBox();
+      for (const field of [queue, search]) {
+        const rect = await field.boundingBox();
+        assert.ok(rect && rect.x >= card.x && rect.x + rect.width <= card.x + card.width &&
+          rect.x + rect.width <= width, 'Field fits the card at ' + width + ': ' + JSON.stringify(rect));
+      }
+      const queueBox = await queue.boundingBox();
+      assert.ok(queueBox.height >= 44);
+      assert.ok(Math.abs(queueBox.width - (await search.boundingBox()).width) < 1);
+      await queue.tap();
+      const option = page.getByRole('option', { name: width === 390 ? /^Active\b/ : /^All\b/ });
+      const optionBox = await option.boundingBox();
+      assert.ok(optionBox.x >= 0 && optionBox.x + optionBox.width <= width);
+      await option.tap();
+      await page.getByRole('listbox').waitFor({state:'hidden'});
+      assert.match(await queue.innerText(), width === 390 ? /^Active\b/ : /^All\b/);
+      for (const name of ['Finish business setup', 'Create', 'Open profile menu']) {
+        const button = page.locator('.admin-operations-content > header').getByRole('button', { name, exact: true });
+        const box = await button.boundingBox();
+        assert.ok(box && box.height >= 44 && box.x >= 0 && box.x + box.width <= width, name);
+        await button.tap({ trial: true });
+      }
+    }
+    await setup.tap();
+    await page.waitForURL(url => url.searchParams.get('commercialCompany') === 'co');
   } finally {
     await browser.close();
   }

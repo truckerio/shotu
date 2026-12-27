@@ -39,7 +39,7 @@ function locationIds(locations,name) {
 
 // Only consume a list or parts review when its entire scope is understood.
 // In particular, an example quantity isn't a unit number or a record search.
-export function parseWorkorderRequest(text, locations, {timezone='UTC',now=new Date()}={}) {
+export function parseWorkorderRequest(text, locations, {timezone='UTC',now=new Date(),selectedCount=locations.length}={}) {
   const value = calendarText(text);
   if (!workOrders.test(value)) return null;
   const review = reviewWords.test(value);
@@ -49,7 +49,7 @@ export function parseWorkorderRequest(text, locations, {timezone='UTC',now=new D
   if (filters.test(question)) return null;
   const periods = question.match(dates) || [];
   const example = value.slice(question.length);
-  if (locations.length!==1 && /\bthis (?:yard|shop|location)\b/.test(question)) {
+  if (selectedCount!==1 && /\bthis (?:yard|shop|location)\b/.test(question)) {
     return {clarification:'Which shop should I review? Include its name and the creation period.'};
   }
   if (example.match(dates) || /\b(?:in|[12]\d{3}|yard|shop|location|at|from|by|unit|customer)\b/.test(example)) {
