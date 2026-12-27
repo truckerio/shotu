@@ -1,3 +1,4 @@
+import { repairOrderCompletionText } from "../../../../shared/workorder-completion.js";
 import { buildCustomerDocumentProjection } from "./customer-document-projection.js";
 import { canonicalFinancialHash } from "./customer-financial-calculator.js";
 
@@ -124,6 +125,14 @@ export function compareLatestIssuedEstimate({ sourceInput, latestEstimate }) {
     shop: value.shop,
   });
   const actualGroups = groups(current); const issuedGroups = groups(snapshot);
+  // Work done fills an empty narrative from the repair notes. Ignore only
+  // that exact copy of already-issued lines, never a replaced description.
+  if (!issuedGroups.scope.repairDescription && actualGroups.scope.repairDescription
+    && actualGroups.scope.repairDescription === repairOrderCompletionText(
+      (snapshot.lines || []).map(({ description }) => ({ repairOrder: description })),
+    )) {
+    actualGroups.scope.repairDescription = "";
+  }
   const changedFields = Object.keys(actualGroups).filter((key) => canonicalFinancialHash(actualGroups[key]) !== canonicalFinancialHash(issuedGroups[key]));
   return { state: changedFields.length ? "changed" : "current", requiresUpdate: changedFields.length > 0, changedFields, latestEstimateRevisionId: latestEstimate.id };
 }

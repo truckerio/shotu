@@ -35,6 +35,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - run: npm run test:proofreading
+      - run: node --test src/server/modules/customer-documents/customer-document-reconciliation.test.js frontend/src/features/customer-documents/customer-document-prices.test.js
       - run: npx playwright install --with-deps chromium
       - run: npm run build
       - run: npm run test:inventory:workflows:db

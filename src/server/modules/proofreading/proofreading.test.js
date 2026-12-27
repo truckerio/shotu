@@ -482,3 +482,20 @@ test("configuration clamps expensive controls to safe bounds", () => {
   assert.equal(config.lexicalRecoveryMaxChars, 5_000);
   assert.equal(config.timeoutMs, 10_000);
 });
+
+test("a denied WProofreader account still offers local US spelling with scoped dictionary filtering", async () => {
+  const provider = createWProofreaderProvider({
+    serviceId: "test", fetchImpl: async () => ({ ok: false, status: 403 }),
+  });
+  const service = createProofreadingService({ provider });
+  const input = { language: "en-US", text: "🚚 replce filter on VIN123 and QAB-123" };
+  const result = await service.check(input);
+  assert.equal(result.provider, "local-spelling");
+  assert.equal(result.issues.length, 1);
+  const [issue] = result.issues;
+  assert.equal(input.text.slice(issue.start, issue.end), "replce");
+  assert.ok(issue.suggestions.includes("replace"));
+  assert.equal(issue.kind, "spelling");
+  assert.deepEqual((await service.check({ ...input, dictionaryTerms: ["REPLCE"] })).issues, []);
+  await assert.rejects(service.check({ ...input, language: "en-GB" }), /HTTP 403/);
+});

@@ -3150,3 +3150,14 @@ Final retest at 15:24 PST on 9d31c35d-bd45-43da-8ae7-94cb0d909f16 repeated
 both signed-in walkthroughs with the six address and tax matches, 12 sample
 documents per viewport, missing Pomona, final reload and no changes verified.
 Estimate tab now fits one line per browser range check, including 390px.
+
+## 2026-12-26 — Protech staging six-shop retest
+PROTECH11–14, Railway 0aac823d-8446-464a-b263-c88bd728d9cb. Signed-in
+desktop Chromium, new QA workorders 8–13. Clicked replce → replace for
+each Concern (12/12 spelling checks HTTP 200, local provider). Marked
+work done, reviewed and issued invoices 7–12 without false change notices.
+Reloaded each, downloaded six PDFs and verified $200 and $120 lines,
+$320 subtotal and unchanged tax in prior shop order. Saved estimates and
+invoices matched on lines, shop and totals. No payment or delivery actions.
+Transient incomplete draft and stale preview responses cleared before
+issuance. External grammar service access remains unresolved.

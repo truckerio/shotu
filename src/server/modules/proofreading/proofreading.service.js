@@ -141,7 +141,14 @@ export function createProofreadingService({
     let release;
     try {
       release = await semaphore.acquire(controller.signal);
-      const primaryPromise = provider.check({ ...input, signal: controller.signal });
+      let providerName = provider.name;
+      const request = { ...input, signal: controller.signal };
+      const primaryPromise = provider.check(request).catch(async (error) => {
+        if (providerName !== "wproofreader" || error.status !== 403 || input.language !== "en-US") throw error;
+        const { localSpelling } = await import("./providers/local-spelling.js");
+        providerName = "local-spelling";
+        return localSpelling(request);
+      });
       const contextPromise = input.mode === "deep" && contextProvider?.check
         ? contextProvider.check({ ...input, signal: controller.signal }).catch(() => [])
         : Promise.resolve([]);
@@ -150,7 +157,7 @@ export function createProofreadingService({
         mergeProofreadingIssues(primaryIssues, contextualIssues),
         input.dictionaryTerms,
       );
-      return { issues, provider: provider.name };
+      return { issues, provider: providerName };
     } finally {
       clearTimeout(timer);
       if (!controller.signal.aborted) controller.abort(new DOMException("Proofreading complete.", "AbortError"));

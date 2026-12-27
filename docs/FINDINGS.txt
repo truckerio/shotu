@@ -1,5 +1,5 @@
 WORKORDER GENERATOR — FINDINGS AND FIXED HISTORY
-Updated: 2026-12-23 America/Los_Angeles
+Updated: 2026-12-26 America/Los_Angeles
 
 Purpose: one durable record of what is wrong, why it matters, the evidence,
 what changed, and what is actually verified. Read rules.md before updating.
@@ -8,6 +8,11 @@ Fixed history retains the original ID and evidence. Reopen an ID if it returns.
 
 OPEN FINDINGS
 =============
+
+F-20261226-PROTECH14 — WProofreader still denies staging access
+Open provider limitation from PROTECH12. Railway logs recorded HTTP 403.
+Local US spelling works. Check account entitlement with the provider
+before relying on advanced grammar checks. Do not log credentials or text.
 
 F-20261223-PROTECH09 — Existing structure and optional discount test failures
 Open Dec 23, isolated previous staging source and guided setup build.
@@ -421,6 +426,36 @@ and wider offline workflow guidance. Unknown workflows still clarify safely.
 
 FIXED HISTORY
 =============
+
+F-20261224-PROTECH13 — Invoice line amounts and subtotal use different tax bases
+Original clarity concern, Protech staging d6906ce7. All six issued invoice
+PDFs and UI views show tax-inclusive Amount and pre-tax Subtotal. On
+INV-000001 the lines show $217.50 + $120 but subtotal shows $320, then
+$17.50 tax and $337.50 due. No double charge. Labels omit the distinction.
+
+F-20261224-PROTECH11 — Invoice review warns of an estimate change on untouched jobs
+Original report, Protech Railway staging d6906ce7, Dec 23–24. WO-000002 through
+WO-000007 all showed “Workorder details differ from the issued Estimate.”
+Create issued estimates automatically. No line edits between Create and
+Work done. Paired revision snapshots match on shop, lines and totals. The
+empty estimate repairDescription becomes the two repair notes on the job.
+Reconciliation compares this field under scope. The warning does not
+identify what changed. No financial mismatch or blocked issuance observed.
+
+F-20261224-PROTECH12 — Proofreading unavailable during workorder entry
+Original report, same staging run. /api/proofreading/check returned 503 for QA
+concerns on all six shops. Workorder and invoice creation remained usable.
+Separate network changes interrupted Memphis loading. Reload recovered it.
+
+Fixed staging Dec 26, deployment 0aac823d-8446-464a-b263-c88bd728d9cb.
+11 ignores exact generated repair-note copies on previously blank scopes.
+12 returns local US spelling on provider 403 with dictionary suppression.
+13 renders gross amounts before discounts and taxes on screen and PDF.
+RED then GREEN with node --test for customer-document-reconciliation.test.js,
+proofreading.test.js and customer-document-prices.test.js. 36 targeted pass.
+All six QA jobs WO-000008–13 retained the clicked correction, no false
+warning, and reloaded with matching tax and amounts in INV-000007–12
+and PDFs. External account limitation tracked under PROTECH14.
 
 F-20261223-PROTECH10 — Estimate label wrapped on phone
 Fixed Dec 23. Staging at 390 px wrapped the last letter of Estimate in

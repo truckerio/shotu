@@ -196,7 +196,7 @@ async function requestCheck(fetchImpl, serviceId, bodyValues, signal) {
     method: "POST",
     signal,
   });
-  if (!response.ok) throw new Error(`WProofreader returned HTTP ${response.status}.`);
+  if (!response.ok) throw Object.assign(new Error(`WProofreader returned HTTP ${response.status}.`), { status: response.status });
   return response.json();
 }
 

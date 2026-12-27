@@ -35,6 +35,8 @@ export function customerDocumentProjection(value = {}) {
     unit: line.unit || "",
     unitPrice: line.unitPrice ?? null,
     ...(line.sourceTotal == null ? {} : { sourceTotal: line.sourceTotal }),
+    // Subtotal sums gross. Keep the final amount for revision comparisons.
+    ...(line.gross == null ? {} : { gross: line.gross }),
     amount: line.total ?? line.amount ?? null,
     change: line.change || "unchanged",
   })) : [];

@@ -138,3 +138,23 @@ test("reducing prices below an issued fixed discount reports a change instead of
   source.financial.lines[0].lineDiscount = null; source.financial.lines[0].unitPrice = "10";
   assert.equal(compareLatestIssuedEstimate({ sourceInput: source, latestEstimate: { id: "revision", snapshot } }).state, "changed");
 });
+
+test("Work done copying issued line notes into a blank repair description keeps the Estimate current", () => {
+  const source = comparisonSource();
+  source.financial.lines.reverse();
+  source.financial.lines[0].description = "Test filter";
+  source.financial.lines[1].description = "Install filter (simulation)";
+  const snapshot = buildCustomerDocumentProjection(source).projection;
+  const compare = () => compareLatestIssuedEstimate({ sourceInput: source, latestEstimate: { id: "revision", snapshot } });
+  source.repairDescription = "Test filter\nInstall filter (simulation)";
+  assert.equal(compare().requiresUpdate, false);
+  assert.equal(snapshot.repairDescription, "");
+  source.financial.lines[0].quantity = "2";
+  assert.ok(compare().changedFields.includes("lines"));
+  source.financial.lines[0].quantity = "1";
+  source.repairDescription += "\nReplace housing too";
+  assert.deepEqual(compare().changedFields, ["scope"]);
+  source.repairDescription = "Test filter\nInstall filter (simulation)";
+  snapshot.repairDescription = "Inspection only";
+  assert.deepEqual(compare().changedFields, ["scope"]);
+});
