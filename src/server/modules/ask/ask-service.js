@@ -1,3 +1,7 @@
+import { conversationalRecord } from './ask-conversational-records.js';
+import { explainLimit, namedShop, shopMentions, unclearShop } from './ask-language.js';
+import { parseWorkorderRequest, unsupportedReviewFilters, workorderFollowup } from './ask-workorder-request.js';
+import { createdOrders } from './ask-created-workorders.js';
 import { purchaseInvoiceAccess } from './ask-record-sources.js';
 import { attentionRequest } from './ask-attention-request.js';
 import { authorizePinnedRun } from './ask-pins.service.js';
@@ -146,12 +150,16 @@ async function recordLocationRequest(text,scope,context,dependencies) {
   return requested.length ? {scope:{...scope,locationIds:requested.map(item=>item.id)},text:cleaned,requested:true} : {scope,text};
 }
 async function lookupRequestedRecords(query,request,context,dependencies,selection) {
+  if (request.createdList) {
+    const labels=await (dependencies.recordContext || listAskContext)(context,dependencies.pool);
+    return createdOrders({period:query.filters.period,review:request.createdList==='review'},request.scope,context,dependencies,labels);
+  }
   const result=await lookupAskRecords(query,request.scope,context,dependencies,selection);
   if(request.requested) for(const access of recordAuthorization(result)) access.locationScope='requested';
   return result;
 }
 function savedRecordScope(access,scope) {
-  return access?.locationScope==='requested' ? {...scope,locationIds:access.locationIds} : scope;
+  return access?.createdList || access?.locationScope==='requested' ? {...scope,locationIds:access.locationIds} : scope;
 }
 
 function currencyClarification(plan,originalQuestion,text,exchanges=[]) {
@@ -213,7 +221,7 @@ export async function executeAskQuestion(run,context,dependencies={}) {
     const query=parseRecordQuery(saved) || (saved?.kind==='customer' && parseRecordQuery({...saved,mode:'list',customer:null}));
     if (!query) return {type:'unavailable',text:'That record lookup is no longer available.',sources:[]};
     const retainedScope={...scope,locationIds:latest.recordAccess?.locationIds || scope.locationIds};
-    return lookupRequestedRecords(query,{scope:retainedScope,requested:latest.recordAccess?.locationScope==='requested'},context,dependencies,latest.recordSelection);
+    return lookupRequestedRecords(query,{scope:retainedScope,createdList:latest.recordAccess?.createdList,requested:latest.recordAccess?.locationScope==='requested'},context,dependencies,latest.recordSelection);
   }
   const currencyAnswer=currencyPlan && !run.choiceId && /^(?:(?:use|in)\s+)?([a-z]{3})(?:\s+please)?[.!]?$/i.exec(run.text.trim());
   if(currencyAnswer) {
@@ -241,7 +249,7 @@ export async function executeAskQuestion(run,context,dependencies={}) {
     const saved=source.result.recordQuery;
     const query=parseRecordQuery(saved) || (saved?.kind==='customer' && parseRecordQuery({...saved,mode:'list',customer:null}));
     if (!query) return {type:'unavailable',text:'That record lookup is no longer available.',sources:[]};
-    return lookupRequestedRecords(query,{scope:savedRecordScope(source.result.recordAccess,scope),requested:source.result.recordAccess?.locationScope==='requested'},context,dependencies,source.result.recordSelection);
+    return lookupRequestedRecords(query,{scope:savedRecordScope(source.result.recordAccess,scope),createdList:source.result.recordAccess?.createdList,requested:source.result.recordAccess?.locationScope==='requested'},context,dependencies,source.result.recordSelection);
   }
   if (recordAction?.type==='record-choice') {
     const pending=latest?.recordPending;
@@ -265,13 +273,26 @@ export async function executeAskQuestion(run,context,dependencies={}) {
     });
   }
   if (!run.choiceId && !dependencies.sharedReportLocations) {
+    const calendar={timezone:scope.timezone,now:dependencies.now?.() || new Date()};
+    if (latest?.recordAccess?.createdList || parseWorkorderRequest(run.text,[],calendar)) {
+      const labels=await (dependencies.recordContext || listAskContext)(context,dependencies.pool);
+      const locations=labels.locations.filter(l=>l.companyId===scope.companyId && scope.locationIds.includes(l.id));
+      const followup=workorderFollowup(run.text,latest,locations,calendar);
+      if (followup) await authorizeAskRecordResult(latest.recordAccess,scope,context,dependencies);
+      const request=followup || parseWorkorderRequest(run.text,locations,calendar);
+      if (request?.clarification) return {type:'clarification',text:request.clarification,sources:[]};
+      if (request) return createdOrders(request,{...scope,locationIds:request.locationIds || scope.locationIds},context,dependencies,labels);
+    }
     const guidance = reportGuidance(run, prior);
     if (guidance) return guidance;
   }
   const attention = run.choiceId ? latest?.pending?.interpretation?.attention : attentionRequest(run.text, latest, prior);
   if (attention?.response) return attention.response;
   const recordRequest=!attention && !dependencies.sharedReportLocations && /^(?:show(?: me)?|list|find|open|look up|search for)\b/i.test(run.text) ? await recordLocationRequest(run.text,scope,context,dependencies) : {scope,text:run.text};
-  const directRecord=explicitRecordQuery(recordRequest.text,{timezone:scope.timezone,now:dependencies.now?.() || new Date()});
+  const calendar={timezone:scope.timezone,now:dependencies.now?.() || new Date()};
+  // Permission questions ("Can I see ...?") still need semantic interpretation.
+  const conversational=/^(?:can|may) i see\b/i.test(run.text) ? null : conversationalRecord(recordRequest.text,calendar);
+  const directRecord=conversational || explicitRecordQuery(recordRequest.text,calendar);
   const pendingClarification=latest?.type==='clarification' && latest.clarificationContext && !run.choiceId;
   if (!attention && !run.choiceId && !dependencies.sharedReportLocations) {
     if (run.context?.kind==='workorder' && /^(?:open|show(?: me)?|find) (?:this|the current) work ?order[?.]?$/i.test(run.text.trim())) {
@@ -362,10 +383,37 @@ export async function executeAskQuestion(run,context,dependencies={}) {
   } else if (!attention && interpretation.metrics?.some(metric=>['low_stock','overdue_invoices'].includes(metric))) {
     return {type:'unavailable',text:'Ask for low stock using saved minimums or overdue invoices using recorded terms.',sources:[]};
   }
-  if (dependencies.sharedReportLocations && ['help','record'].includes(interpretation.intent)) return {type:'unavailable',text:'Ask for a change to this report, such as grouping its results by week.',sources:[]};
+  if (dependencies.sharedReportLocations && ['help','record','quantity_review','limit'].includes(interpretation.intent)) return {type:'unavailable',text:'Ask for a change to this report, such as grouping its results by week.',sources:[]};
   if (interpretation.intent==='help') return answerScopedAppHelp(run.text,scope,context,{classified:true,topic:interpretation.topic},dependencies);
+  if (interpretation.intent==='limit') return explainLimit(interpretation.reason);
+  let selectedScope=scope;
+  const review=interpretation.intent==='quantity_review';
+  const missingShop=()=>({type:'clarification',text:'Which shop should I use? Please repeat the request with one full shop name from the selected locations.',sources:[]});
+  if (review || interpretation.intent==='record') {
+    const {location}=interpretation;
+    const instruction=unquotedText(run.text);
+    let labels;
+    if (review || location || /\b(?:at|in|out of|from|by|shop|yard|location)\b/i.test(instruction)) {
+      labels=await (dependencies.recordContext || listAskContext)(context,dependencies.pool);
+      const permitted=labels.locations.filter(l=>l.companyId===scope.companyId && scope.locationIds.includes(l.id));
+      const mentioned=shopMentions(instruction,permitted);
+      const shop=location ? namedShop(instruction,location,permitted) : mentioned[0];
+      if (unclearShop(instruction,shop,scope.locationIds.length) || location && !shop || mentioned.length>1 || mentioned.length===1 && shop?.id!==mentioned[0].id) return missingShop();
+      if (shop) selectedScope={...scope,locationIds:[shop.id]};
+      else if (/\b(?:yard|shop|location)\b/i.test(instruction) && !/\b(?:this|selected|current) (?:yard|shop|location)\b/i.test(instruction)) return missingShop();
+    }
+    if (review) {
+      if (unsupportedReviewFilters(run.text)) return {type:'clarification',text:'I can review listed quantities for all jobs created at one shop during a date range. Should I do that, or just list jobs with your filters?',sources:[]};
+      if (!interpretation.period) return {type:'clarification',text:'Which creation dates and shop should I use for the parts review?',sources:[]};
+      labels ??= await (dependencies.recordContext || listAskContext)(context,dependencies.pool);
+      return createdOrders({period:interpretation.period,review:true},selectedScope,context,dependencies,labels);
+    }
+  }
   if (interpretation.intent==='record') {
-    const {intent,...record}=interpretation;
+    const {intent,location,...record}=interpretation;
+    if (selectedScope!==scope && ['supplier','customer','part'].includes(record.kind)) {
+      return {type:'clarification',text:'That directory covers the company. Do you want a company-wide lookup or activity at that shop?',sources:[]};
+    }
     const query=parseRecordQuery(record);
     if (!query) return {type:'unavailable',text:'That record type does not support the requested filter. Try its record name or number, a supported status, or a valid date range.',sources:[]};
     const customerRelated=['vehicle','invoice','estimate','payment','service_plan'].includes(query.kind);
@@ -383,7 +431,8 @@ export async function executeAskQuestion(run,context,dependencies={}) {
       : previousSelection?.stage==='customer' && sameCustomer ? previousSelection
       : previousSelection?.stage==='record' && previousRecord?.kind===query.kind && !query.query && pronoun ? previousSelection : null;
     const resolvedQuery=directCustomer ? {...query,customer:previousRecord.query} : retained?.stage==='record' && !query.query ? {...query,query:previousRecord.query} : query;
-    return lookupRequestedRecords(resolvedQuery,await recordLocationRequest(run.text,scope,context,dependencies),context,dependencies,retained);
+    const request=selectedScope!==scope ? {scope:selectedScope,requested:true} : await recordLocationRequest(run.text,scope,context,dependencies);
+    return lookupRequestedRecords(resolvedQuery,request,context,dependencies,retained);
   }
   if (priorAccessError) throw priorAccessError;
   const selections={...(choice?.pending?.selections || {})};

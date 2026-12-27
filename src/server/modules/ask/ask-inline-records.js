@@ -22,6 +22,13 @@ export function recordAnswer(result, question = '') {
   const tables = (result?.report?.tables || []).filter(table => Array.isArray(table.rows));
   const primary = tables[0];
   const kind = result?.recordQuery?.kind;
+  if (kind==='workorder' && result.recordAccess?.createdList && primary) {
+    const review=result.recordAccess.createdList==='review';
+    const fields=review ? ['serial','unit','review'] : ['serial','unit','status','created'];
+    return {text:result.text,warnings:result.report.notices,fields,
+      columns:fields.map(key=>primary.columns.find(c=>c.id===key)?.label || key),
+      rows:primary.rows.map(row=>fields.map(key=>row[key] || '—')),targets:primary.rows.map(row=>row.href)};
+  }
   const multi = kind === 'vehicle_history';
   const displayTables = multi ? tables : tables.slice(0, 1);
   const warnings = recordNotices(kind, result.report || {}).filter(item => typeof item === 'string' && !/^(?:Current status filter:|Date filter uses order creation date)/.test(item));

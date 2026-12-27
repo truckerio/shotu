@@ -1,3 +1,4 @@
+import { authorizeCreatedOrders } from './ask-created-workorders.js';
 import { AuthError } from '../../auth/errors.js';
 import { listAskContext } from './ask-access.js';
 import { parseRecordQuery, RECORD_DATE_BASIS } from './ask-record-query.js';
@@ -27,6 +28,7 @@ function accessFor(kind,scope,rows,{customerId,vehicleId}={}) {
 }
 
 async function authorization(access,scope,context,dependencies) {
+  if (access?.kind==='workorder' && access.createdList) return authorizeCreatedOrders(access,scope,context,dependencies);
   const {kind,companyId,ids,customerId,vehicleId}=access || {};
   // Older persisted customer results did not store location metadata.
   const requested=access?.locationScope==='requested';
